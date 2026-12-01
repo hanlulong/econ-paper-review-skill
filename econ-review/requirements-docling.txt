@@ -1,2 +1,2 @@
 -r requirements-core.txt
-docling==2.148.0
+docling==2.154.0
