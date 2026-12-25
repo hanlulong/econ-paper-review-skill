@@ -23,27 +23,27 @@ If the local design or estimand cannot be reconstructed, classify the judgment `
 
 ### RD-01 — The cutoff generates the claimed local comparison
 
-Verify that treatment or exposure changes at the cutoff and that the reported interpretation remains local to the relevant population. For fuzzy RD, reconstruct the first stage and IV-style local interpretation. For kink designs, verify the slope-change argument and smoothness burden.
+**Trigger:** every design in this lens. Verify that treatment or exposure changes at the cutoff and that the reported interpretation remains local to the relevant population. For fuzzy RD, reconstruct the first stage and IV-style local interpretation. For kink designs, verify the slope-change argument and smoothness burden.
 
 ### RD-02 — Continuity and sorting are institutionally credible
 
-Inspect how the running variable is measured and assigned, whether agents can manipulate it precisely, administrative heaping or mass points, sample construction around the threshold, and predetermined covariate behavior.
+**Trigger:** every design in this lens. Inspect how the running variable is measured and assigned, whether agents can manipulate it precisely, administrative heaping or mass points, sample construction around the threshold, and predetermined covariate behavior.
 
 A density test is one piece of evidence, not proof of validity or invalidity. Use it when the running variable is sufficiently continuous and the test is informative. Combine statistical evidence with the assignment institution.
 
 ### RD-03 — Estimation and inference fit the local design
 
-Inspect local polynomial order, bandwidth selection, kernel, bias correction, and standard errors. Prefer local polynomial analysis with robust bias-corrected or bias-aware (honest) inference when its assumptions fit. Treat global high-order polynomial specifications as a serious risk when they drive the headline result.
+**Trigger:** every design in this lens. Inspect local polynomial order, bandwidth selection, kernel, bias correction, and standard errors. Prefer local polynomial analysis with robust bias-corrected or bias-aware (honest) inference when its assumptions fit. Treat global high-order polynomial specifications as a serious risk when they drive the headline result.
 
-Distinguish a bandwidth optimized for point estimation from one chosen for interval coverage. Do not declare one fixed bandwidth multiplier mandatory.
+Distinguish a bandwidth optimized for point estimation from one chosen for interval coverage.
 
 ### RD-04 — Visual and sensitivity evidence are diagnostic
 
-Inspect the RD plot, binning, raw support, fitted curves, and estimates across a substantively reasonable range of bandwidths and local orders. Ask whether apparent instability reflects sparse data, functional form, manipulation, or a genuinely local effect.
+**Trigger:** every design in this lens. Inspect the RD plot, binning, raw support, fitted curves, and estimates across a substantively reasonable range of bandwidths and local orders. Ask whether apparent instability reflects sparse data, functional form, manipulation, or a genuinely local effect.
 
 ### RD-05 — Falsification and design variants
 
-Use predetermined covariate continuity, placebo cutoffs/outcomes, or donut specifications only when they target a credible threat. A donut design changes the effective local comparison and should be motivated by heaping or manipulation, not requested automatically.
+**Trigger:** a falsification test is reported or you mean to ask for one, or the running variable takes few distinct values, such as age in years. Use predetermined covariate continuity, placebo cutoffs/outcomes, or donut specifications only when they target a credible threat. A donut design changes the effective local comparison and should be motivated by heaping or manipulation, not requested automatically.
 
 For a discrete running variable, count the distinct values inside the bandwidth on each side. With many values close to the cutoff, treat the design as if the variable were continuous and apply RD-03: a narrower bandwidth reduces the bias, and heteroskedasticity-robust errors are adequate. With few, ask for intervals that allow for a stated bound on curvature, or for a narrower claim. Do not recommend clustering by the running variable: such intervals do not protect against misspecification and can be too short. If the paper clusters this way and the headline depends on it, that is a finding.
 

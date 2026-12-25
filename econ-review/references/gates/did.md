@@ -6,8 +6,6 @@ Load this lens only when a headline claim uses a difference-in-differences or ev
 
 Activate after determining whether treatment timing is simultaneous or staggered, absorbing or reversible, and whether the data are panel or repeated cross-sections. Do not raise staggered-timing or forbidden-comparison critiques when all treated units adopt a binary, lasting treatment at one date and the controls stay untreated, however many periods the panel has. Time-varying controls and changing composition can still matter there (DID-03). When treatment can switch off, record what the paper assumes about the lasting effect of past treatment.
 
-This lens produces candidate findings, not a verdict or a mandatory robustness list.
-
 ## Required design facts
 
 Before judging, record:
@@ -39,7 +37,7 @@ When every unit is eventually treated (a universal rollout), record the last-tre
 
 ### DID-02 — Parallel trends and anticipation burden
 
-**Trigger:** the causal interpretation relies on untreated potential-outcome trends.
+**Trigger:** every design in this lens.
 
 Inspect the institutional argument, pre-treatment outcome dynamics, group composition, differential shocks, anticipation, spillovers, and whether covariates are predetermined. Treat insignificant pre-period coefficients as neither proof nor failure by themselves; assess power and the confounding pattern that would threaten the estimate.
 
@@ -47,7 +45,7 @@ Sensitivity analysis is useful when it quantifies a plausible violation and the 
 
 ### DID-03 — Conditioning and sample stability
 
-**Trigger:** conditional parallel trends, changing composition, time-varying controls, or selective observation.
+**Trigger:** the specification has covariates, or units enter, leave, or are observed selectively.
 
 Determine whether controls are predetermined, whether treatment affects observation or group membership, and whether overlap exists in the comparison sample. Treat a time-varying control that treatment can move (investment, employment, prices, take-up, or any plausible channel) as a bad control: conditioning on it can absorb part of the effect and bias the remainder. Check in particular whether the paper reads that control's coefficient, or the change in the treatment coefficient when it is added, as evidence about the mechanism; that inference needs a mediation design, not a covariate. Recommend weighting, outcome-regression, doubly robust, trimming, or bounding approaches only when they address the actual conditioning problem.
 
@@ -63,9 +61,9 @@ Does the static or headline estimate lie within the range of the plotted dynamic
 
 ### DID-05 — Inference matches assignment and serial dependence
 
-**Trigger:** treatment varies at an aggregate level or outcomes are serially correlated.
+**Trigger:** treatment is set for groups of units, or the same units are observed in several periods.
 
-Audit the clustering or randomization level from the design, number and balance of clusters, treated-cluster count, and time dependence. Do not use a universal cluster-count cutoff. Ask whether the chosen inference remains credible in the observed configuration and whether a design-appropriate alternative changes the conclusion. Do not request clustering above the level at which assignment or sampling is independent without a stated reason, and see [inference-audit.md](../inference-audit.md) for few treated clusters.
+Choose the level with the clustering part of [inference-audit.md](../inference-audit.md). Count the treated clusters separately from all clusters, and check that the errors allow for correlation over time within the treated unit. Ask whether a design-appropriate alternative changes the conclusion.
 
 ### DID-06 — Dose and exposure designs
 
@@ -81,7 +79,7 @@ Look for the trend condition in words: the gap between eligible and ineligible g
 
 ### DID-08 — The scale of the outcome
 
-**Trigger:** the sign or existence of the effect could depend on using logs, levels, or rates.
+**Trigger:** treated and control units start from clearly different levels of the outcome, and the paper shows only one of levels, logs, or rates.
 
 Parallel trends in levels and in logs are different assumptions, and both hold together only under stronger conditions. Ask why the chosen scale is the right one when the other scale could change the conclusion. Do not ask when treatment is as good as random or when both versions already agree.
 
@@ -105,5 +103,3 @@ Parallel trends in levels and in logs are different assumptions, and both hold t
 - Marcelo Ortiz-Villavicencio and Pedro Sant'Anna (2025), “Better Understanding Triple Differences Estimators,” working paper. [arXiv](https://arxiv.org/pdf/2505.09942). Supports DID-07. Verified 2026-12-24.
 - Jonathan Roth and Pedro Sant'Anna (2023), “When Is Parallel Trends Sensitive to Functional Form?” *Econometrica* 91(2): 737–747. [arXiv version read](https://arxiv.org/pdf/2010.04814). Supports DID-08. Verified 2026-12-24.
 - Andrew Baker, Brantly Callaway, Scott Cunningham, Andrew Goodman-Bacon, and Pedro Sant'Anna (2026), “Difference-in-Differences Designs: A Practitioner's Guide,” *Journal of Economic Literature* 64(2): 498–557. [arXiv version read](https://arxiv.org/pdf/2503.13323). Supports the treatment of reversals, triple differences, and outcome scale. Verified 2026-12-24.
-
-Use these sources to frame questions, not to imply that every DiD paper must run every associated procedure.

@@ -6,8 +6,6 @@ Load this lens only when an instrument identifies a headline empirical or struct
 
 Distinguish single from multiple instruments, one from multiple endogenous variables, just- from overidentification, linear from nonlinear models, and clustered or heteroskedastic settings. For shift-share constructions and examiner or judge designs, load [shift-share.md](shift-share.md). For proxy SVARs and local projections with an instrument, load [lp-svar.md](lp-svar.md).
 
-Never apply a single magic first-stage threshold across these cases.
-
 ## Required design facts
 
 Record:
@@ -27,13 +25,13 @@ If these cannot be reconstructed, use `inconclusive_from_text` and identify exac
 
 ### IV-01 — The instrument identifies the claimed object
 
-Map instrument variation to the treatment margin and target population. Check whether the reported interpretation exceeds a local, marginal, or selected estimand. For heterogeneous effects, ask who changes treatment because of the instrument and whether the policy claim applies to that group.
+**Trigger:** every design in this lens. Map instrument variation to the treatment margin and target population. Check whether the reported interpretation exceeds a local, marginal, or selected estimand. For heterogeneous effects, ask who changes treatment because of the instrument and whether the policy claim applies to that group.
 
 If the paper claims an average effect for compliers and controls for covariates, ask whether the instrument is independent only given those covariates and whether they enter flexibly enough. Two-stage least squares with additive controls generally weights some effects negatively unless the average of the instrument given the controls is modeled correctly. Possible remedies are a specification (RESET) test of the instrument on the covariates, a flexible estimate beside the linear one, or wording without the complier claim. The point does not arise when the instrument is assigned independently of the covariates, when the only controls are a full set of cells such as strata, when assignment within those cells does not depend on the additional covariates, when the paper defends its model for the instrument, or when it states the classical model instead: one constant effect and an outcome that is linear in the controls.
 
 ### IV-02 — Relevance and inference are design-appropriate
 
-Inspect the first-stage object appropriate to the model, not merely whether an F statistic is printed. Determine whether conventional Wald/t-ratio inference is credible or whether weak-identification-robust confidence sets or tests are needed.
+**Trigger:** every design in this lens. Inspect the first-stage object appropriate to the model, not merely whether an F statistic is printed. Determine whether conventional Wald/t-ratio inference is credible or whether weak-identification-robust confidence sets or tests are needed.
 
 The Lee–McCrary–Moreira–Porter `104.7` result concerns conventional 5 percent t-ratio inference in a single-IV model. Do not use it as a universal strength cutoff, do not compare Stock–Yogo critical values mechanically to a Kleibergen–Paap statistic, and do not assume one diagnostic covers multiple endogenous regressors or nonstandard errors.
 
@@ -43,17 +41,17 @@ Possible remedies include reporting the correct first-stage diagnostic, weak-ID-
 
 ### IV-03 — Independence and exclusion survive plausible channels
 
-Enumerate the strongest direct channel, common cause, or selection mechanism linking the instrument to the outcome outside the endogenous variable. Evaluate timing, institutional evidence, balance, reduced-form patterns, negative controls, and mechanism evidence.
+**Trigger:** every design in this lens. Name the strongest direct channel, common cause, or selection mechanism linking the instrument to the outcome outside the endogenous variable. Evaluate timing, institutional evidence, balance, reduced-form patterns, negative controls, and mechanism evidence.
 
 Placebos, balance, and overidentification tests can challenge specific violations; they do not prove exclusion. Ask for the smallest test that discriminates the paper's channel from the credible alternative.
 
 ### IV-04 — Monotonicity, sign, and interpretation are coherent
 
-Determine which units or margins respond, whether sign reversals or defiers are substantively plausible, and whether first-stage stability across relevant groups informs the interpretation. Do not require subgroup first stages without a paper-specific reason.
+**Trigger:** the estimate is read as an effect on compliers, on marginal units, or on a policy-relevant group. Determine which units or margins respond, whether sign reversals or defiers are substantively plausible, and whether first-stage stability across relevant groups informs the interpretation. Do not require subgroup first stages without a paper-specific reason.
 
 ### IV-05 — Many-instrument or multiple-endogenous-variable branch
 
-Activate only when triggered. Inspect instrument count relative to information, overfitting, concentration across endogenous variables, bias toward OLS, and whether the reported diagnostic has the claimed interpretation. Recommend LIML, jackknife, regularization, pruning, or alternative inference only when justified by the actual configuration.
+**Trigger:** more instruments than endogenous variables, or more than one endogenous variable. Inspect instrument count relative to information, overfitting, concentration across endogenous variables, bias toward OLS, and whether the reported diagnostic has the claimed interpretation. Recommend LIML, jackknife, regularization, pruning, or alternative inference only when justified by the actual configuration.
 
 ## Do not overclaim
 
