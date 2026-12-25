@@ -280,6 +280,21 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         )
         self.assertEqual(MODULE.render_inline("p<<0.01"), r"p<{\kern0pt}<0.01")
 
+    def test_quoted_math_that_cannot_be_typeset_prints_as_source(self) -> None:
+        # The reviewer may not reword a quotation, so the paper's own macros
+        # and equation labels must not stop the report.
+        self.assertIn(
+            r"[Y\_t=C\_t \textbackslash{}label\{eq:1\}]",
+            MODULE.markdown_to_latex("> \\[Y_t=C_t \\label{eq:1}\\]\n"),
+        )
+        for text in (r"$\E[Y]$", r"$$\E[Y] \tag{1}$$", r"$\input{secrets}$"):
+            with self.subTest(text=text):
+                literal = MODULE._tex_escape(text)
+                self.assertEqual(MODULE.render_inline(text, quoted=True), literal)
+                self.assertIn(f"“{literal}”", MODULE.render_inline(f"Replace “{text}” here"))
+                with self.assertRaisesRegex(MODULE.LatexRenderError, "unsafe"):
+                    MODULE.render_inline(text)
+
     def test_escaped_pipe_in_a_table_cell_is_a_plain_pipe(self) -> None:
         rendered = MODULE.markdown_to_latex(
             "| Object | Form |\n|---|---|\n| Posterior | P(A\\|B) and $P(A\\|B)$ |\n"
@@ -767,6 +782,27 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
             if "/URI" in annotation.get_object().get("/A", {})
         ]
         self.assertEqual(addresses, [doi, home])
+
+    def test_long_unspaced_quotations_and_addresses_fit_the_page(self) -> None:
+        equation = r"Y_{it}=\alpha_i+\gamma_t+\beta_1D_{it}+\beta_2X_{it}+\beta_3Z_{it}+\beta_4W_{it}+\varepsilon_{it}"
+        address = "https://www.example.org/files/2015041pap_with_a_very_long_file_name_that_has_no_other_breaks.pdf"
+        report = document(
+            f"# Referee report\n\n## Assessment\n\nSee {address} for the text.\n\n> {equation}\n\n"
+            f"| A | B | C | D |\n|---|---|---|---|\n| “{equation}” | {address} | y | z |\n"
+        )
+        # A line that runs into the margin makes the renderer refuse the PDF.
+        result = MODULE.render_review_pdf(
+            paper_title=PAPER_TITLE,
+            assessment_date=ASSESSMENT_DATE,
+            documents=[report],
+            renderer="lualatex",
+            timeout=90,
+        )
+        text = "".join(
+            "".join((page.extract_text() or "").split()) for page in PdfReader(io.BytesIO(result.pdf_bytes)).pages
+        )
+        self.assertEqual(text.count(equation), 2)
+        self.assertIn(address, text)
 
     def test_priority_heading_and_complete_first_action_share_a_page(self) -> None:
         priority_sentinel = "PRIORITYSENTINEL"

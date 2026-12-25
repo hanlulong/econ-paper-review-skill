@@ -279,6 +279,35 @@ def _tex_escape(text: str) -> str:
     return "".join(replacements.get(character, character) for character in text)
 
 
+# Where a web address or a long unspaced formula may continue on the next line:
+# after an operator or punctuation, or inside a run of more than 16 letters.
+# Without these the line runs into the margin and the PDF is refused.
+BREAK_POINT = re.compile(
+    r"(?<=[=+*/,;:&?.-])(?=[^\s=+*/,;:&?.-])|(?<=_)(?=[^\W_]{2})|(?<=[^\W_]{16})(?=[^\W_])"
+)
+LONG_WORD = re.compile(r"\S{40,}")
+# A justified line without spaces cannot stretch, so a break there also lets
+# the line end short.  The two glues cancel when no break is taken.
+SOFT_BREAK = r"\nobreak\hskip0pt plus5em\allowbreak\hskip0pt plus-5em{}"
+
+
+def _tex_breakable(word: str) -> str:
+    """Escape one long literal word and let it break across lines."""
+    return SOFT_BREAK.join(_tex_text(piece, literal=True) for piece in BREAK_POINT.split(word))
+
+
+def _tex_quoted(text: str) -> str:
+    """Escape quoted text exactly as written."""
+    output: list[str] = []
+    position = 0
+    for match in LONG_WORD.finditer(text):
+        output.append(_tex_text(text[position:match.start()], literal=True))
+        output.append(_tex_breakable(match.group(0)))
+        position = match.end()
+    output.append(_tex_text(text[position:], literal=True))
+    return "".join(output)
+
+
 def _tex_text(text: str, *, literal: bool = False) -> str:
     """Escape visible text and stop font ligatures from changing characters.
 
@@ -292,8 +321,7 @@ def _tex_text(text: str, *, literal: bool = False) -> str:
 
 
 def _tex_url(url: str) -> str:
-    """Escape a link target so that the PDF opens exactly this address."""
-    url = percent_encode(url, safe="!#%&'()*+,/:;=?@[]~")
+    """Escape an encoded link target so that the PDF opens exactly this address."""
     return re.sub(r"[%#&_]", r"\\\g<0>", url).replace("~", r"\string~")
 
 
@@ -303,7 +331,8 @@ class InlineToken:
 
     ``kind`` is text, math, code, strong, emphasis, link, url, or image.  The
     ``text`` of a strong, emphasis, or link token is Markdown to parse again.
-    ``quoted`` marks words quoted from the manuscript.
+    ``quoted`` marks words quoted from the manuscript.  ``url`` is percent
+    encoded, because a PDF link holds ASCII only.
     """
 
     kind: str
@@ -487,6 +516,7 @@ def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
             tokens.append(InlineToken("text", "".join(plain), quoted=in_quote))
             plain.clear()
         if content:
+            url = percent_encode(url, safe="!#%&'()*+,/:;=?@[]~")
             tokens.append(InlineToken(kind, content, url=url, source=source, quoted=in_quote))
 
     index = 0
@@ -632,6 +662,14 @@ def _safe_math(content: str) -> str:
     return content
 
 
+def _can_typeset(content: str) -> bool:
+    try:
+        _safe_math(content)
+    except LatexRenderError:
+        return False
+    return True
+
+
 def _render_plain_text(text: str) -> str:
     """Escape prose while typesetting unmistakable bare math from legacy text."""
     output: list[str] = []
@@ -676,10 +714,14 @@ def render_inline(text: str, *, quoted: bool = False, linked: bool = False) -> s
     for token in inline_tokens(text, quoted=quoted):
         if token.kind == "text":
             output.append(
-                _tex_text(token.text, literal=True) if token.quoted else _render_plain_text(token.text)
+                _tex_quoted(token.text) if token.quoted else _render_plain_text(token.text)
             )
         elif token.kind == "math":
-            if token.source.startswith("$$"):
+            if token.quoted and not _can_typeset(token.text):
+                # The reviewer may not reword a quotation, so the paper's own
+                # macros print as source instead of stopping the report.
+                output.append(_tex_quoted(token.source))
+            elif token.source.startswith("$$"):
                 output.append(r"$\displaystyle " + _safe_math(token.text.strip()) + "$")
             else:
                 delimiter = 1 if token.source.startswith("$") else 2
@@ -691,7 +733,7 @@ def render_inline(text: str, *, quoted: bool = False, linked: bool = False) -> s
         elif token.kind == "image":
             output.append(r"\emph{" + _tex_text(token.text) + "}")
         elif token.kind == "url":
-            visible = re.sub(r"(?<=[/.?&=-])(?=[^/])", r"\\allowbreak{}", _tex_text(token.text, literal=True))
+            visible = _tex_breakable(token.text)
             output.append(visible if linked else r"\href{" + _tex_url(token.url) + "}{" + visible + "}")
         else:
             content = render_inline(
@@ -1039,7 +1081,11 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                 quote_lines.append(PREFIX.sub("", content))
                 index += 1
             quotation = " ".join(quote_lines).strip()
-            if quotation.startswith(r"\[") and quotation.endswith(r"\]"):
+            if (
+                quotation.startswith(r"\[")
+                and quotation.endswith(r"\]")
+                and _can_typeset(quotation[2:-2])
+            ):
                 quotation = "$$" + quotation[2:-2] + "$$"
             output.extend(
                 (
