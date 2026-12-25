@@ -30,7 +30,8 @@ DETECTABLE_EFFECT_FACTOR = Decimal("2.8")
 # Goes with the detectable effect, which is too small when people were assigned in groups.
 DETECTABLE_EFFECT_LIMIT = (
     "Assumes independent observations and no covariates. Otherwise use 2.8 times the paper's own "
-    "standard error, if that error reflects the design."
+    "standard error, if that error reflects the design. For a rare outcome, the power to find an "
+    "increase of this size is well below 80 percent."
 )
 
 

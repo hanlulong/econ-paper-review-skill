@@ -419,9 +419,9 @@ class LaterRoundTests(unittest.TestCase):
             {"id": "DATA-03", "severity": "minor", "title": "A note is missing"},
         ]
 
-        def opening(posture: str, cited: list[str], concerns: list[dict]) -> tuple[str, str]:
+        def opening(posture: str, cited: list[str], concerns: list[dict], claims: tuple = ("CLM-01",)) -> tuple[str, str]:
             synthesis = {"review_posture": posture, "principal_concerns": concerns, "support_mappings": [
-                {"target_type": "posture_rationale", "finding_ids": cited},
+                {"target_type": "posture_rationale", "claim_ids": list(claims), "finding_ids": cited},
                 {"target_type": "overall_assessment", "finding_ids": ["DATA-01", "DATA-02"]},
             ]}
             return REPORTS.opening_verdict(ledger, synthesis, rows), REPORTS.set_aside_ground(synthesis, rows)
@@ -429,6 +429,8 @@ class LaterRoundTests(unittest.TestCase):
         left_out = "This review leaves out 2 critical or major comments that the author set aside"
         self.assertEqual(opening("weak_r_and_r", ["DATA-01"], []), (f"{left_out}.", ""))
         self.assertEqual(opening("reject", ["DATA-03"], []), (f"{left_out}.", ""))
+        # The comment is a ground only beside the claim that it puts in doubt.
+        self.assertEqual(opening("reject", ["DATA-01"], [], claims=()), (f"{left_out}.", ""))
         self.assertEqual(opening("reject", ["DATA-01"], [{}]), (
             f"{left_out}, and the recommendation also rests on 1 of them.",
             "The recommendation also rests on 1 critical comment that the author set aside: "
@@ -515,6 +517,20 @@ class LaterRoundTests(unittest.TestCase):
         write(package / LEDGER, reconciliation)
         errors = RECONCILE.validate_round_reconciliation(package, read(package / "run.json"), ledger)
         self.assertIn("closed_findings omits comments closed in an earlier round: LOGIC-01", errors)
+
+    def test_a_closed_comment_keeps_its_severity_and_title(self) -> None:
+        package = self.copy(3)
+        reconciliation = read(package / LEDGER)
+        # A fourth round carries the row of the third.
+        write(package / RECONCILE.PRIOR_RECONCILIATION_JSON, {
+            **reconciliation, "records": [],
+            "closed_findings": [{**reconciliation["closed_findings"][0], "severity": "minor", "title": "A typo in Table 1"}],
+        })
+        current = {row["id"] for row in read(package / "findings.json")["findings"]}
+        errors = RECONCILE._closed_finding_errors(package, reconciliation, current)
+        self.assertEqual(2, len(errors), errors)
+        self.assertIn("closed_findings changes the severity of LOGIC-01 from 'minor' to 'major'", errors[0])
+        self.assertIn("closed_findings changes the title of LOGIC-01 from 'A typo in Table 1'", errors[1])
 
     def test_a_comment_repaired_after_it_was_set_aside_can_be_resolved(self) -> None:
         # In the round that follows the decision, and in a later one.

@@ -241,7 +241,8 @@ def rejection_grounds(synthesis: dict[str, Any], set_aside: Iterable[dict[str, A
 
     The author's decision keeps such a comment out of the principal concerns,
     but the paper can still fail on it. The support mapping of
-    ``posture_rationale`` names it, and the report prints its title.
+    ``posture_rationale`` names it beside the claim it concerns, and the report
+    prints its title.
     """
 
     if synthesis.get("review_posture") != "reject":
@@ -250,7 +251,7 @@ def rejection_grounds(synthesis: dict[str, Any], set_aside: Iterable[dict[str, A
     cited = {
         finding_id
         for row in (mappings if isinstance(mappings, list) else [])
-        if isinstance(row, dict) and row.get("target_type") == "posture_rationale"
+        if isinstance(row, dict) and row.get("target_type") == "posture_rationale" and row.get("claim_ids")
         for finding_id in (row.get("finding_ids") if isinstance(row.get("finding_ids"), list) else [])
         if isinstance(finding_id, str)
     }
@@ -334,6 +335,7 @@ def _closed_finding_errors(
     if len(closed) != len(rows):
         errors.append("closed_findings repeats a finding ID")
     expected: dict[str, str] = {}
+    recorded: dict[str, dict[str, Any]] = {}
     if (review_dir / PRIOR_RECONCILIATION_JSON).exists():
         earlier, _, _ = _load_package_json(
             review_dir, PRIOR_RECONCILIATION_JSON, "prior round reconciliation", errors
@@ -343,6 +345,7 @@ def _closed_finding_errors(
         if schema_errors := _schema_errors(earlier, RECONCILIATION_SCHEMA, PRIOR_RECONCILIATION_JSON):
             return errors + schema_errors
         expected = closures(earlier)
+        recorded = {row["finding_id"]: row for row in earlier.get("closed_findings", [])}
     if missing := sorted(set(expected) - set(closed)):
         errors.append("closed_findings omits comments closed in an earlier round: " + ", ".join(missing))
     if unknown := sorted(set(closed) - set(expected)):
@@ -350,6 +353,15 @@ def _closed_finding_errors(
             "closed_findings lists comments that "
             f"{PRIOR_RECONCILIATION_JSON} does not record as closed: " + ", ".join(unknown)
         )
+    for row in rows:
+        # A Reject may rest on a comment that was set aside, so its weight cannot change on the way.
+        before = recorded.get(row["finding_id"], row)
+        for field in ("severity", "title"):
+            if row[field] != before[field]:
+                errors.append(
+                    f"closed_findings changes the {field} of {row['finding_id']} from {before[field]!r} "
+                    f"to {row[field]!r}; keep what {PRIOR_RECONCILIATION_JSON} records"
+                )
     for finding_id in sorted(set(closed) & set(expected)):
         # The author may repair a comment after setting it aside.
         if closed[finding_id] not in {expected[finding_id], "resolved"}:

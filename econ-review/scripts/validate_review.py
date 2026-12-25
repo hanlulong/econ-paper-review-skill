@@ -4368,8 +4368,8 @@ def _collect_review_errors(
                     )
                     errors.append(
                         "synthesis recommends Reject but names no principal concern as its ground" + (
-                            "; if the ground is a comment that the author set aside, cite it in the "
-                            f"posture_rationale support mapping: {choices}" if choices else ""
+                            "; if the ground is a comment that the author set aside, cite it beside a claim in "
+                            f"the posture_rationale support mapping: {choices}" if choices else ""
                         )
                     )
                 for item in substance_active:

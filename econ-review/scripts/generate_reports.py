@@ -1205,8 +1205,8 @@ def technical_verdict(
     named = principal_finding_ids(synthesis) | set(synthesis.get("other_major_finding_ids") or [])
     if only_contribution([row for row in active_rows(ledger, "substance") if row.get("id") in named]):
         verdict = (
-            "The main concern is what the paper adds, not whether its main claim holds." if len(concerns) == 1
-            else "The main concerns are about what the paper adds, not whether its main claim holds."
+            "The main concern is what the paper adds, not whether its results hold." if len(concerns) == 1
+            else "The main concerns are about what the paper adds, not whether its results hold."
         )
     elif all(only_contribution(linked_rows(ledger, [row])) for row in decisive):
         verdict = "The main claim is not yet fully supported."

@@ -1819,12 +1819,12 @@ class GenerateReportsTests(unittest.TestCase):
         })
         small = {"finding_ids": ["CONTRIB-01"], "repairability": "no_clear_fix"}
         reworded = {**small, "repairability": "within_current_design"}
-        sound = "The main concern is what the paper adds, not whether its main claim holds."
+        sound = "The main concern is what the paper adds, not whether its results hold."
         doubt = {"decision_effect": "posture_material"}
         for changes, others, expected in (
             ((small,), [], f"{sound} There is no clear way to fix the main concern in the present paper."),
             ((reworded,), [], f"{sound} The main concern can be corrected with the data or model in hand."),
-            ((small, small), [], "The main concerns are about what the paper adds, not whether its main claim holds. "
+            ((small, small), [], "The main concerns are about what the paper adds, not whether its results hold. "
              "There is no clear way to fix the main concerns in the present paper."),
             # A comment on the results still counts, beside that concern or among the other major comments.
             ((small, doubt), [], "The main claim is not yet fully supported. "

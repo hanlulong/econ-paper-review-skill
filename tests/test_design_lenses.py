@@ -101,15 +101,15 @@ class DesignLensTests(unittest.TestCase):
         }
         spares = {
             "LP-01": ("ask for them in a minor comment at most",),
-            "LP-05": ("Persistence alone is not enough", "explains little of the outcome hardly needs them",
+            "LP-05": ("Persistence alone is not enough", "usually needs them less, unless its volatility persists",
                       "HAC errors already reported are not an error"),
             "LP-06": ("A constant threshold does not raise this point",),
             "LP-07": ("Leaving the main outcome unrestricted is not a defect", "only when the band is of this kind"),
             "LP-08": ("clearly labelled 68 percent band is not a finding", "so do not assume the direction",
                       "needs neither if every confidence interval there is on that side of zero"),
-            # For equal-sized pairs, CR2 gives the paired standard error; the jackknife gives a larger one.
-            "RCT-02": ("CR2 or jackknife errors that count those effects, or a wild cluster bootstrap, are sound",),
-            "SC-05": ("ask for that wording, not for another test",),
+            # For equal-sized pairs, CR2 gives the paired standard error. With group sizes 7, 1, 1 and 1 it is too small.
+            "RCT-02": ("are usually sound; CR2 and the bootstrap can still fail if one group dominates its stratum",),
+            "SC-05": ("ask for that wording, not for another test", "every possible set of units) was equally likely"),
             # A realized average of zero can hide opposite period means.
             "SS-02": ("unless the expected shock is zero in every period", "With few, randomization inference can work"),
             # A conviction that lengthens the case moves processing time with exclusion intact.
@@ -143,11 +143,12 @@ class DesignLensTests(unittest.TestCase):
             "correlated residuals are not a reason to cluster",
             # Model-based: shared shocks matter through the regressor unless fixed effects absorb them.
             "whether regressor times error is correlated across units",
-            "only if the regressor moves together within the group and no fixed effect absorbs the shocks",
+            "usually cause that only if the regressor also moves together within the group, and not if fixed effects absorb them",
             "An effect that varies across groups causes it too, if the claim reaches beyond those observed",
             # Ordinary panels: the views share a minimum and can differ above it.
-            "both views support the same minimum",
-            "a state policy calls for the state, not the state-year",
+            "When treatment lasts, as in most panels, both views support the same minimum",
+            "a lasting state policy calls for the state, not the state-year",
+            "Treatment drawn afresh each period can be an exception",
             "as in a firm-by-year panel, cluster at least on the unit",
             "ask rather than call it an error",
         ):
@@ -155,7 +156,7 @@ class DesignLensTests(unittest.TestCase):
                 self.assertIn(phrase, advice)
         self.assertIn("The check assumes independent observations", text)
         # With two equal arms the difference in means is enough, so most trials should not draw this comment.
-        self.assertIn("unless there are two equal arms, usually a studentized statistic", text)
+        self.assertIn("unless there are two equal arms (within every block, if there are blocks), usually a studentized statistic", text)
         self.assertIn("raise this only if a claim rests on that test alone", text)
 
 
