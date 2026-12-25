@@ -1155,6 +1155,34 @@ class PdfIngestionTests(unittest.TestCase):
             self.assertTrue(any("margin line numbers" in row for row in manifest["quality"]["warnings"]))
             self.assertEqual(manifest["quality"]["status"], "ready_for_review")
 
+    def test_every_fifth_line_number_is_recognized(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "fifth.pdf"
+            lines = [*self.LINES, *self.LINES, *self.LINES[:5]]
+            page = [(110, 740 - 24 * index, text) for index, text in enumerate(lines)]
+            numbers = [(84, 740 - 24 * index, str(index + 1), 8) for index in range(4, len(lines), 5)]
+            make_text_pdf(pdf, [([*page, *numbers], "")])
+            manifest = self.manifest(self.ingest(pdf, root / "review"))
+            self.assertEqual(
+                [row["number"] for row in manifest["pages"][0]["margin_line_numbers"]], [5, 10, 15, 20],
+            )
+
+    def test_first_column_of_wide_appendix_tables_is_kept(self) -> None:
+        # Tables wider than their notes, on every page of an appendix.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "appendix.pdf"
+            years = [
+                item for index, year in enumerate(range(1990, 2002))
+                for item in ((60, 660 - 16 * index, str(year)), (300, 660 - 16 * index, f"0.{41 + index}"))
+            ]
+            notes = [(110, 440 - 14 * index, line, 10) for index, line in enumerate(self.LINES[:5])]
+            make_text_pdf(pdf, [([(110, 700, f"Table A{page}: Robustness"), *years, *notes], "") for page in (1, 2, 3)])
+            output = self.ingest(pdf, root / "review")
+            self.assertTrue(all(not page["margin_line_numbers"] for page in self.manifest(output)["pages"]))
+            self.assertEqual((output / "manuscript.md").read_text().count("1994"), 3)
+
     def test_column_of_years_is_not_taken_for_line_numbers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

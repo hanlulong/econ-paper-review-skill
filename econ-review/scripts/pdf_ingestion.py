@@ -635,7 +635,7 @@ _TEX_GLYPH_NAMES = {
     "similarequal": "≃", "equivasymptotic": "≍", "diamondmath": "⋄", "mapsto": "↦", "bardbl": "‖",
     "angbracketleft": "⟨", "angbracketright": "⟩", "floorleft": "⌊", "floorright": "⌋",
     "ceilingleft": "⌈", "ceilingright": "⌉", "summation": "∑", "product": "∏", "integral": "∫",
-    "negationslash": "slash that negates the next sign, as in ≠",
+    "negationslash": "negating slash as in ≠",
 }
 
 
@@ -797,11 +797,12 @@ def margin_line_numbers(layout: list[list[dict[str, Any]]]) -> list[list[dict[st
 
     Line-numbered manuscripts print a column of numbers beside the text. The
     test is geometric: the numbers stand outside the prose, line up with each
-    other, and rise by a constant step. It must hold on a good share of the
-    pages, so a column of years in one wide table is not taken for line numbers.
+    other, rise by a constant step, and mostly stand beside a line of prose, so
+    the years or deciles in the first column of a wide table are not taken for
+    line numbers. It must hold on a good share of the pages.
     """
     found: list[list[dict[str, Any]]] = [[] for _ in layout]
-    prose: list[list[tuple[float, float]]] = []
+    prose: list[list[tuple[float, float, float, float]]] = []
     digits: list[list[dict[str, Any]]] = []
     for blocks in layout:
         lines = [
@@ -815,7 +816,10 @@ def margin_line_numbers(layout: list[list[dict[str, Any]]]) -> list[list[dict[st
         for line in lines:
             words = [word for word in line if not re.fullmatch(r"\d{1,5}", word["text"].strip())]
             if sum(1 for word in words if re.search(r"[A-Za-z]{2,}", word["text"])) >= 4:
-                extents.append((words[0]["bbox"][0], words[-1]["bbox"][2]))
+                extents.append((
+                    words[0]["bbox"][0], words[-1]["bbox"][2],
+                    min(word["bbox"][1] for word in words), max(word["bbox"][3] for word in words),
+                ))
         prose.append(extents)
     everywhere = [extent for extents in prose for extent in extents]
     if not everywhere:
@@ -845,16 +849,26 @@ def margin_line_numbers(layout: list[list[dict[str, Any]]]) -> list[list[dict[st
         values = [int(word["text"]) for word in rows]
         return [after - before for before, after in zip(values, values[1:])]
 
+    def beside_prose(page: int, rows: list[dict[str, Any]]) -> int:
+        middles = [(word["bbox"][1] + word["bbox"][3]) / 2 for word in rows]
+        return sum(1 for middle in middles if any(top <= middle <= bottom for _, _, top, bottom in prose[page]))
+
     for side in ("left", "right"):
         columns = [column(page, side) for page in range(len(layout))]
         strong = []
         for page, rows in enumerate(columns):
             changes = steps(rows)
-            if len(rows) < 5:
+            if len(rows) < 3:
                 continue
             step, count = Counter(changes).most_common(1)[0]
+            # Some manuscripts number only every fifth or tenth line.
+            if len(rows) < 5 and step not in {5, 10}:
+                continue
             span = [word["bbox"][1] for word in rows]
-            if step > 0 and count >= 0.8 * len(changes) and span[-1] - span[0] >= 100:
+            if (
+                step > 0 and count >= 0.8 * len(changes) and span[-1] - span[0] >= 100
+                and beside_prose(page, rows) >= 0.5 * len(rows)
+            ):
                 strong.append(page)
         text_pages = sum(1 for extents in prose if len(extents) >= 5)
         if not strong or len(strong) < 0.3 * text_pages:
