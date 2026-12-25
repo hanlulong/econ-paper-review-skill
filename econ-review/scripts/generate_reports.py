@@ -1609,6 +1609,9 @@ AUTHOR_FACING_LITERATURE_DISPOSITIONS = {
     "closest", "material_prior_work", "material_adjacent",
 }
 
+# The author cannot follow a request to cite or compare a work that is not shown.
+LITERATURE_REQUESTS = {"add_citation", "compare_directly"}
+
 INTERNAL_LITERATURE_ID = re.compile(
     r"\b(?:EXT|WORK|QRYF?|ANC|CLM|SRC|LIT-(?:CMP|CLM|SCR|RND))-[0-9]{2,}\b"
 )
@@ -1813,11 +1816,12 @@ def contribution_comparison_lines(
     background rows remain in supporting evidence rather than being promoted
     into affirmative author-facing claims.
 
-    Two kinds of result are never left there. A study that contradicts a claim
-    is shown even when it is only adjacent or only its abstract could be read,
-    and works that could not be read are named so that the author can check
-    them. ``material_only`` gives the narrower projection of releases before
-    0.4.0. A claim that is a sentence of ``manuscript`` is printed as a quotation.
+    Three kinds of result are never left there. A study that contradicts a
+    claim, or that the author is asked to cite or compare, is shown even when it
+    is only adjacent or only its abstract could be read, and works that could
+    not be read are named so that the author can check them. ``material_only``
+    gives the narrower projection of releases before 0.4.0. A claim that is a
+    sentence of ``manuscript`` is printed as a quotation.
     """
     if not isinstance(external_sources, dict) or external_sources.get("schema_version") != "0.4":
         return []
@@ -1851,14 +1855,16 @@ def contribution_comparison_lines(
     # A supported comparison is evidence, not by itself an author-facing
     # criticism.  Its owning source-claim screening must also conclude that the
     # work materially changes priority, credit, contribution, or
-    # interpretation.  This join keeps adjacent/background comparisons in the
-    # audit trail without promoting them into the referee report.
+    # interpretation, or ask the author to cite or compare it.  This join keeps
+    # other adjacent/background comparisons in the audit trail without promoting
+    # them into the referee report.
     contradicting_ids = {
         row.get("id") for row in raw_comparisons
         if isinstance(row, dict) and row.get("relation_type") == "contradictory_result"
         and isinstance(row.get("id"), str)
     }
     eligible_comparison_ids: set[str] = set()
+    requested_ids: set[str] = set()
     for index, screening in enumerate(raw_screenings):
         if not isinstance(screening, dict):
             raise ValueError(f"external-sources.json candidate screening {index} must be an object")
@@ -1880,16 +1886,18 @@ def contribution_comparison_lines(
             )
         elif not material_only and screening.get("disposition") not in {"excluded", "version_duplicate"}:
             eligible_comparison_ids.update(contradicting_ids.intersection(comparison_ids))
+            if LITERATURE_REQUESTS.intersection(screening.get("recommended_actions") or []):
+                requested_ids.update(comparison_ids)
 
     grouped: dict[str, dict[str, Any]] = {}
     linked_claim_ids: list[str] = []
     for index, comparison in enumerate(raw_comparisons):
         if not isinstance(comparison, dict):
             raise ValueError(f"external-sources.json literature comparison {index} must be an object")
-        if (
-            comparison.get("id") not in eligible_comparison_ids
-            or comparison.get("assessment_state") != "supported"
-            or comparison.get("relation_type") not in MATERIAL_LITERATURE_RELATIONS
+        if comparison.get("assessment_state") != "supported" or not (
+            comparison.get("id") in requested_ids
+            or comparison.get("id") in eligible_comparison_ids
+            and comparison.get("relation_type") in MATERIAL_LITERATURE_RELATIONS
         ):
             continue
         source_id = comparison.get("source_id")
@@ -1984,16 +1992,16 @@ def contribution_comparison_lines(
         citation_source = by_id.get(preferred_id) or by_id[group["source_ids"][0]]
         # What the two papers share stays in the evidence: printed under every
         # study, "Both papers ..." became a refrain.
-        sentences = _unique_sentences([
-            *(row.get("source_contribution") for _, row in comparisons),
-            *(row.get("surviving_difference") for _, row in comparisons),
-        ])
         scopes = {
             screening.get("screening_scope") for screening in raw_screenings
             if screening.get("source_id") in group["source_ids"]
         }
-        if "abstract" in scopes and "full_text" not in scopes:
-            sentences.append("This is known from the abstract only.")
+        abstract_only = "abstract" in scopes and "full_text" not in scopes
+        sentences = _unique_sentences([
+            *(row.get("source_contribution") for _, row in comparisons),
+            *(["Only the abstract of this study could be read."] if abstract_only else []),
+            *(row.get("surviving_difference") for _, row in comparisons),
+        ])
         source_lines.extend([f"**{_source_citation(citation_source)}.** {' '.join(sentences)}", ""])
         if changes := suggested_changes({row.get("id") for _, row in comparisons}):
             source_lines.extend([f"**Suggested revision:** {' '.join(changes)}", ""])
@@ -2042,6 +2050,34 @@ def contribution_comparison_lines(
     if open_lines:
         lines.extend(["", *open_lines] if lines[-1] else open_lines)
     return lines
+
+
+def other_works_cited(
+    external_sources: dict[str, Any] | None, comments: list[dict[str, Any]], literature: list[str],
+) -> list[str]:
+    """Reference each work that a comment uses as evidence and the *literature* section does not list."""
+    if not isinstance(external_sources, dict) or external_sources.get("schema_version") != "0.4":
+        return []
+    sources = {
+        row["id"]: row for row in external_sources.get("sources") or []
+        if isinstance(row, dict) and isinstance(row.get("id"), str)
+    }
+    family_by_source, preferred_by_family = _literature_work_maps(
+        external_sources.get("frontier_audit") or {}, sources,
+    )
+    listed = "\n".join(literature)
+    citations: dict[str, str] = {}
+    for evidence in (row for comment in comments for row in comment.get("evidence") or []):
+        source = sources.get(evidence.get("source_record_id"))
+        if source is None:
+            continue
+        family_id = family_by_source.get(source["id"])
+        versions = [row for row in sources.values() if family_id and family_by_source.get(row["id"]) == family_id]
+        if not any(_source_citation(row) in listed for row in versions or [source]):
+            citations[_literature_group_key(source, family_id)] = _source_citation(
+                sources.get(preferred_by_family.get(family_id or "")) or source
+            )
+    return [f"- {citation}." for citation in citations.values()]
 
 
 def render_report(
@@ -2238,6 +2274,10 @@ def render_report(
         "\n\n".join(detail_block(index, row) for index, row in enumerate(substance, start=1))
         or "There are no open comments on the substance of the paper."
     )
+    if works := other_works_cited(
+        external_sources, substance + active_rows(ledger, "writing"), comparison_lines,
+    ):
+        lines.extend(["", "## Other works cited", "", *works])
     rendered = "\n".join(lines).rstrip() + "\n"
     assert_author_facing_markdown_safe(rendered, "report.md")
     return rendered
