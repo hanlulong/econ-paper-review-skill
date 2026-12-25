@@ -1028,6 +1028,7 @@ def settle_first(ledger: dict[str, Any], synthesis: dict[str, Any]) -> set[str]:
 
     Their repair can change the results: it needs new work, it corrects an error
     behind a principal concern, or another critical or major comment waits for it.
+    A comment on the contribution or its positioning leaves the results as they are.
     """
     rows = {
         str(row.get("id")): row for row in active_rows(ledger, "substance")
@@ -1038,7 +1039,7 @@ def settle_first(ledger: dict[str, Any], synthesis: dict[str, Any]) -> set[str]:
     for finding_id, row in rows.items():
         fix = row.get("fix") or {}
         first.update(set(fix.get("dependencies") or []) & set(rows))
-        if (
+        if row.get("critique_basis") != "contribution_or_positioning" and (
             row.get("repairability") in _OPEN_REPAIRS
             or (row.get("severity") == "critical" and row.get("repairability") != "claim_narrowing")
             or (fix.get("strategy") == "correct_error" and finding_id in principal)

@@ -1710,13 +1710,14 @@ class GenerateReportsTests(unittest.TestCase):
     def test_comments_that_can_change_the_results_are_settled_first(self) -> None:
         base = MODULE.load(FIXTURE / "findings.json")["findings"][0]
 
-        def order(*rows: tuple, principal: tuple[int, ...] = ()) -> str:
+        def order(*rows: tuple, principal: tuple[int, ...] = (), basis: str = "claim_exceeds_evidence") -> str:
             findings = []
             for rank, (severity, repairability, strategy, *dependencies) in enumerate(rows, start=1):
                 findings.append({
                     **base, "id": f"LOGIC-0{rank}", "importance_rank": rank, "severity": severity,
                     "decision_role": "posture_material", "repairability": repairability,
                     "fix": {**base["fix"], "strategy": strategy, "dependencies": dependencies},
+                    "critique_basis": basis if rank == 1 else "claim_exceeds_evidence",
                 })
             concerns = [{"finding_ids": [f"LOGIC-0{rank}"]} for rank in principal]
             return MODULE.order_of_work({"findings": findings}, {"principal_concerns": concerns})
@@ -1735,6 +1736,11 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertEqual(order(error, (*wording, "LOGIC-01")), "Comment 1")
         self.assertEqual(order(error, ("minor", *wording[1:], "LOGIC-01")), "")
         self.assertEqual(order(error, wording, (*analysis, "LOGIC-01")), "Comments 1 and 3")
+        # A small contribution changes no result, unless another major comment waits for that one.
+        small = ("major", "no_clear_fix", "other")
+        self.assertEqual(order(small, wording, principal=(1,)), "Comment 1")
+        self.assertEqual(order(small, wording, principal=(1,), basis="contribution_or_positioning"), "")
+        self.assertEqual(order(small, (*wording, "LOGIC-01"), basis="contribution_or_positioning"), "Comment 1")
         # With nothing left over, there is no order to give.
         self.assertEqual(order(analysis, analysis), "")
 
