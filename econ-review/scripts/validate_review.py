@@ -41,7 +41,11 @@ from generate_reports import (  # noqa: E402
     validate_current_venue_fit,
     with_sections,
 )
-from round_reconciliation import validate_round_reconciliation  # noqa: E402
+from round_reconciliation import (  # noqa: E402
+    printed_writing_audit,
+    set_aside_comments,
+    validate_round_reconciliation,
+)
 from generate_fix_plan import (  # noqa: E402
     bucket as plan_bucket,
     comment_labels as plan_comment_labels,
@@ -1333,6 +1337,7 @@ def validate_candidate_discovery(
     coverage: dict[str, Any],
     active_findings: list[dict[str, Any]],
     errors: list[str],
+    set_aside_ids: frozenset[str] = frozenset(),
 ) -> None:
     """Validate discovery recall, candidate closure, and the saturation stop rule."""
 
@@ -1507,7 +1512,14 @@ def validate_candidate_discovery(
             )
         disposition = row.get("disposition")
         finding_id = row.get("finding_id")
-        if disposition in retained_dispositions:
+        if disposition == "user_excluded":
+            if finding_id not in set_aside_ids:
+                errors.append(
+                    f"candidate {candidate_id} is user_excluded, but the author did not set aside {finding_id}"
+                )
+        elif disposition in retained_dispositions and not (
+            disposition == "merged" and finding_id in set_aside_ids
+        ):
             if finding_id not in active_finding_ids:
                 errors.append(
                     f"retained candidate {candidate_id} maps to unknown or inactive finding {finding_id}"
@@ -1554,6 +1566,7 @@ def validate_candidate_discovery(
     retained_candidate_ids = {
         str(row.get("id")) for row in candidate_rows
         if row.get("disposition") in retained_dispositions
+        and row.get("finding_id") not in set_aside_ids
         and isinstance(row.get("id"), str)
     }
     omitted_retained = sorted(retained_candidate_ids - declared_candidate_ids)
@@ -4043,6 +4056,9 @@ def _collect_review_errors(
         errors.extend(validate_round_reconciliation(
             review_dir, run, ledger, check_markdown=compare_wording,
         ))
+    # An audit row must name the comment about each problem it records. The
+    # comment is active, or the author set it aside and left the problem in.
+    set_aside_ids = frozenset(set_aside_comments(review_dir, run))
     if split_contract:
         for item in findings:
             if not isinstance(item, dict):
@@ -4504,7 +4520,7 @@ def _collect_review_errors(
                         value for value in raw_evidence_ids if isinstance(value, str)
                     } if isinstance(raw_evidence_ids, list) else set()
                     unknown_claims = sorted(mapping_claim_ids - known_claim_ids)
-                    unknown_findings = sorted(mapping_finding_ids - known_finding_ids)
+                    unknown_findings = sorted(mapping_finding_ids - known_finding_ids - set_aside_ids)
                     unknown_evidence = sorted(mapping_evidence_ids - known_evidence_ids)
                     if unknown_claims:
                         errors.append("synthesis support mapping references unknown claims: " + ", ".join(unknown_claims))
@@ -5433,7 +5449,7 @@ def _collect_review_errors(
                 branches = set(coverage.get("branches_applied", []))
                 if "universal" not in branches:
                     errors.append("full coverage requires the universal branch")
-                known_ids = set(clean_ids)
+                known_ids = set(clean_ids) | set_aside_ids
                 covered_ids: set[str] = set()
                 for collection_name in ("units", "dimensions"):
                     rows = coverage.get(collection_name, [])
@@ -5682,7 +5698,7 @@ def _collect_review_errors(
                                     f"coverage burden {burden_id} references unknown finding IDs: "
                                     + ", ".join(unknown_findings)
                                 )
-                            inactive_findings = sorted(set(row_findings) - active_ids)
+                            inactive_findings = sorted(set(row_findings) - active_ids - set_aside_ids)
                             if inactive_findings:
                                 errors.append(
                                     f"coverage burden {burden_id} references inactive finding IDs: "
@@ -5843,6 +5859,7 @@ def _collect_review_errors(
                         coverage,
                         active,
                         errors,
+                        set_aside_ids,
                     )
                 if compare_wording and coverage.get("schema_version") == "0.2":
                     readable_coverage = review_dir / "evidence" / "coverage.md"
@@ -5891,6 +5908,7 @@ def _collect_review_errors(
                     if isinstance(family, dict) and family.get("id")
                 }
                 active_by_id = {item.get("id"): item for item in active}
+                citable_ids = set(active_by_id) | set_aside_ids
                 claim_family_ids = [
                     family.get("id") for family in claims.get("claim_families", [])
                     if isinstance(family, dict) and family.get("id")
@@ -5975,7 +5993,7 @@ def _collect_review_errors(
                 for claim_id, family in families.items():
                     occurrence_anchor_ids: set[str] = set()
                     for finding_id in family.get("finding_ids", []):
-                        if finding_id not in active_by_id:
+                        if finding_id not in citable_ids:
                             errors.append(f"claim family {claim_id} references unknown or inactive finding {finding_id}")
                     for occurrence in family.get("occurrences", []):
                         if not isinstance(occurrence, dict):
@@ -6050,7 +6068,7 @@ def _collect_review_errors(
                         raw_mapped = row.get("finding_ids", [])
                         mapped = raw_mapped if isinstance(raw_mapped, list) else []
                         for finding_id in mapped:
-                            if finding_id not in active_by_id:
+                            if finding_id not in citable_ids:
                                 errors.append(f"{kind} {row.get('id')} references unknown or inactive finding {finding_id}")
                         if row.get("status") in adverse and not mapped:
                             if kind == "reader-map" and isinstance(row.get("bounded_reason"), str) and row.get("bounded_reason", "").strip():
@@ -6115,7 +6133,7 @@ def _collect_review_errors(
                             if isinstance(finding_id, str)
                         } if isinstance(raw_mapped_findings, list) else set()
                         missing_owners = sorted(
-                            mapped_findings - support["finding_owners"]
+                            mapped_findings - support["finding_owners"] - set_aside_ids
                         )
                         if missing_owners:
                             errors.extend(missing_finding_support(
@@ -6210,7 +6228,7 @@ def _collect_review_errors(
                             if isinstance(finding_id, str)
                         } if isinstance(raw_mapped_findings, list) else set()
                         missing_owners = sorted(
-                            mapped_findings - support["finding_owners"]
+                            mapped_findings - support["finding_owners"] - set_aside_ids
                         )
                         if missing_owners:
                             errors.extend(missing_finding_support(
@@ -6577,7 +6595,7 @@ def _collect_review_errors(
                     structured = claims.get(structured_name, {})
                     if isinstance(structured, dict):
                         for finding_id in structured.get("finding_ids", []):
-                            if finding_id not in active_by_id:
+                            if finding_id not in citable_ids:
                                 errors.append(f"{structured_name} references unknown or inactive finding {finding_id}")
 
                 if claims.get("schema_version") == "0.2":
@@ -6843,6 +6861,9 @@ def _collect_review_errors(
                             mapped_union.update(mapped)
                             active_mapped: list[dict[str, Any]] = []
                             for finding_id in mapped:
+                                if finding_id in set_aside_ids:
+                                    active_mapped.append({"id": finding_id})
+                                    continue
                                 finding = active_by_id.get(finding_id)
                                 if finding is None:
                                     errors.append(
@@ -6957,7 +6978,7 @@ def _collect_review_errors(
                             for row in economic_links if isinstance(row, dict)
                             and row.get("status") in {"partially_supported", "unsupported"}
                             for finding_id in row.get("finding_ids", [])
-                            if finding_id in active_by_id
+                            if finding_id in citable_ids
                         }
                         adverse_headline_argument_finding_ids = set(
                             adverse_economic_finding_ids
@@ -7142,7 +7163,7 @@ def _collect_review_errors(
                         if isinstance(central, dict):
                             central_finding_ids = {
                                 finding_id for finding_id in central.get("finding_ids", [])
-                                if finding_id in active_by_id
+                                if finding_id in citable_ids
                             }
                             missing_central_findings = sorted(
                                 adverse_headline_argument_finding_ids - central_finding_ids
@@ -7233,7 +7254,7 @@ def _collect_review_errors(
                             )
                     if not figure_coverage_ids and figures.get("no_figures_confirmed") is not True:
                         errors.append("figure-free coverage requires no_figures_confirmed=true")
-                active_ids = {item.get("id") for item in active}
+                active_ids = {item.get("id") for item in active} | set_aside_ids
                 rendered_asset_owners: dict[str, tuple[str, str, Any, Any]] = {}
                 for row in rows:
                     mapped = row.get("finding_ids", [])
@@ -7601,7 +7622,7 @@ def _collect_review_errors(
                     errors.append("table audit cannot confirm no tables when coverage contains table units")
                 if not table_coverage_ids and tables.get("no_tables_confirmed") is not True:
                     errors.append("table-free coverage requires no_tables_confirmed=true")
-                active_ids = {item.get("id") for item in active}
+                active_ids = {item.get("id") for item in active} | set_aside_ids
                 rendered_table_asset_owners: dict[str, tuple[str, str, Any, Any]] = {}
                 for row in rows:
                     mapped = row.get("finding_ids", [])
@@ -8393,7 +8414,9 @@ def _collect_review_errors(
                         domain_finding_union.update(mapped)
                         active_mapped: list[str] = []
                         for finding_id in mapped:
-                            if finding_id not in active_ids:
+                            if finding_id in set_aside_ids:
+                                active_mapped.append(finding_id)
+                            elif finding_id not in active_ids:
                                 errors.append(
                                     f"analytical entry {entry.get('id')} references unknown or inactive finding {finding_id}"
                                 )
@@ -8699,7 +8722,7 @@ def _collect_review_errors(
                                     f"writing mechanics row {row_index}.occurrences[{occurrence_index}]",
                                     occurrence.get("reader_locator"),
                                 )
-                active_ids = {item.get("id") for item in active}
+                active_ids = {item.get("id") for item in active} | set_aside_ids
                 strict_writing_source_binding = (
                     strict_burden_coverage and writing_audit_version == "0.4"
                 )
@@ -8841,7 +8864,7 @@ def _collect_review_errors(
                                 if isinstance(finding_id, str)
                             }
                             missing_owners = sorted(
-                                mapped_findings - support["finding_owners"]
+                                mapped_findings - support["finding_owners"] - set_aside_ids
                             )
                             if missing_owners:
                                 errors.extend(missing_finding_support(
@@ -9213,10 +9236,11 @@ def _collect_review_errors(
                             and strict_burden_coverage
                             and writing_audit_version == "0.4"
                         ):
+                            printed_writing = printed_writing_audit(writing, set_aside_ids)
                             try:
                                 expected_writing_report = render_current_writing_report(
                                     with_sections(review_dir, ledger),
-                                    writing,
+                                    printed_writing,
                                     run,
                                 )
                             except (KeyError, TypeError, ValueError) as exc:

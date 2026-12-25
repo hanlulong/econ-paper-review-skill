@@ -299,6 +299,8 @@ def validate_response(
             errors.append("response template responded_at must be null")
         if any(entry["status"] != "not_attempted" for entry in entries):
             errors.append("response template entries must start as not_attempted")
+        if any(entry["response"].strip() for entry in entries):
+            errors.append("response template entries must start with an empty response")
     else:
         if payload["responded_at"] is None:
             errors.append("returned agent response requires responded_at")

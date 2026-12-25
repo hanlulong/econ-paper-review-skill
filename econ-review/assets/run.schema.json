@@ -271,8 +271,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "prior_findings_path", "review_actions_path", "revision_tasks_path",
-        "agent_response_path"
+        "prior_findings_path", "review_actions_path", "revision_tasks_path"
       ],
       "properties": {
         "prior_findings_path": {"$ref": "#/$defs/prior_snapshot_path"},

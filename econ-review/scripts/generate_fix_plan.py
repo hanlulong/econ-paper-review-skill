@@ -368,6 +368,11 @@ def render(review_dir: Path) -> str:
             + sharing_ids(rows, payoffs, repeated_payoffs)
         )
 
+    if not rows:
+        return "\n".join([
+            "# Revision Plan", "", review_navigation(review_dir), "",
+            "There are no open comments, so no revision is outstanding.",
+        ]) + "\n"
     labels_by_id = comment_labels(rows)
     listed_copyedits = inventoried_copyedits(review_dir)
     actions: dict[str, str] = {}

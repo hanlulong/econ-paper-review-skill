@@ -39,6 +39,12 @@
       "maxItems": 20000,
       "uniqueItems": true,
       "items": {"$ref": "#/$defs/finding_id"}
+    },
+    "closed_findings": {
+      "type": "array",
+      "maxItems": 20000,
+      "description": "Comments closed before the round that this file adjudicates, copied forward so that none of their IDs is used again.",
+      "items": {"$ref": "#/$defs/closed_finding"}
     }
   },
   "$defs": {
@@ -83,6 +89,17 @@
         {"properties": {"anchor_ids": {"minItems": 1}}},
         {"properties": {"computation_ids": {"minItems": 1}}}
       ]
+    },
+    "closed_finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["finding_id", "outcome", "severity", "title"],
+      "properties": {
+        "finding_id": {"$ref": "#/$defs/finding_id"},
+        "outcome": {"enum": ["resolved", "superseded", "user_excluded"]},
+        "severity": {"enum": ["critical", "major", "minor", "info"]},
+        "title": {"$ref": "#/$defs/trimmed_text"}
+      }
     },
     "successor_consolidation": {
       "type": "object",
