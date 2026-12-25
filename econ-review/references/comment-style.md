@@ -27,22 +27,22 @@ The author never sees `findings.json`; the reports are generated from it. Write 
 | Heading | section, exhibit and page of the displayed evidence, then `title`. Name one section in `locator.section`, also for a comparison, and list the other places in `related_locations` |
 | `Issue` | `issue` |
 | `Relevant text` | `content` of the evidence row named in `display_evidence_id`, then the `content` of a checked-absence row, without quotation marks |
-| `Concern` | `why_it_matters`, then `reader_effect`, then `evidence_boundary` only where it states a limit the comment has not stated; a later sentence that repeats the issue or an earlier sentence is left out |
+| `Concern` | `why_it_matters`, then `reader_effect`, then, in a critical or major comment, `evidence_boundary` where it states a limit the comment has not stated; a later sentence that repeats the issue or an earlier sentence is left out |
 | `Suggestions` | `minimum_repair`, then the sentences of `fix.how` that add something new |
-| Revision plan, "Action" | `minimum_repair`; when `fix.how` adds steps, the plan names the comment that has them |
+| Revision plan, "Action" | `minimum_repair`. Name the step that changes the result (solve again, re-estimate, replace the numbers), not only the check before it: the steps in `fix.how` stay in the comment |
 | Revision plan, "Replace" and "Narrower claim" | `fix.patch`; `fix.claim_narrowing_alternative` |
 | Revision plan, "Done when" | `fix.resolved_when` |
-| Revision plan, "Payoff", and the line under "Other major issues" | `fix.publishability`: one short sentence on what the repair achieves |
+| Revision plan, "Payoff" | `fix.publishability`: one short sentence on what the repair achieves |
 
-`Concern` is therefore three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and a limit that changes what the author should do. `evidence_boundary` may not be empty, but the report leaves out a sentence that the comment already has. When no limit changes what to do, repeat there the sentence of `why_it_matters` that says what the evidence shows. A sentence written only to fill the field ends the comment on a concession.
+`Concern` is therefore up to three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and a limit that changes what the author should do. `evidence_boundary` may not be empty, but the report leaves out a sentence that the comment already has. When no limit changes what to do, repeat there the sentence of `why_it_matters` that says what the evidence shows. A sentence written only to fill the field ends the comment on a concession.
 
 These fields are printed too:
 
 | Field | Where it is printed, and how to write it |
 |---|---|
 | `related_locations` | the plan, after the place in the heading |
-| `fix.patch` | only the plan: `before` is the paper's present text and `after` the new one. A comment that mentions "the suggested title" must give the title itself |
-| `fix.claim_narrowing_alternative` | only the plan: the narrower claim, as a sentence for the paper; `null` when no claim is at stake |
+| `fix.patch` | only the plan: `before` is the paper's present text and `after` the new one. Where a number is still open, leave a marked slot, such as `[estimate, 95 percent interval, all respondents]`, or give no patch. A comment that mentions "the suggested title" must give the title itself |
+| `fix.claim_narrowing_alternative` | only the plan: a narrower claim that the paper or the cited work supports, as a sentence for the paper; `null` when there is none or no claim is at stake |
 | `fix.effort`, `fix.dependencies` | only the plan; a dependency appears as the comment it names |
 | `rationale`, then `upgrade_condition` (`synthesis.json`) | the opening, for each principal concern: full sentences, the second an instruction that says what to do |
 | `claim_text`, `assessment_note`, `fair_restatement` (`external-sources.json`) | the literature section. `claim_text` is the claim itself in the paper's words, without a lead-in such as "The manuscript presents" |
@@ -77,7 +77,7 @@ Write each substantive comment to answer five questions:
 
 Stop when the consequence is clear. Do not close with a contrast ("the evidence establishes X; it does not establish Y") or a concession ("the estimate itself is not affected"), and do not put another stock ending in its place. Add a limit only when it changes the consequence or the repair, and state it as a fact about this paper ("Table 5 pools both waves, so the check needs only a split of the existing sample"). Do not reassure the author about something you have not checked. Credit an existing safeguard only when it materially narrows the consequence or repair. Do not invent an author motive or hypothetical defense.
 
-Make every comment self-contained. Do not assume the author has read the ledger, another comment, or an audit appendix. Walk through the reasoning in the order a reader encounters it: what the paper says, what follows from that evidence, which step does not follow, why that changes the interpretation, and how the proposed revision closes the gap. Scale the length to the severity and to the manuscript. Critical and major comments normally need three to six clear sentences in `Concern` and enough explanation in `Suggestions` to make the repair executable; a minor comment needs two or three sentences of `Concern`, about 40 to 60 words. These are guides, not word caps or a template to pad. When a recommendation calls for a diagnostic, explain what it tests and how the plausible outcomes would change the paper's claim. The author should never have to infer why a requested exercise matters.
+Make every comment self-contained. Do not assume the author has read the ledger, another comment, or an audit appendix. Walk through the reasoning in the order a reader encounters it: what the paper says, what follows from that evidence, which step does not follow, why that changes the interpretation, and how the proposed revision closes the gap. Scale the length to the severity and to the manuscript. Critical and major comments normally need three to six clear sentences in `Concern`, or two to three when the manuscript has only a few hundred words, and enough explanation in `Suggestions` to make the repair executable; a minor comment needs two or three sentences of `Concern`, about 40 to 60 words. These are guides, not word caps or a template to pad. When a recommendation calls for a diagnostic, explain what it tests and how the plausible outcomes would change the paper's claim. The author should never have to infer why a requested exercise matters.
 
 Order comments by reader priority, not by where they happen to appear in the manuscript. Assign `importance_rank` by severity first (`critical`, `major`, `minor`, `info`), then decision role, the consequence for the paper, and the value of a feasible repair. Use manuscript position only to break a genuine tie. A critical finding is a verified issue that can invalidate or make uninterpretable a central claim and could plausibly drive rejection; classify it as potentially dispositive and reviewer P0. This is a substantive judgment, not a keyword, occurrence-count, or quota rule. Both Markdown reports and the viewer must preserve this ordering by default. The author's own P0/P1/P2 work choices remain separate.
 
@@ -129,8 +129,8 @@ Editing-channel comments use this compact correction form by default. If an appa
 ## Repair and scanability rules
 
 - Put the primary repair before optional strengthening.
-- Report your own calculation when it changes how a number reads, also when it favors the paper. If it already answers the test you would ask for, give the answer and its assumptions instead of posing the test.
-- Take a printed range or derived number from one stated case and give its inputs. Never join the low end of one case to the high end of another. Its caveat goes wherever the number is repeated, including the opening.
+- Report your own calculation when it changes how a number reads, also when it favors the paper. If it already answers the test you would ask for, give the answer and its assumptions instead of posing the test. If your script covers two corrections that push in opposite directions, give the combined result.
+- Take a printed range or derived number from one stated case and give its inputs. Never join the low end of one case to the high end of another. Record every assumption of a calculation in `tolerance` (`computations.json`) and state it wherever the number appears, in short form in the opening, such as "if the effect stays constant after year five".
 - When a repair needs new data, say what those data still could not settle. Do not ask for a new survey round, arm, or larger sample where the design lens says not to.
 - In a short manuscript, group small points of the same kind, such as undefined symbols or missing units, in one comment.
 - If a repair contains more than three actions, separate minimum repair, decisive check, and optional strengthening.
