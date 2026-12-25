@@ -8,7 +8,7 @@ Objective: improve the paper for the intended audience by resolving the verified
 
 Work through P0, then P2, in the order listed. Within a priority level, prerequisites come first and the rest follow the report's order of importance. A later review confirms whether each revision resolves the concern by comparing it with the **Done when** condition.
 
-Items keep the numbers they have in the referee report (**Comment N**) and the editing comments (**Editing comment N**), so each number names the same issue in every document. The plan gives the main repair and the test for when it is done; the comment gives the evidence, the reasons, and every step. A **Replace** line gives wording for the present text; use it only if it is still right once the action is done.
+Items keep the numbers they have in the referee report (**Comment N**) and the editing comments (**Editing comment N**), so each number names the same issue in every document. The plan gives the main repair and the test for when it is done; the comment gives the evidence, the reasons, and every step. A **Replace** line gives wording for the present text. Use such wording only if it is still right once the repairs are done.
 
 ## P0 — essential before submission
 
