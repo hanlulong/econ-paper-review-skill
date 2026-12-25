@@ -90,8 +90,9 @@ class DesignLensTests(unittest.TestCase):
             "LP-01": ("ask for them in a minor comment at most",),
             "LP-05": ("Persistence alone is not enough", "explains little of the outcome hardly needs them"),
             "LP-06": ("A constant threshold does not raise this point",),
-            "LP-07": ("Leaving the main outcome unrestricted is not a defect",),
-            "LP-08": ("clearly labelled 68 percent band is not a finding", "so do not assume the direction"),
+            "LP-07": ("Leaving the main outcome unrestricted is not a defect", "a frequentist one has no prior to ask about"),
+            "LP-08": ("clearly labelled 68 percent band is not a finding", "so do not assume the direction",
+                      "None is needed for a claim of one sign"),
             "SC-05": ("ask for that wording, not for another test",),
             "SS-02": ("unless the shocks average zero",),
         }
