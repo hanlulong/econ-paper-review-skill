@@ -56,11 +56,15 @@ PDF_PAGE_LOCATOR = re.compile(
 # Canonical source locators deliberately retain exact ingestion provenance.
 # These tokens are useful to validators and later review rounds, but are not
 # meaningful author-facing locations.
+# "Household block: equations" and "block = 4 quarters" are ordinary economics, so
+# a bare "block:" counts only before a value that looks like an ingestion ID.
+_BLOCK_ID_VALUE = r"(?-i:[A-Z]{2,}[A-Z0-9-]*[0-9])"
 AUDIT_LOCATOR_TOKEN = re.compile(
     r"(?:"
     r"\b(?:SRC-[0-9]{2,}(?:-PDF-B[0-9]{4,})?|ANC-[0-9]{2,}|PDF-B[0-9]{4,})\b"
     r"|\bbbox\b"
-    r"|\b(?:block|block_id|anchor_id|source_id)\s*[:=]\s*\S+"
+    rf"|\bblock\s*[:=]\s*(?:{_BLOCK_ID_VALUE}|[0-9]+\b)"
+    r"|\b(?:block_id|anchor_id|source_id)\s*[:=]\s*\S+"
     r"|\bblock\s+id\s*[:=]\s*\S+"
     r"|\bblock\s+(?:SRC-[0-9]{2,}-PDF-B[0-9]{4,}|PDF-B[0-9]{4,})\b"
     r"|\b(?:extraction_method|parser_method|ocr_method)\s*[:=]\s*\S+"
@@ -75,12 +79,14 @@ VISIBLE_AUDIT_PROVENANCE = re.compile(
     r"(?:"
     r"\b(?:SRC-[0-9]{2,}(?:-PDF-B[0-9]{4,})?|ANC-[0-9]{2,}|PDF-B[0-9]{4,})\b"
     r"|\bbbox\s*(?:[:=]\s*|\s+)[-+]?(?:[0-9]|\.[0-9])"
-    r"|\b(?:block|block_id|anchor_id|source_id)\s*[:=]\s*\S+"
+    rf"|\bblock\s*[:=]\s*{_BLOCK_ID_VALUE}"
+    r"|\b(?:block_id|anchor_id|source_id)\s*[:=]\s*\S+"
     r"|\bblock\s+id\s*[:=]\s*\S+"
     r"|\b(?:extraction_method|parser_method|ocr_method)\s*[:=]\s*\S+"
     r"|\bmethod\s*[:=]\s*(?:pdf_text_layer|ocr|tesseract|poppler|mathpix)\b"
     r"|\bsha(?:-?256)?\s*[:=]\s*[0-9a-f]{32,64}\b"
-    r"|\bpage\s*=\s*[0-9]+\b"
+    # The ingestion marker reads "...; page=3; bbox=...".
+    r"|;\s*page\s*=\s*[0-9]+\b|\bpage\s*=\s*[0-9]+\s*;"
     r")",
     re.IGNORECASE,
 )
@@ -620,9 +626,11 @@ def assert_author_facing_markdown_safe(markdown: str, context: str) -> None:
     match = VISIBLE_AUDIT_PROVENANCE.search(visible)
     if match:
         nearby = " ".join(visible[max(0, match.start() - 60):match.end() + 60].split())
+        headings = re.findall(r"^#{1,6} +(.+)$", visible[:match.start()], re.MULTILINE)
+        place = f" under {headings[-1].strip()!r}" if headings else ""
         raise ValueError(
             f"{context} exposes an internal source, anchor, block, bounding-box, "
-            f"or audit locator in visible prose: {match.group(0)!r} in \"...{nearby}...\""
+            f"or audit locator in visible prose{place}: {match.group(0)!r} in \"...{nearby}...\""
         )
 
 

@@ -927,6 +927,7 @@ class GenerateReportsTests(unittest.TestCase):
             "block model paragraph",
             "Equation block following Proposition 2",
             "Section 3, block 2",
+            "Section 3.1, household block: equations (3) to (5)",
             "Method=OLS results",
         ):
             with self.subTest(readable=readable):
@@ -952,6 +953,9 @@ class GenerateReportsTests(unittest.TestCase):
             "Location block=ABC123",
             "Location block: ABC123",
             "Location block id=ABC123",
+            "Location block: SRC-01-PDF-B0012",
+            "PDF-B0012; page=3; method=other",
+            "a note; page=3",
             "Location SHA256: " + "a" * 64,
             "Location extraction_method=pdf_text_layer",
         ):
@@ -959,10 +963,19 @@ class GenerateReportsTests(unittest.TestCase):
                 ValueError, "exposes an internal source"
             ):
                 MODULE.assert_author_facing_markdown_safe(leaked, "report.md")
-        MODULE.assert_author_facing_markdown_safe(
+        for ordinary in (
             "The main specification uses Method=OLS results.",
-            "report.md",
-        )
+            "The wage-setting block: equations (3) to (5) inherits the tie.",
+            "The moving-block bootstrap uses block = 4 quarters.",
+            "Treatment was randomized within block: schools in one block share a tie.",
+            "> Household block: an equilibrium action is unique for any b.",
+        ):
+            with self.subTest(ordinary=ordinary):
+                MODULE.assert_author_facing_markdown_safe(ordinary, "report.md")
+        with self.assertRaisesRegex(ValueError, "under '2. Table 1: The mean': 'ANC-99' in "):
+            MODULE.assert_author_facing_markdown_safe(
+                "### 1. Section 2: The tie\n\nText.\n\n### 2. Table 1: The mean\n\nSee ANC-99.\n", "report.md",
+            )
 
         writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
         writing["assessment_summary"] += " Audit source ANC-99."

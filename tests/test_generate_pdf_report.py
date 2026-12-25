@@ -177,10 +177,11 @@ class GeneratePdfReportTests(unittest.TestCase):
                 ValueError, "exposes an internal source"
             ):
                 MODULE.assert_author_facing_markdown_safe(leaked, "report.md")
-        MODULE.assert_author_facing_markdown_safe(
+        for ordinary in (
             "The preferred estimator uses Method=OLS results.",
-            "report.md",
-        )
+            "The household block: equations (3) to (5) inherits the tie.",
+        ):
+            MODULE.assert_author_facing_markdown_safe(ordinary, "report.md")
 
         with tempfile.TemporaryDirectory() as temporary:
             target = self.copy_fixture(temporary)
