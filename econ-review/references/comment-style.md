@@ -29,18 +29,23 @@ The author never sees `findings.json`; the reports are generated from it. Write 
 | `Relevant text` | `content` of the evidence row named in `display_evidence_id` |
 | `Concern` | `why_it_matters`, then `reader_effect`, then `evidence_boundary` only where it states a limit the comment has not stated; a later sentence that repeats the issue or an earlier sentence is left out |
 | `Suggestions` | `minimum_repair`, then the sentences of `fix.how` that add something new |
-| Revision plan, "Where" | the place in the heading, then `related_locations` |
-| Revision plan, "Action" | `minimum_repair`, then `fix.how` |
-| Revision plan, "Replace" | `fix.patch`: `before` is the paper's present text and `after` the new one. The report does not print it, so a comment that mentions "the suggested title" must give the title itself |
-| Revision plan, "Claim" | `fix.claim_narrowing_alternative`, after a lead-in about narrowing the claim: write the narrower claim as a sentence for the paper, or use `null` when no claim is at stake |
-| Revision plan, "Effort" and "Dependencies" | `fix.effort`, and the titles of the comments in `fix.dependencies` |
-| Revision plan, "Done when" and "Payoff" | `fix.resolved_when` and `fix.publishability` |
-| Report opening, each principal concern | `rationale`, then `upgrade_condition` from `synthesis.json`: one full sentence that says what to do |
-| Report, closest literature | `claim_text`: the claim itself in the paper's words, without a lead-in such as "The manuscript presents"; then `assessment_note` and `fair_restatement` |
+| Revision plan, "Done when" | `fix.resolved_when` |
+| Revision plan, "Payoff" | `fix.publishability` |
 
-The plan prints the repair fields without the comment, so each must be clear alone. Name the calculation, the range, or the studies it uses; do not write "the calculation above" or "these studies". After any late change of wording, read the field alone again and check what "this" and "in that case" now refer to. `repairability`, `fix.effort`, and `fix.requires_new_data` describe `minimum_repair`; a costlier repair that keeps the broader claim goes in `fix.how`, with what it needs.
+`Concern` is therefore three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and a limit that changes what the author should do. `evidence_boundary` may not be empty, but the report leaves out a sentence that the comment already has. When no limit changes what to do, repeat there the sentence of `why_it_matters` that says what the evidence shows. A sentence written only to fill the field ends the comment on a concession.
 
-`Concern` is therefore three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and the point up to which the paper is right.
+These fields are printed too:
+
+| Field | Where it is printed, and how to write it |
+|---|---|
+| `related_locations` | the plan, after the place in the heading |
+| `fix.patch` | only the plan: `before` is the paper's present text and `after` the new one. A comment that mentions "the suggested title" must give the title itself |
+| `fix.claim_narrowing_alternative` | only the plan: the narrower claim, as a sentence for the paper; `null` when no claim is at stake |
+| `fix.effort`, `fix.dependencies` | only the plan; a dependency appears as the comment it names |
+| `rationale`, then `upgrade_condition` (`synthesis.json`) | the opening, for each principal concern: full sentences, the second an instruction that says what to do |
+| `claim_text`, `assessment_note`, `fair_restatement` (`external-sources.json`) | the literature section. `claim_text` is the claim itself in the paper's words, without a lead-in such as "The manuscript presents" |
+
+The plan prints its fields without the comment, so each must be clear alone. Name the calculation, the range, or the studies it uses; do not write "the calculation above" or "these studies". After any late change of wording, read the field alone again and check what "this" and "in that case" now refer to. `repairability`, `fix.effort`, and `fix.requires_new_data` describe `minimum_repair`; a costlier repair that keeps the broader claim goes in `fix.how`, with what it needs.
 
 A worked example, from `assets/examples/full/findings.json`:
 
