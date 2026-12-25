@@ -256,8 +256,16 @@ function decisionGapLabel(value: RevisionDecisionGap["missing"][number]): string
 }
 
 /** Readable, deterministic instructions and tasks for an implementation agent. */
-export function renderRevisionAgentBrief(payload: RevisionTasksPayload): string {
+export function renderRevisionAgentBrief(
+  payload: RevisionTasksPayload,
+  commentNumbers: ReadonlyMap<string, { label: string }> = new Map(),
+): string {
   const gaps = revisionDecisionGaps(payload);
+  // Lead with the number the author sees in the report; keep the exact ID for the response file.
+  const reference = (findingId: string) => {
+    const label = commentNumbers.get(findingId)?.label;
+    return label ? `${label} (${markdownInline(findingId)})` : markdownInline(findingId);
+  };
   const lines = [
     "# Revision Agent Brief",
     "",
@@ -282,14 +290,14 @@ export function renderRevisionAgentBrief(payload: RevisionTasksPayload): string 
     lines.push(
       "## Missing decisions — do not implement this draft",
       "",
-      ...gaps.map((gap) => `- **${markdownInline(gap.finding_id)}:** ${gap.missing.map(decisionGapLabel).join("; ")}`),
+      ...gaps.map((gap) => `- **${reference(gap.finding_id)}:** ${gap.missing.map(decisionGapLabel).join("; ")}`),
       "",
     );
   }
   if (!payload.tasks.length) lines.push("## Active tasks", "", "No active implementation tasks.", "");
   for (const task of payload.tasks) {
     lines.push(
-      `## ${task.user_priority || "Unassigned"} · ${markdownInline(task.finding_id)} — ${markdownInline(task.title)}`,
+      `## ${task.user_priority || "Unassigned"} · ${reference(task.finding_id)} — ${markdownInline(task.title)}`,
       "",
       `- **Disposition:** ${dispositionLabel(task.disposition)}`,
       `- **Reviewed:** ${task.reviewed ? "Yes" : "No"}`,
@@ -306,7 +314,7 @@ export function renderRevisionAgentBrief(payload: RevisionTasksPayload): string 
   if (!payload.excluded.length) lines.push("No comments are set aside.", "");
   for (const task of payload.excluded) {
     lines.push(
-      `### ${markdownInline(task.finding_id)} — ${markdownInline(task.title)}`,
+      `### ${reference(task.finding_id)} — ${markdownInline(task.title)}`,
       "",
       `- **Disposition:** ${dispositionLabel(task.disposition)}`,
       `- **Reviewed:** ${task.reviewed ? "Yes" : "No"}`,

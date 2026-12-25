@@ -205,7 +205,9 @@ test("ships the evidence-first interaction model", async () => {
   assert.match(workspace, /response_only/);
   assert.match(workspace, /commitRevisionNoteDrafts/);
   assert.match(workspace, /handoff_ready/);
-  assert.match(workspace, /Comment #\$\{index \+ 1\}/);
+  // Comments are named by the report's own numbers, not by their place in the ledger file.
+  assert.match(workspace, /reviewCommentNumbers\(findings\)\.get\(findingId\)/);
+  assert.doesNotMatch(workspace, /Comment #\$\{|\{finding\.importance_rank\}/);
   assert.doesNotMatch(workspace, /<h1 className="visually-hidden">Review Desk for \{run\.review_id\}/);
   assert.doesNotMatch(workspace, /Publication role:|Repairability:|Author disposition:/);
   assert.match(workspace, /This is not a complete review folder/);

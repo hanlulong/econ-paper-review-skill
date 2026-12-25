@@ -52,6 +52,7 @@ import { sha256Hex } from "../lib/review-fingerprint";
 import { equationEvidencePresentation, prepareReviewMarkdown } from "../lib/review-equation-presentation";
 import { orderExhibitRenders, type ExhibitRender } from "../lib/review-exhibit-presentation";
 import { formatUserFacingLocator } from "../lib/review-locator";
+import { reviewCommentNumbers, withCommentJumpLinks } from "../lib/review-comment-labels";
 import { conciseSourceAnchorLabel, exactAnchorExcerpt, readerFacingSourceAnchorLocation } from "../lib/review-manuscript-context";
 import {
   authorReportDisplayMarkdown,
@@ -567,9 +568,11 @@ function shortTitle(finding: Finding) {
   return (finding.title || finding.issue.split(". ", 1)[0]).replace(/\.$/, "");
 }
 
+/** Name a comment by the number the generated reports print, never by its place in the ledger file. */
 function commentLabel(findings: readonly Finding[], findingId: string) {
-  const index = findings.findIndex((finding) => finding.id === findingId);
-  return index >= 0 ? `Comment #${index + 1}: ${shortTitle(findings[index])}` : "This comment";
+  const finding = findings.find((candidate) => candidate.id === findingId);
+  const numbered = reviewCommentNumbers(findings).get(findingId);
+  return finding && numbered ? `${numbered.label}: ${shortTitle(finding)}` : "This comment";
 }
 
 function channelLabel(finding: Finding) {
@@ -1187,6 +1190,8 @@ export function ReviewWorkspace() {
     [ledger],
   );
 
+  const commentNumbers = useMemo(() => reviewCommentNumbers(findings), [findings]);
+
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const searchIndex = useMemo(() => new Map(findings.map((finding) => {
     const entry = localState[finding.id] || defaultEntry(finding.id);
@@ -1565,7 +1570,7 @@ export function ReviewWorkspace() {
           && (state.dimension === "all" || target.dimension === state.dimension)
           && (state.reviewed === "all" || Boolean(localStateRef.current[target.id]?.reviewed) === (state.reviewed === "reviewed"))
           && (state.my_priority === "all" || (localStateRef.current[target.id]?.user_priority || "unassigned") === state.my_priority);
-        openFinding(state.finding, `Opened ${state.finding} from browser history`, true, !filtersIncludeTarget);
+        openFinding(state.finding, `Opened ${commentLabel(findings, state.finding)} from browser history`, true, !filtersIncludeTarget);
         setEvidenceIndex(Math.min(state.evidence, Math.max(0, target.evidence.length - 1)));
       } else if (state.view === "document" && state.document && documents.some((document) => document.id === state.document)) {
         setReportView(state.document);
@@ -2017,7 +2022,7 @@ export function ReviewWorkspace() {
     return {
       entries,
       tasks,
-      brief: renderRevisionAgentBrief(tasks),
+      brief: renderRevisionAgentBrief(tasks, commentNumbers),
       response: buildAgentResponseTemplate(tasks),
     };
   }
@@ -2223,34 +2228,6 @@ export function ReviewWorkspace() {
   const activeDocument = documents.find((document) => document.id === reportView) || documents[0];
   const activeReport = activeDocument?.content || "";
   const refereeReport = documents.find((document) => document.path === "report.md");
-  /** Turn generator finding-link markers into buttons that open the matching detailed comments. */
-  const withCommentJumpLinks = (markdown: string) => {
-    const jumpButtons = (ids: string[]) => ids
-      .filter((id) => findings.some((finding) => finding.id === id))
-      .map((id) => `[Go to comment ${findings.findIndex((finding) => finding.id === id) + 1} →](#finding=${id})`)
-      .join(" ");
-    return markdown.split("\n").map((line) => {
-      // Current generator format: machine-readable markers in HTML comments.
-      const linkedMarker = line.match(/^<!--\s*linked_finding_ids:\s*([^>]*?)\s*-->\s*$/);
-      if (linkedMarker) {
-        const buttons = jumpButtons(linkedMarker[1].split(/[,\s]+/).filter(Boolean));
-        return buttons || line;
-      }
-      const singleMarker = line.match(/^<!--\s*finding_id:\s*([A-Za-z0-9-]+)\s*-->\s*$/);
-      if (singleMarker) {
-        const buttons = jumpButtons([singleMarker[1]]);
-        return buttons || line;
-      }
-      // Older format: a visible "Linked findings: `ID`, `ID`." line.
-      if (!line.startsWith("Linked findings:")) return line;
-      const body = line.slice("Linked findings:".length);
-      const idList = body.match(/^\s*(?:`[^`]+`[,\s]*)+\.?/)?.[0] || "";
-      const buttons = jumpButtons(Array.from(idList.matchAll(/`([^`]+)`/g), (token) => token[1]));
-      if (!buttons) return line;
-      const remainder = body.slice(idList.length).trim();
-      return remainder ? `${buttons}\n\n*${remainder}*` : buttons;
-    }).join("\n");
-  };
   const reportComponentsFor = (sourceDocument: ReviewDocument | undefined): MarkdownComponents => ({
     img: ({ alt }) => <span className="blocked-report-image">[Image omitted from report view{alt ? `: ${alt}` : ""}]</span>,
     a: ({ children, href }) => {
@@ -2624,9 +2601,9 @@ export function ReviewWorkspace() {
                   aria-current={finding.id === selected.id ? "true" : undefined}
                   tabIndex={finding.id === selected.id ? 0 : -1}
                 >
-                  <span className="rank">{finding.importance_rank}</span>
+                  <span className="rank" aria-hidden="true">{commentNumbers.get(finding.id)?.number}</span>
                   <span className="finding-copy">
-                    <span className="finding-kicker">{channelLabel(finding)}</span>
+                    <span className="finding-kicker">{commentNumbers.get(finding.id)?.label || channelLabel(finding)}</span>
                     <strong>{shortTitle(finding)}</strong>
                     <span className="row-semantics">
                       {entry.user_priority && <span className={`personal-priority priority-${entry.user_priority.toLowerCase()}`}>{entry.user_priority}</span>}
@@ -2657,7 +2634,7 @@ export function ReviewWorkspace() {
             </label>
           </div>
           <article className="report-document">
-            <RenderedMarkdown components={reportComponents}>{withCommentJumpLinks(authorReportDisplayMarkdown(activeReport || "This report file was not included in the selected review bundle."))}</RenderedMarkdown>
+            <RenderedMarkdown components={reportComponents}>{withCommentJumpLinks(authorReportDisplayMarkdown(activeReport || "This report file was not included in the selected review bundle."), commentNumbers)}</RenderedMarkdown>
           </article>
         </section>
         ) : detailMode === "plan" ? (
@@ -2679,7 +2656,7 @@ export function ReviewWorkspace() {
               <h3 id="missing-decisions-title">Finish these decisions before handoff</h3>
               <ol>{revisionGaps.map((gap) => <li key={gap.finding_id}>
                 <button onClick={() => openFinding(gap.finding_id, `Opened ${commentLabel(findings, gap.finding_id)} to complete its revision decision`)}>
-                  <strong>{findings.find((finding) => finding.id === gap.finding_id)?.title || "Comment awaiting a decision"}</strong>
+                  <strong>{commentLabel(findings, gap.finding_id)}</strong>
                   <span>{gap.missing.map(missingDecisionLabel).join(" · ")}</span>
                 </button>
               </li>)}</ol>
@@ -2710,7 +2687,7 @@ export function ReviewWorkspace() {
                   return <li key={task.finding_id}>
                   <button onClick={() => openFinding(task.finding_id, `Opened ${commentLabel(findings, task.finding_id)} from my revision plan`)}>
                     <span>{workflowDecisionLabel(task.disposition)} · {task.reviewed ? "reviewed" : "needs review"}</span>
-                    <strong>{task.title}</strong>
+                    <strong>{commentLabel(findings, task.finding_id)}</strong>
                     <small>{task.source_location}</small>
                   </button>
                   <dl className="revision-task-details">
@@ -2727,7 +2704,7 @@ export function ReviewWorkspace() {
               <h3 id="excluded-plan-title">Set aside <span>{revisionTasks.excluded.length}</span></h3>
               <p>These comments are outside the current implementation list. Their reasons remain attached for the next review round.</p>
               {revisionTasks.excluded.length ? <ol>{revisionTasks.excluded.map((task) => <li key={task.finding_id}>
-                <button onClick={() => openFinding(task.finding_id, `Opened set-aside ${commentLabel(findings, task.finding_id)}`)}><span>{dispositionDetailLabel(task.disposition)} · {task.reviewed ? "reviewed" : "needs review"}</span><strong>{task.title}</strong></button>
+                <button onClick={() => openFinding(task.finding_id, `Opened set-aside ${commentLabel(findings, task.finding_id)}`)}><span>{dispositionDetailLabel(task.disposition)} · {task.reviewed ? "reviewed" : "needs review"}</span><strong>{commentLabel(findings, task.finding_id)}</strong></button>
                 {task.user_comment && <pre aria-label={`User reason for ${task.title}`}>{task.user_comment}</pre>}
               </li>)}</ol> : <p>No comments are set aside.</p>}
             </section>
@@ -2758,7 +2735,7 @@ export function ReviewWorkspace() {
                 <RenderedMarkdown components={reportComponentsFor(refereeReport)}>{(() => {
                   // The landing shows the assessment letter; the detailed comments
                   // live in the interactive queue instead of being repeated here.
-                  const cleaned = withCommentJumpLinks(authorReportDisplayMarkdown(refereeReport.content));
+                  const cleaned = withCommentJumpLinks(authorReportDisplayMarkdown(refereeReport.content), commentNumbers);
                   const detailedStart = cleaned.search(/^##\s+Detailed Comments/im);
                   const letter = detailedStart > 0 ? cleaned.slice(0, detailedStart) : cleaned;
                   return letter.replace(/^\s*#(?!#)[^\n]*\n+/, "").trimEnd();
@@ -2874,7 +2851,7 @@ export function ReviewWorkspace() {
               {selected.decision_role && <span className={`decision-role-pill role-${selected.decision_role}`}>{decisionRoleLabel(selected.decision_role)}</span>}
               <span>{selected.dimension}</span>
             </div>
-            <div className="comment-position"><span>{Math.max(1, filteredPosition + 1)} of {filtered.length}</span></div>
+            <div className="comment-position"><strong>{commentNumbers.get(selected.id)?.label}</strong><span>{Math.max(1, filteredPosition + 1)} of {filtered.length}</span></div>
           </div>
           <div className="comment-title-row">
             <h2 id="selected-comment-title" ref={commentHeading} tabIndex={-1}>{shortTitle(selected)}</h2>

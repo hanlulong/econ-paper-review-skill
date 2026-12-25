@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { generateReviewActionsPayload, reconcileReviewActions, updateReviewAction } from "../lib/review-actions.ts";
+import { reviewCommentNumbers } from "../lib/review-comment-labels.ts";
 import {
   buildAgentResponseTemplate,
   buildRevisionTasks,
@@ -107,6 +108,20 @@ test("draft notes are verbatim, override saved notes, and do not get reformatted
   assert.match(brief, /````text\nFirst line\n\n```\nkeep this spacing\n````/);
   assert.match(brief, /All comments reviewed/);
   assert.match(brief, /Missing decisions — do not implement this draft/);
+});
+
+test("the agent brief leads with the report's comment numbers and keeps exact finding IDs", () => {
+  const payload = buildRevisionTasks({
+    source_review_id: "review-1",
+    source_review_fingerprint: "ledger-v1",
+    findings,
+    entries: { "ITEM-04": action("ITEM-04", { disposition: "not_relevant", reviewed: true, response_note: "Out of scope." }) },
+  });
+  const brief = renderRevisionAgentBrief(payload, reviewCommentNumbers(findings));
+  // ITEM-01 is stored second but is the report's first comment.
+  assert.match(brief, /^## Unassigned · Comment 1 \(ITEM-01\) — ITEM-01 title$/m);
+  assert.match(brief, /^- \*\*Comment 1 \(ITEM-01\):\*\* mark reviewed/m);
+  assert.match(brief, /^### Comment 3 \(ITEM-04\) — ITEM-04 title$/m);
 });
 
 test("agent tasks omit internal reviewer-observation storage labels", () => {
