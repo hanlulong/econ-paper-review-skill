@@ -53,13 +53,15 @@ class DesignLensTests(unittest.TestCase):
                 self.assertEqual(sorted(own & general_runs), [])
 
     def test_lessons_from_the_trials_stay_in_the_checks(self) -> None:
-        """Each entry is a defect that a trial paper or a simulation exposed.
+        """Each entry is a defect that a trial paper, a simulation, or a close reading exposed.
 
         The first group helps a reviewer find an error. The second keeps a
         reviewer from criticizing a choice that is sound.
         """
         bodies = {name: body for text in lenses().values() for name, body in checks(text).items()}
         finds = {
+            # With a persistent outcome and shock and no lags, robust errors fail in long samples too.
+            "LP-05": ("in a sample of any length", "Without them, robust errors can be much too small"),
             # A lagged state built with later data passes if only its date is checked.
             "LP-06": ("Hodrick-Prescott", "centered moving average", "do not assert which way"),
             # A competing shock with the same signs is a larger problem than the prior.
@@ -68,15 +70,22 @@ class DesignLensTests(unittest.TestCase):
             "LP-08": ("covariances across horizons",),
             # A leave-two-out value below 1/N has no guarantee below 1/N.
             "SC-05": ("still 1/N",),
+            # Clustering matters when villages were sampled and effects differ across them.
+            "RCT-02": ("if the villages were themselves sampled",),
+            # Few papers name compliers, but most effects can differ across people.
+            "IV-04": ("unless the paper assumes one constant effect",),
+            # Clustering by a discrete running variable is an error with many values too.
+            "RD-05": ("or the running variable is discrete",),
             # The bounds are for people observed under either assignment.
             "RCT-03": ("people who would respond in either arm",),
         }
         spares = {
             "LP-01": ("ask for them in a minor comment at most",),
-            "LP-05": ("Persistence alone is not enough",),
+            "LP-05": ("Persistence alone is not enough", "A shock that cannot be predicted does not need them"),
             "LP-06": ("A constant threshold does not raise this point",),
             "LP-07": ("Leaving the main outcome unrestricted is not a defect",),
-            "LP-08": ("clearly labelled 68 percent band is not a finding",),
+            "LP-08": ("clearly labelled 68 percent band is not a finding", "so do not assume the direction"),
+            "SC-05": ("ask for that wording, not for another test",),
             "SS-02": ("unless the shocks average zero",),
         }
         for group in (finds, spares):

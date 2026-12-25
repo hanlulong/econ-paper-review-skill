@@ -47,7 +47,7 @@ Placebos, balance, and overidentification tests can challenge specific violation
 
 ### IV-04 — Monotonicity, sign, and interpretation are coherent
 
-**Trigger:** the estimate is read as an effect on compliers, on marginal units, or on a policy-relevant group. Determine which units or margins respond, whether sign reversals or defiers are substantively plausible, and whether first-stage stability across relevant groups informs the interpretation. Do not require subgroup first stages without a paper-specific reason.
+**Trigger:** every design in this lens, unless the paper assumes one constant effect. Determine which units or margins respond, whether sign reversals or defiers are substantively plausible, and whether first-stage stability across relevant groups informs the interpretation. Do not require subgroup first stages without a paper-specific reason.
 
 ### IV-05 — Many-instrument or multiple-endogenous-variable branch
 

@@ -29,9 +29,9 @@ Look in the appendix, the registry entry if the paper identifies it, and the sur
 
 ### RCT-02 — Uncertainty follows the level of assignment
 
-**Trigger:** assignment by group, pair, or small stratum, or errors clustered at a level other than that of assignment. Choose the level with the clustering part of [inference-audit.md](../inference-audit.md): assignment decides it, not correlation within villages or classes. Experiments add three cases.
+**Trigger:** assignment by group, pair, or small stratum, or errors clustered at a level other than that of assignment. Choose the level with the clustering part of [inference-audit.md](../inference-audit.md). If individuals were assigned one by one, correlation within villages or classes is not by itself a reason to cluster there. It matters if the villages were themselves sampled and the claim is about others like them. Experiments add three cases.
 
-- *Errors clustered below the assigned group.* Ask for this repair first, even when households were sampled at the lower level or it gives many more clusters. Count the assigned groups.
+- *Errors clustered below the assigned group.* Ask first for clustering on the group, even when households were sampled at the lower level or it gives many more clusters. Count the assigned groups.
 - *Group trials with pairs or strata of fewer than about ten groups, analyzed at the individual level with pair or stratum effects.* Clustering on the group rejects too often; cluster on the pair or stratum. In the source's simulations a 5 percent test rejects about 16 percent of the time with pairs, 9 percent with four groups per stratum, and 6 percent with ten, so this is a main point for pairs and a refinement for larger strata. With fewer than about 20 pairs, clustering on the pair can be unreliable too; ask for a randomization test that repeats the actual assignment. Do not raise this for individually randomized pairs, where the usual robust errors with a degrees-of-freedom correction are adequate.
 - *Laboratory subjects who interact or see each other's choices.* Ask how the paper allows for dependence within a session.
 

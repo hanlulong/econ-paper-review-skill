@@ -43,7 +43,7 @@ Distinguish a bandwidth optimized for point estimation from one chosen for inter
 
 ### RD-05 — Falsification and design variants
 
-**Trigger:** a falsification test is reported or you mean to ask for one, or the running variable takes few distinct values, such as age in years. Use predetermined covariate continuity, placebo cutoffs/outcomes, or donut specifications only when they target a credible threat. A donut design changes the effective local comparison and should be motivated by heaping or manipulation, not requested automatically.
+**Trigger:** a falsification test is reported or you mean to ask for one, or the running variable is discrete, such as age in years or a test score in whole points. Use predetermined covariate continuity, placebo cutoffs/outcomes, or donut specifications only when they target a credible threat. A donut design changes the effective local comparison and should be motivated by heaping or manipulation, not requested automatically.
 
 For a discrete running variable, count the distinct values inside the bandwidth on each side. With many values close to the cutoff, treat the design as if the variable were continuous and apply RD-03: a narrower bandwidth reduces the bias, and heteroskedasticity-robust errors are adequate. With few, ask for intervals that allow for a stated bound on curvature, or for a narrower claim. Do not recommend clustering by the running variable: such intervals do not protect against misspecification and can be too short. If the paper clusters this way and the headline depends on it, that is a finding.
 
