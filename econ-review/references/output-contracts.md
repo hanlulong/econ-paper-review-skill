@@ -417,7 +417,7 @@ For each item include:
 - `Action`: `minimum_repair`. The comment prints `minimum_repair` and then `fix.how`, so a reference in `fix.how` such as "the first option" must point into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
 - `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it. Keep `fix.patch` null, or leave a marked slot, when the right wording depends on a result that is not known yet;
 - `Narrower claim`: `fix.claim_narrowing_alternative`, when the repair is to narrow the claim;
-- prerequisite items, following the computation: a repair that reports results of a new solution or estimate depends on the item that changes it. An error that can be corrected now has no prerequisite, even if later analysis may change the number again; say so in `fix.how`;
+- prerequisite items, following the computation: a repair that reports results of a new solution, estimate, or sample depends on the item that changes it. A number copied wrongly, such as 34 for 3.4, has no prerequisite, even if later analysis may change it again; say so in `fix.how`;
 - estimated effort (`minutes`, `hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
 - decisive completion evidence;
 - objection preempted and publishability payoff;

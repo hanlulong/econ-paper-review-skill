@@ -310,6 +310,9 @@ class QualityRuleTests(unittest.TestCase):
                 "does not describe again a study that this section describes",
                 "say in `assessment_note` what must be shown first",
             ),
+            "output-contracts.md": (
+                "a new solution, estimate, or sample depends on the item that changes it",
+            ),
             "design-audit.md": (
                 "which agents' problems and equilibrium conditions are displayed, and which only asserted?",
                 "The gap is major when the paper claims that all conditions hold.",
