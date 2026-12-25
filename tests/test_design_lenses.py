@@ -76,12 +76,16 @@ class DesignLensTests(unittest.TestCase):
             "IV-04": ("unless the paper assumes one constant effect",),
             # Clustering by a discrete running variable is an error with many values too.
             "RD-05": ("or the running variable is discrete",),
+            # With treated shares of 0.2 and 0.8, two unlike strata give a gap of 0.6 without any effect.
+            "RCT-04": ("The raw difference in means then picks up differences between strata",),
             # The bounds are for people observed under either assignment.
             "RCT-03": ("people who would respond in either arm",),
-            # Volunteers in one factory talk to each other.
-            "RCT-06": ("as workers in one factory do",),
+            # Volunteers in one factory talk to each other. An unclear direction does not remove the problem.
+            "RCT-06": ("as workers in one factory do", "or why it is unclear"),
             # A weekly message that urges saving can raise reported saving by itself.
             "RCT-07": ("change what people report, even when both arms get the same questions", "expect an employer"),
+            # People who lose their job have no wage, whatever group they started in.
+            "RCT-09": ("earnings, not an hourly wage",),
         }
         spares = {
             "LP-01": ("ask for them in a minor comment at most",),
@@ -89,6 +93,8 @@ class DesignLensTests(unittest.TestCase):
             "LP-06": ("A constant threshold does not raise this point",),
             "LP-07": ("Leaving the main outcome unrestricted is not a defect",),
             "LP-08": ("clearly labelled 68 percent band is not a finding", "so do not assume the direction"),
+            # For pairs, group clustering with this correction gives the paired standard error.
+            "RCT-02": ("A leverage-corrected version (CR2) that counts those effects is sound",),
             "SC-05": ("ask for that wording, not for another test",),
             "SS-02": ("unless the shocks average zero",),
         }
@@ -99,7 +105,7 @@ class DesignLensTests(unittest.TestCase):
                         self.assertIn(phrase, bodies[name])
         trials = lenses()["rct"]
         facts = trials.split("\n## Required design facts\n", 1)[1].split("\n## ", 1)[0]
-        for fact in ("how participants were recruited", "how the draw was made", "numbers were fixed in advance",
+        for fact in ("how participants were recruited", "after their group was assigned", "how the draw was made", "numbers were fixed in advance",
                      "contact between arms", "who could see the answers"):
             with self.subTest(fact):
                 self.assertIn(fact, facts)
