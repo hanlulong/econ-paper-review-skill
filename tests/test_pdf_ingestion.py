@@ -228,6 +228,20 @@ class PdfCommandDiscoveryTests(unittest.TestCase):
         self.assertEqual(runner.call_args.kwargs["encoding"], "utf-8")
         self.assertEqual(runner.call_args.kwargs["errors"], "replace")
 
+    @unittest.skipIf(os.name == "nt", "the stand-in tool is a shell script")
+    def test_ingestion_finds_tools_beside_the_interpreter_as_the_doctor_does(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            python = Path(tmp) / "python3"
+            pdfinfo = Path(tmp) / "pdfinfo"
+            pdfinfo.write_text("#!/bin/sh\necho 'Pages: 3'\n", encoding="utf-8")
+            pdfinfo.chmod(0o700)
+            with mock.patch.dict(MODULE.os.environ, {"PATH": "/nonexistent"}), \
+                    mock.patch.object(MODULE.sys, "executable", str(python)):
+                self.assertEqual(MODULE.command_path("pdfinfo"), str(pdfinfo))
+                self.assertEqual(MODULE.parse_pdfinfo(Path("paper.pdf")), {"Pages": "3"})
+                with self.assertRaisesRegex(MODULE.IngestionError, "unavailable: pdftotext"):
+                    MODULE.run(["pdftotext", "-v"])
+
 
 class PdfXmlSanitizationTests(unittest.TestCase):
     def test_xml_forbidden_control_is_removed_only_from_parser_input_and_recorded(self) -> None:

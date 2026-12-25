@@ -159,9 +159,14 @@ def run(command: list[str], *, timeout: int = 300, text: bool = False) -> subpro
         if text
         else {"text": False}
     )
+    # Resolve bare tool names exactly as the doctor does, so a tool beside the
+    # interpreter that is not on PATH works in ingestion as well.
+    executable = command[0]
+    if not Path(executable).is_absolute():
+        executable = command_path(executable) or executable
     try:
         return subprocess.run(
-            command,
+            [executable, *command[1:]],
             check=True,
             capture_output=True,
             timeout=timeout,
