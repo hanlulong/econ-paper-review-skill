@@ -3152,8 +3152,10 @@ def unknown_gate_errors(run: dict[str, Any]) -> list[str]:
     for name in recorded if isinstance(recorded, list) else []:
         if not isinstance(name, str):
             continue  # run.schema.json already rejects non-string entries
-        # Accept a bare name or the relative path to the file.
-        stem = re.sub(r"^(?:(?:econ-review/)?references/)?gates/", "", name.strip())
+        # Accept a bare name or the relative path to the file, in any letter case
+        # and with underscores for hyphens.
+        stem = name.strip().casefold().replace("_", "-")
+        stem = re.sub(r"^(?:(?:econ-review/)?references/)?gates/", "", stem)
         if stem.removesuffix(".md") not in known:
             errors.append(
                 f"run.json.gates_loaded names an unknown gate: {name!r}; "
@@ -3197,10 +3199,11 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
         errors,
     )
     require(ledger, {"schema_version", "review_id", "findings"}, "findings.json", errors)
-    if not (review_dir / "finalization.json").exists():
-        # Packages finalized before this check keep validating as delivered.
-        errors.extend(unknown_gate_errors(run))
     run_version = run.get("schema_version")
+    if run_version == "0.4" and not (review_dir / "finalization.json").exists():
+        # Packages finalized before this check, and older packages that never had
+        # a receipt, keep validating as delivered.
+        errors.extend(unknown_gate_errors(run))
     ledger_version = ledger.get("schema_version")
     if run_version not in {"0.1", "0.2", "0.3", "0.4"} or ledger_version not in {"0.1", "0.2", "0.3", "0.4"}:
         errors.append("schema_version must be '0.1', '0.2', '0.3', or '0.4' in both JSON files")

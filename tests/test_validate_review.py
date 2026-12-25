@@ -1056,13 +1056,16 @@ class ValidateReviewTests(unittest.TestCase):
             self.assertIn(required, synthesis)
 
     def test_unknown_gate_name_fails_before_finalization(self) -> None:
-        def gate_errors(names: list[str], *, finalized: bool = False) -> list[str]:
+        def gate_errors(
+            names: list[str], *, finalized: bool = False, version: str = "0.4"
+        ) -> list[str]:
             with tempfile.TemporaryDirectory() as tmp:
                 target = Path(tmp) / "review"
                 shutil.copytree(FIXTURE, target)
                 run_path = target / "run.json"
                 run = json.loads(run_path.read_text(encoding="utf-8"))
                 run["gates_loaded"] = names
+                run["schema_version"] = version
                 run_path.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
                 if finalized:
                     refresh_finalization_receipt(target)
@@ -1086,7 +1089,10 @@ class ValidateReviewTests(unittest.TestCase):
         self.assertEqual(
             gate_errors(["iv.md", "gates/rdd.md", "references/gates/did.md"]), []
         )
+        self.assertEqual(gate_errors(["DID", "Shift_Share", "gates/LP-SVAR.md"]), [])
         self.assertEqual(gate_errors([]), [])
+        # Packages in an older format never had a receipt to mark them finished.
+        self.assertEqual(gate_errors(["Difference-in-differences"], version="0.3"), [])
         # A package that an earlier release finalized keeps validating.
         self.assertEqual(gate_errors(["Difference-in-differences"], finalized=True), [])
 
