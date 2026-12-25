@@ -283,7 +283,7 @@ def _tex_escape(text: str) -> str:
 # after an operator or punctuation, or inside a run of more than 16 letters.
 # Without these the line runs into the margin and the PDF is refused.
 BREAK_POINT = re.compile(
-    r"(?<=[=+*/,;:&?.-])(?=[^\s=+*/,;:&?.-])|(?<=_)(?=[^\W_]{2})|(?<=[^\W_]{16})(?=[^\W_])"
+    r"(?<=[=+*/,;:&?.-])(?=[^\s=+*/,;:&?.-])|(?<=_)(?=[A-Za-z]{2})|(?<=[^\W_]{16})(?=[^\W_])"
 )
 LONG_WORD = re.compile(r"\S{40,}")
 # A justified line without spaces cannot stretch, so a break there also lets
@@ -343,10 +343,13 @@ class InlineToken:
 
 
 AMOUNT = re.compile(r"\.?\d[^\\^_=]*")
-ANGLE_TARGET = re.compile(r"[ \t]*<([^<>\n]*)>")
+# Old journal addresses contain ``<`` and ``>`` themselves (``14:5<563::AID-JAE>``).
+ANGLE_TARGET = re.compile(r"[ \t]*<([^<>\n]*|\S*?)>(?=(?:\s+\"[^\"]*\")?\s*\))")
 TARGET_END = re.compile(r"(?:\s+\"[^\"]*\")?\s*\)")
 RELATIVE_TARGET = re.compile(r"#\S+|\.{0,2}/\S+|[^\s#]+\.[A-Za-z][A-Za-z0-9]{0,4}(?:#\S*)?")
 ANGLE_URL = re.compile(r"<((?:https?://|mailto:)[^\s<>]+)>", re.IGNORECASE)
+ENTITY = re.compile(r"&(lt|gt|amp|quot|nbsp);")
+ENTITY_TEXT = {"lt": "<", "gt": ">", "amp": "&", "quot": '"', "nbsp": " "}
 BARE_URL = re.compile(r"https?://[!-;=?-_a-~]+", re.IGNORECASE)
 
 
@@ -365,7 +368,7 @@ def _math_span(text: str, index: int) -> tuple[str, int] | None:
     if closer == "$" and text[after:after + 1].isdigit() and AMOUNT.fullmatch(content):
         # ``$20,000-$30,000`` is money, but ``$-$0.8`` and ``$<$0.05`` are math.
         return None
-    if closer == "$" and (content[0].isspace() or content[-1].isspace() or content[-1] in "(["):
+    if closer == "$" and (content[0].isspace() or content[-1].isspace() or content[-1] in "([“"):
         return None
     return content, after
 
@@ -408,7 +411,8 @@ def _is_word(character: str) -> bool:
 def _after_number(text: str, index: int) -> bool:
     """Whether the mark at *index* follows a number, as a significance star does."""
     before = text[index - 1:index]
-    return before.isdigit() or (before != "" and before in ")]}%$")
+    # A Greek letter names a coefficient: ``β** for men``.
+    return before.isdigit() or "\u0370" <= before <= "\u03ff" or (before != "" and before in ")]}%$")
 
 
 def _emphasis_opens(text: str, start: int, end: int) -> bool:
@@ -465,6 +469,25 @@ def _emphasis_end(text: str, index: int, size: int, *, quoted: bool) -> int:
             break
         position = end
     return fallback
+
+
+def _label_end(text: str, start: int) -> int:
+    """Return the ``]`` that closes a link label, or -1; brackets may nest."""
+    depth = 0
+    index = start
+    while index < len(text):
+        span = _math_span(text, index) or _code_span(text, index)
+        if span:
+            index = span[1]
+            continue
+        if text[index] == "]":
+            if depth == 0:
+                return index
+            depth -= 1
+        elif text[index] == "[":
+            depth += 1
+        index += 2 if text[index] == "\\" else 1
+    return -1
 
 
 def _link_target(text: str, start: int) -> tuple[str, int] | None:
@@ -552,7 +575,7 @@ def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
             continue
         if character == "[" or text.startswith("![", index):
             opening = index + (2 if character == "!" else 1)
-            label_end = _find_closing(text, "]", opening)
+            label_end = _label_end(text, opening)
             followed = label_end >= 0 and text.startswith("](", label_end)
             target = _link_target(text, label_end + 2) if followed else None
             if target:
@@ -576,6 +599,11 @@ def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
         if character == "\\" and index + 1 < len(text) and text[index + 1] in r"\`*_{}[]()#+-.!$|<>%&":
             plain.append(text[index + 1])
             index += 2
+            continue
+        entity = ENTITY.match(text, index)
+        if entity:
+            plain.append(ENTITY_TEXT[entity.group(1)])
+            index = entity.end()
             continue
         if character == "“" or (
             character == '"' and not straight and '"' in text[index + 1:]
@@ -783,22 +811,20 @@ def _split_table_row(line: str) -> list[str]:
         stripped = stripped[:-1]
     cells: list[str] = []
     current: list[str] = []
-    escaped = False
     code = False
     for character in stripped:
+        escaped = current[-1:] == ["\\"]
         if character == "`" and not escaped:
             code = not code
         if character == "|" and escaped:
-            # ``\|`` is how a table row writes a plain ``|``.
+            # ``\|`` is how a table row writes a plain ``|``.  The generators
+            # write the norm bars ``\|`` as ``\\|``, which this restores.
             current[-1] = "|"
         elif character == "|" and not code:
             cells.append("".join(current).strip())
             current = []
         else:
             current.append(character)
-        escaped = character == "\\" and not escaped
-        if character != "\\":
-            escaped = False
     cells.append("".join(current).strip())
     return cells
 

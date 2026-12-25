@@ -202,6 +202,10 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
             r"\textbf{Table 2} reports \emph{one} 0.12** and \textbf{bold \emph{italic}}.",
         )
         self.assertEqual(MODULE.render_inline("结果**显著**为0.03***"), r"结果\textbf{显著}为0.03***")
+        self.assertEqual(
+            MODULE.render_inline("**Column 3** shows β** for men and γ** for women."),
+            r"\textbf{Column 3} shows β** for men and γ** for women.",
+        )
         # A quotation keeps the author's marks when their meaning is unclear.
         note = "**p<0.05; the estimate is 0.03** (0.01)"
         self.assertEqual(MODULE.render_inline(note, quoted=True), note)
@@ -218,6 +222,7 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         self.assertIn("The treatment is assigned at the cutoff.", rendered)
         self.assertIn("It sets p<c in the text and p>c in the code, with a<b>c.", rendered)
         self.assertIn("if a <b> c", rendered)
+        self.assertEqual(MODULE.render_inline("p &lt; 0.05 for R&amp;D, AT&T"), r"p < 0.05 for R\&D, AT\&T")
 
     def test_only_real_html_tags_are_removed_from_prose(self) -> None:
         rendered = MODULE.markdown_to_latex(
@@ -256,6 +261,15 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         self.assertIn(r"x.org/\string~han}", MODULE.render_inline("[page](https://x.org/~han)"))
         self.assertEqual(MODULE.render_inline(f"[{doi}]({doi})").count(r"\href"), 1)
         self.assertEqual(MODULE.render_inline("[Referee report](report.md#a)"), "Referee report")
+        for label, printed in (("A [new] model", "A [new] model"), ("A $x_{[1]}$ model", "A $x_{[1]}$ model")):
+            with self.subTest(label=label):
+                self.assertEqual(
+                    MODULE.render_inline(f"[{label}](<{doi}>)"), rf"\href{{{doi}}}{{{printed}}}"
+                )
+        self.assertEqual(
+            MODULE.render_inline("[Old DOI](<https://doi.org/10.1002/(SICI)14:5<563::AID-JAE>3.0.CO;2-M>)"),
+            r"\href{https://doi.org/10.1002/(SICI)14:5\%3C563::AID-JAE\%3E3.0.CO;2-M}{Old DOI}",
+        )
         interval = "The interval [0.01, 0.05](see Table 3) excludes zero"
         self.assertEqual(MODULE.render_inline(interval), interval)
 
@@ -301,6 +315,10 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         )
 
         self.assertIn("Posterior & P(A|B) and $P(A|B)$", rendered)
+        # The report generators write the norm $\\|b\\|$ this way.
+        self.assertEqual(
+            MODULE._split_table_row(r"| Norm $\\|b\\|$ | next |"), [r"Norm $\|b\|$", "next"]
+        )
 
 
 class LatexSourceContractTests(unittest.TestCase):
