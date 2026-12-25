@@ -100,6 +100,33 @@ For subgroup, regime, type, or case comparisons, verify whether assignment is fi
 
 Do not diagnose a numerical error from mental or hand arithmetic. For identities supported by `scripts/stat_recompute.py`, prepare a JSON check with the exact source locator, run the script, and preserve its input and output in the computation ledger. For other identities, use an auditable computation tool or mark the check bounded. Reconcile source, unit, rounding, transformation, and sample before admitting a machine-reported mismatch.
 
+Give each printed number as a string, exactly as the paper prints it: `"0.10"`, not `0.1`. The script then allows for the rounding of every input and of the reported result. Give counts, sample sizes, and degrees of freedom as JSON numbers, which it takes as exact. The input is `{"checks": [...]}`, and every check also takes `id` and `source_locator`:
+
+| Type | Example |
+|---|---|
+| `t_from_beta_se` | `{"type": "t_from_beta_se", "beta": "0.034", "se": "0.012", "reported": "2.91"}` |
+| `p_from_t` | `{"type": "p_from_t", "beta": "0.034", "se": "0.012", "df": "normal", "reported": "<0.01"}`; or give `t`. `df` is the paper's own, as a number or `"normal"`; `sides` is 2 unless you set 1 |
+| `stars` | `{"type": "stars", "beta": "0.031", "se": "0.019", "df": "normal", "thresholds": {"*": 0.1, "**": 0.05, "***": 0.01}, "reported": "***"}`; or give `t` or `p`. Copy `thresholds` from the table note; `""` means no star |
+| `ci_from_beta_se` | `{"type": "ci_from_beta_se", "beta": "0.034", "se": "0.012", "critical_value": 1.96, "reported": ["0.010", "0.058"]}` |
+| `two_proportions` | `{"type": "two_proportions", "treated_rate": "45.0", "treated_n": 120, "control_rate": "35.0", "control_n": 120, "percent": true, "statistic": "p", "reported": "0.11"}`; or give `treated_count` and `control_count`, or `pooled_rate` and `difference`. `statistic` is `p`, `se`, `z`, or `difference`. `details` lists all of them and the detectable effect, as shares between 0 and 1 |
+| `share_from_count` | `{"type": "share_from_count", "count": 137, "total": 412, "reported": "33.3"}` |
+| `sum` | `{"type": "sum", "values": ["33.3", "33.3", "33.3"], "reported": "100.0"}` |
+| `difference` | `{"type": "difference", "first": "0.42", "second": "0.31", "reported": "0.11"}` |
+| `percent_change` | `{"type": "percent_change", "old": "1.20", "new": "1.35", "reported": "12.5"}` |
+| `f_from_t` | `{"type": "f_from_t", "t": "2.50", "reported": "6.25"}` |
+| `residual_df` | `{"type": "residual_df", "n": 412, "parameters": 12, "reported": 400}` |
+| `n_drift` | `{"type": "n_drift", "expected": 412, "observed": 398, "reported": -14}` |
+| `grim_mean` | `{"type": "grim_mean", "mean": "2.05", "n": 10, "decimals": 2}` |
+
+Omit `reported` to compute a value the paper does not give. Read the status with `interval`, the range the printed digits allow:
+
+- `match`: the reported number can come from these inputs once they are rounded.
+- `mismatch`: no unrounded inputs give the reported number. Read `note` first, because it names a cause in the input when there is one.
+- `unresolved`: the printed digits, or a missing input, cannot settle it. This is not an error in the paper.
+- `recomputed`: nothing was reported to compare with.
+
+An explicit `tolerance` replaces the rounding rule for a single number. Do not run `p_from_t` or `stars` on p-values from a bootstrap, randomization inference, or a multiple-testing adjustment, and do not call a covariate-adjusted, weighted, or clustered estimate wrong because it differs from `two_proportions`.
+
 For `grim_mean`, supply the reported mean, integer sample size, and displayed precision, but omit `reported`: the script tests compatibility with an integer-valued total. Neither `match` nor `mismatch` establishes a manuscript error without reconciling rounding conventions, missingness, weights, non-integer outcomes, and the exact analysis sample.
 
 ## 4. Verify literature statements
