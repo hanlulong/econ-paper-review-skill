@@ -363,27 +363,27 @@ Start with: “Objective: improve the paper for [venue/tier or intended audience
 Use:
 
 - **P0 — before submission:** every critical and every other essential issue, with all critical items first and then dependency ordered without crossing the severity boundary.
-- **P1 — strengthens the paper:** major correctable items ranked by payoff relative to effort.
+- **P1 — strengthens the paper:** major correctable items in order of importance.
 - **P2 — optional polish:** minor items only.
 
 Include every active detailed comment exactly once in P0, P1, or P2. No critical finding may depend on a lower-severity finding that would have to precede it; merge the shared root cause or align the classifications. A long exhaustive review may therefore have a long fix plan. These are reviewer repair tiers. The author's separate P0/P1/P2 choices in Review Desk remain personal implementation priorities and never rewrite severity or `importance_rank`.
 
-Render the author action as a Markdown task checkbox while retaining a stable finding-ID heading for reconciliation. At the top, say that the author should work from P0 to P2 and that a later review compares each revision with its **Done when** condition. Keep Review Desk controls, disposition vocabulary, export filenames, and agent-handoff instructions in the reader landing page and viewer rather than repeating them in the revision plan or PDF. User priority is a planning override and never changes referee severity.
+Render the author action as a Markdown task checkbox while retaining a stable finding-ID heading for reconciliation. At the top, say in which order to work through the priority levels that occur, and that a later review compares each revision with its **Done when** condition. Keep Review Desk controls, disposition vocabulary, export filenames, and agent-handoff instructions in the reader landing page and viewer rather than repeating them in the revision plan or PDF. User priority is a planning override and never changes referee severity.
 
-The plan keeps this order strictly. Only the opening of `report.md` names the major comments that are short to fix (`minutes` or `hours`, no prerequisite, no new analysis), after the critical and major comments whose repair can change the results. The plan gives the steps and leaves the evidence and the reasons to the comment with the same number, but an author or agent must be able to act on it alone.
+The plan keeps this order strictly. Only the opening of `report.md` names the major comments that are short to fix (`minutes` or `hours`, no prerequisite, no new analysis), after the critical and major comments whose repair can change the results. The plan gives the smallest repair that settles each point. It leaves the evidence, the reasons, and the further steps to the comment with the same number. A line without a value is left out.
 
 For each item include:
 
 - finding ID;
 - `Where`: the displayed location and every readable entry of `related_locations`;
-- `Action`: `minimum_repair`, then `fix.how`. Write `fix.how` so that a reference such as "the first option" points into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
+- `Action`: `minimum_repair`, and the number of the comment that has the remaining steps when `fix.how` adds any. The comment prints `minimum_repair` and then `fix.how`, so a reference in `fix.how` such as "the first option" must point into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
 - `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it. Keep `fix.patch` null when the right wording depends on a result that is not known yet;
-- `Claim`: whether the repair narrows the claim, and `fix.claim_narrowing_alternative` as the narrower wording;
+- `Narrower claim`: `fix.claim_narrowing_alternative`, what the paper could claim instead;
 - prerequisite items, following the computation: a repair that reports results of a new solution or estimate depends on the item that changes it. An error that can be corrected now has no prerequisite, even if later analysis may change the number again; say so in `fix.how`;
 - estimated effort (`minutes`, `hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
 - decisive completion evidence;
 - objection preempted and publishability payoff;
-- whether the current design can support the fix.
+- `Feasibility`, only when the present design cannot support the full repair.
 
 Render `Done when` from the finding's own `fix.resolved_when` and `Payoff` from `fix.publishability`. Reject migration boilerplate such as `ID closes when...`, `The revised paper implements this repair...`, or `Closing ID removes the submission risk...`; do not reconstruct either field from the action, issue, or severity at presentation time.
 

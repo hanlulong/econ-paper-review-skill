@@ -166,7 +166,7 @@ test("joined text states a text once when the other has all its sentences", () =
   assert.equal(mergeDistinctText("Add a rule.", undefined), "Add a rule.");
 });
 
-test("suggestions give the minimum repair and then the steps, as the printed plan does", async () => {
+test("suggestions give the minimum repair and then the steps, as the printed comment does", async () => {
   const written = finding("ITEM-08", { rank: 8, ordinal: 8 });
   written.minimum_repair = "Run the shock under both rules, or drop the claim about the rule.";
   written.fix = { ...written.fix, what: "Rerun the model.", how: "The first option needs no new data." };
@@ -179,9 +179,13 @@ test("suggestions give the minimum repair and then the steps, as the printed pla
   assert.equal(suggestionText(finding("ITEM-09", { rank: 9, ordinal: 9 })), "Revise ITEM-09. Explain the comparison for ITEM-09.");
 
   const fixture = new URL("../../tests/fixtures/valid-review/", import.meta.url);
-  const plan = await readFile(new URL("fix-plan.md", fixture), "utf8");
+  const comments = await Promise.all(["report.md", "editing-comments.md"].map(
+    (name) => readFile(new URL(name, fixture), "utf8"),
+  ));
   const ledger = JSON.parse(await readFile(new URL("findings.json", fixture), "utf8"));
-  for (const row of ledger.findings) assert.ok(plan.includes(`- [ ] **Action:** ${suggestionText(row)}\n`), row.id);
+  for (const row of ledger.findings) {
+    assert.ok(comments.some((text) => text.includes(`**Suggestions**: ${suggestionText(row)}\n`)), row.id);
+  }
 
   // The comment pane and the copied brief use the same text, and one merge rule.
   const workspace = await readFile(new URL("../app/review-workspace.tsx", import.meta.url), "utf8");

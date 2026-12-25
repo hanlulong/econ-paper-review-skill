@@ -92,7 +92,7 @@ export function mergeDistinctText(first: string | undefined, second: string | un
   return `${left} ${right}`;
 }
 
-/** The repair as the printed plan gives it. `fix.what` stands in for the minimum repair in older ledgers. */
+/** The repair as the printed comment gives it. `fix.what` stands in for the minimum repair in older ledgers. */
 export function suggestionText(finding: Finding): string {
   return mergeDistinctText(finding.minimum_repair || finding.fix.what, finding.fix.how);
 }

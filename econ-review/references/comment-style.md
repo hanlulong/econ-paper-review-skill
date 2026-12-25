@@ -26,9 +26,11 @@ The author never sees `findings.json`; the report is generated from it. Write th
 |---|---|
 | Heading | section, exhibit and page of the displayed evidence, then `title` |
 | `Issue` | `issue` |
-| `Relevant text` | `content` of the evidence row named in `display_evidence_id` |
+| `Relevant text` | `content` of the evidence row named in `display_evidence_id`, then the `content` of a checked-absence row, without quotation marks |
 | `Concern` | `why_it_matters`, then `reader_effect`, then `evidence_boundary` only where it states a limit the comment has not stated; a later sentence that repeats the issue or an earlier sentence is left out |
 | `Suggestions` | `minimum_repair`, then the sentences of `fix.how` that add something new |
+| Revision plan, "Action" | `minimum_repair`; when `fix.how` adds steps, the plan names the comment that has them |
+| Revision plan, "Replace" and "Narrower claim" | `fix.patch`; `fix.claim_narrowing_alternative` |
 | Revision plan, "Done when" | `fix.resolved_when` |
 | Revision plan, "Payoff" | `fix.publishability` |
 
