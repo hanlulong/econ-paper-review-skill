@@ -1942,7 +1942,7 @@ def require_package_folder(review_dir: Path) -> None:
     supporting = review_dir / "supporting"
     advice = f"pass {supporting} as the review folder, so that the evidence is stored with the review package"
     if supporting.is_dir():
-        raise IngestionError(f"{review_dir} holds the finished reports; {advice}")
+        raise IngestionError(f"{review_dir} is the folder for the finished reports; {advice}")
     if review_dir.name == "review" and not (review_dir / "run.json").exists():
         print(f"Warning: new reviews keep their files in a supporting folder; {advice}.", file=sys.stderr)
 
