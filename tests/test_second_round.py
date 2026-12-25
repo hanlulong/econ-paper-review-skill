@@ -663,6 +663,15 @@ class LaterRoundTests(unittest.TestCase):
             report = (review / "reports/referee-report.md").read_text(encoding="utf-8")
             self.assertEqual(shown, "**Suggested revision:** Cite Example (2025)" in report)
             self.assertIn("Ties in Static Choice", report)
+        # An adjacent study is in the report only because of the request.
+        external = read(self.rounds[0] / "supporting/evidence/external-sources.json")
+        external["frontier_audit"]["candidate_screening"][0].update(
+            materiality="adjacent", disposition="material_adjacent", recommended_actions=["add_citation"],
+        )
+        for set_aside, shown in (([], True), (["LOGIC-01"], False)):
+            with self.subTest(set_aside=set_aside):
+                lines = REPORTS.contribution_comparison_lines(RECONCILE.printed_literature(external, set_aside))
+                self.assertIs(shown, "Ties in Static Choice" in "\n".join(lines))
 
     def test_a_literature_claim_shared_with_an_open_comment_is_noted(self) -> None:
         package = self.copy(2)
