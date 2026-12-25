@@ -1020,6 +1020,28 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertIn("This category could not be fully checked. Two pages were unreadable.", partial)
         self.assertIn("No correction to grammar", inventory(clean))
 
+    def test_editing_report_names_related_comments_of_both_reports(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
+        run = MODULE.load(FIXTURE / "run.json")
+        first = next(row for row in ledger["findings"] if row["id"] == "LOGIC-01")
+        ledger["findings"].append({**first, "id": "LOGIC-02", "severity": "minor", "title": "A second point"})
+        writing["section_audit"][0]["finding_ids"] = ["WRT-01", "LOGIC-02", "LOGIC-01", "LOGIC-02"]
+        writing["consistency_groups"][0]["finding_ids"] = ["LOGIC-02"]
+        writing["mechanics"][0]["finding_ids"] = ["LOGIC-01", "WRT-01"]
+        report = MODULE.render_current_writing_report(ledger, writing, run)
+        self.assertIn("| Comments 1 and 2; editing comment 1 |", report)
+        self.assertIn("| Comment 2 |", report)
+        self.assertIn("See Comment 1; editing comment 1.", report)
+        self.assertNotIn("Related comment |", report)
+        self.assertNotIn("Related comment;", report)
+        for kind in ("section_audit", "mechanics"):
+            with self.subTest(kind=kind):
+                draft = copy.deepcopy(writing)
+                draft[kind][0]["finding_ids"] = ["LOGIC-09"]
+                with self.assertRaisesRegex(ValueError, rf"{kind}\[0\]\.finding_ids names LOGIC-09"):
+                    MODULE.render_current_writing_report(ledger, draft, run)
+
     def test_structured_style_and_redundancy_rows_are_rendered(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         writing = MODULE.load(FIXTURE / "evidence" / "writing.json")

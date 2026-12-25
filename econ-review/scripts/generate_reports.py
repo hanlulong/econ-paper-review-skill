@@ -940,11 +940,11 @@ def active_rows(ledger: dict[str, Any], channel: str) -> list[dict[str, Any]]:
     ))
 
 
-def comment_numbers(ledger: dict[str, Any]) -> dict[str, int]:
-    """The number that each substantive comment carries in the referee report."""
+def comment_numbers(ledger: dict[str, Any], channel: str = "substance") -> dict[str, int]:
+    """The number that each comment carries in the referee report or the editing comments."""
     return {
         str(row.get("id")): number
-        for number, row in enumerate(active_rows(ledger, "substance"), start=1)
+        for number, row in enumerate(active_rows(ledger, channel), start=1)
     }
 
 
@@ -965,12 +965,16 @@ def quick_major_rows(ledger: dict[str, Any]) -> list[dict[str, Any]]:
     return [row for row in active_rows(ledger, "substance") if quick(row)]
 
 
-def comment_list(numbers: list[int]) -> str:
-    """Name comments in prose: "Comment 3", "Comments 1, 2 and 9"."""
+def numbered(noun: str, numbers: list[int]) -> str:
+    """Name numbered items in prose: "Comment 3", "Comments 1, 2 and 9"."""
     values = [str(number) for number in sorted(set(numbers))]
     if len(values) == 1:
-        return f"Comment {values[0]}"
-    return f"Comments {', '.join(values[:-1])} and {values[-1]}"
+        return f"{noun} {values[0]}"
+    return f"{noun}s {', '.join(values[:-1])} and {values[-1]}"
+
+
+def comment_list(numbers: list[int]) -> str:
+    return numbered("Comment", numbers)
 
 
 # What a repair takes, from the lightest to the heaviest.
@@ -1994,12 +1998,29 @@ def markdown_cell(value: Any) -> str:
     return " ".join(str(value or "—").split()).replace("|", r"\|")
 
 
-def related_comment_list(row: dict[str, Any], labels: dict[str, str]) -> str:
-    raw_ids = row.get("finding_ids", [])
-    if not isinstance(raw_ids, list):
-        raise ValueError("writing audit finding_ids must be an array")
-    ids = [value for value in raw_ids if isinstance(value, str) and value]
-    return "; ".join(labels.get(value, "Related comment") for value in ids) or "—"
+def related_comments(row: dict[str, Any], ledger: dict[str, Any], context: str) -> str:
+    """Name the comments that a writing-audit row links, by their report numbers.
+
+    A row can link comments of both reports: "Comments 2 and 7; editing comment 3".
+    """
+    ids = row.get("finding_ids", [])
+    if not isinstance(ids, list):
+        raise ValueError(f"{context}.finding_ids must be an array")
+    substance, writing = (comment_numbers(ledger, channel) for channel in ("substance", "writing"))
+    if unknown := [str(value) for value in ids if value not in substance and value not in writing]:
+        raise ValueError(
+            f"{context}.finding_ids names {', '.join(unknown)}, which is no active finding in findings.json"
+        )
+    return "; ".join(
+        numbered(noun, found)
+        for noun, numbers in (("Comment", substance), ("editing comment", writing))
+        if (found := [numbers[value] for value in ids if value in numbers])
+    )
+
+
+def related_comments_cell(row: dict[str, Any], ledger: dict[str, Any], context: str) -> str:
+    text = related_comments(row, ledger, context)
+    return text[:1].upper() + text[1:] or "—"
 
 
 # Plain headings for the kinds of correction in evidence/writing.json.
@@ -2030,15 +2051,8 @@ def render_current_writing_report(
     ledger: dict[str, Any],
     writing_audit: dict[str, Any],
     run: dict[str, Any],
-    *,
-    legacy_comment_labels: bool = False,
 ) -> str:
-    """Project the current editing comments entirely from canonical JSON state.
-
-    ``legacy_comment_labels`` reproduces the pre-0.3.0 cross-reference wording
-    ("Comment N") so the validator can accept packages finalized by earlier
-    releases.
-    """
+    """Project the current editing comments entirely from canonical JSON state."""
     if writing_audit.get("schema_version") != "0.4":
         raise ValueError("canonical editing-comments generation requires writing audit schema_version 0.4")
     if writing_audit.get("review_id") != ledger.get("review_id") or run.get("review_id") != ledger.get("review_id"):
@@ -2065,14 +2079,6 @@ def render_current_writing_report(
     writing_by_id = {
         row["id"]: row
         for row in writing_rows
-        if isinstance(row.get("id"), str)
-    }
-    # "Editing comment N" keeps these cross-references distinct from the
-    # referee report's "Comment N" numbering; the revision plan uses both.
-    label_prefix = "Comment" if legacy_comment_labels else "Editing comment"
-    comment_labels = {
-        row["id"]: f"{label_prefix} {index}: {optional_text(row, 'title', finding_context(row)) or required_text(row, 'issue', finding_context(row))}"
-        for index, row in enumerate(writing_rows, start=1)
         if isinstance(row.get("id"), str)
     }
     highest_ids = string_list(
@@ -2138,7 +2144,7 @@ def render_current_writing_report(
                 markdown_cell(row.get("what_works")),
                 markdown_cell(row.get("reader_friction")),
                 markdown_cell(row.get("revision_direction")),
-                related_comment_list(row, comment_labels),
+                related_comments_cell(row, ledger, f"evidence/writing.json.section_audit[{index}]"),
             ])
             + " |"
         )
@@ -2177,7 +2183,7 @@ def render_current_writing_report(
                 markdown_cell(row.get("preferred")),
                 markdown_cell("; ".join(str(value) for value in variants)),
                 markdown_cell(locations_checked),
-                related_comment_list(row, comment_labels),
+                related_comments_cell(row, ledger, f"evidence/writing.json.consistency_groups[{index}]"),
             ])
             + " |"
         )
@@ -2237,14 +2243,9 @@ def render_current_writing_report(
             notes = " ".join(
                 sentence for sentence in split_sentences(notes) if not _PROCESS_NOTE.search(sentence)
             )
-        related_comments = related_comment_list(row, comment_labels)
-        if related_comments != "—":
+        if see_also := related_comments(row, ledger, context):
             # The comment explains the correction, so it is not explained here too.
-            see_also = (
-                related_comments if legacy_comment_labels
-                else related_comments.replace("Editing comment ", "editing comment ")
-            )
-            group.extend([_sentence(f"See {see_also}"), ""])
+            group.extend([f"See {see_also}.", ""])
         elif occurrences:
             group.extend([f"**Why it matters:** {consequence}", ""])
         if notes and not bounded:
@@ -2283,7 +2284,7 @@ def render_current_writing_report(
                     markdown_cell(row.get("current_problem")),
                     markdown_cell(row.get("suggested_revision")),
                     markdown_cell(humanize(row.get("priority"))),
-                    related_comment_list(row, comment_labels),
+                    related_comments_cell(row, ledger, f"evidence/writing.json.style_suggestions[{index}]"),
                 ])
                 + " |"
             )
@@ -2314,7 +2315,7 @@ def render_current_writing_report(
                     markdown_cell(row.get("idea")),
                     markdown_cell("; ".join(display_locations)),
                     markdown_cell(row.get("recommended_home")),
-                    related_comment_list(row, comment_labels),
+                    related_comments_cell(row, ledger, f"evidence/writing.json.redundancy_map[{index}]"),
                 ])
                 + " |"
             )
@@ -2336,7 +2337,7 @@ def render_current_writing_report(
             "",
             f"**Recommended sequence:** {required_text(venue, 'recommended_strategy', 'evidence/writing.json.venue_fit')}",
             "",
-            f"**Related comments:** {related_comment_list(venue, comment_labels)}",
+            f"**Related comments:** {related_comments_cell(venue, ledger, 'evidence/writing.json.venue_fit')}",
         ])
         for index, candidate in enumerate(candidates, start=1):
             if not isinstance(candidate, dict):
@@ -2531,16 +2532,7 @@ def main() -> int:
         for destination, output in outputs.items():
             if args.check:
                 existing = destination.read_text(encoding="utf-8") if destination.exists() else None
-                legacy_writing_labels = (
-                    destination == writing_path
-                    and existing is not None
-                    and isinstance(writing_audit, dict)
-                    and writing_audit.get("schema_version") == "0.4"
-                    and existing == render_current_writing_report(
-                        ledger, writing_audit, run, legacy_comment_labels=True,
-                    )
-                )
-                if existing != output and not legacy_writing_labels:
+                if existing != output:
                     raise ValueError(f"{destination} is not synchronized with canonical JSON state")
             else:
                 atomic_write_text(args.review_dir, destination.relative_to(args.review_dir), output)
