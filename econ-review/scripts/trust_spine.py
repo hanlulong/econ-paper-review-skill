@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from pdf_ingestion import verify_package
+from round_reconciliation import set_aside_comments
 from source_text import matches_source_text, same_passage
 from safe_io import (
     canonical_portable_path,
@@ -2205,10 +2206,13 @@ def validate_trust_spine(
         and row.get("status") not in {"dismissed", "resolved"}
         and row.get("severity") in {"critical", "major", "minor", "info"}
     }
+    # A record can also support a comment that the author set aside. It is not in
+    # findings.json any more, so no evidence there can point back to the record.
+    set_aside_ids = set(set_aside_comments(review_dir, run))
     external_support_by_id = _validate_external_support_records(
         external,
         external_snapshot_text,
-        set(active),
+        set(active) | set_aside_ids,
         errors,
         strict_current_contract=strict_current_contract,
     )
@@ -2219,7 +2223,7 @@ def validate_trust_spine(
         support_by_id=external_support_by_id,
         manuscript_anchors=anchor_by_id,
         internal_claim_rows=internal_claim_rows,
-        active_finding_ids=set(active),
+        active_finding_ids=set(active) | set_aside_ids,
         strict_current_contract=strict_current_contract,
     )
     evidence_by_id: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -2348,7 +2352,7 @@ def validate_trust_spine(
             finding_id
             for finding_id in row.get("finding_ids", [])
             if isinstance(finding_id, str)
-        }
+        } - set_aside_ids
         unknown_findings = sorted(declared_findings - set(active))
         if unknown_findings:
             errors.append(
@@ -2374,7 +2378,7 @@ def validate_trust_spine(
         for support_id, (_, row) in external_support_by_id.items():
             declared_findings = {
                 value for value in row.get("finding_ids", []) if isinstance(value, str)
-            }
+            } - set_aside_ids
             actual_findings = external_support_finding_links.get(support_id, set())
             if declared_findings != actual_findings:
                 missing = sorted(declared_findings - actual_findings)

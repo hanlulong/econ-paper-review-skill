@@ -9,12 +9,14 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from jsonschema import Draft202012Validator, FormatChecker
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from safe_io import (  # noqa: E402
+    atomic_write_bytes,
+    atomic_write_json,
     atomic_write_text,
     canonical_portable_path,
     safe_read_bytes,
@@ -24,6 +26,7 @@ from safe_io import (  # noqa: E402
 )
 from validate_revision_handoff import (  # noqa: E402
     normalized_note,
+    validate as validate_handoff,
     validate_source_bindings,
     validate_response,
     validate_tasks,
@@ -35,18 +38,33 @@ RECONCILIATION_SCHEMA = ASSET_DIR / "round-reconciliation.schema.json"
 FINDINGS_SCHEMA = ASSET_DIR / "findings.schema.json"
 RECONCILIATION_JSON = "evidence/round-reconciliation.json"
 RECONCILIATION_MD = "evidence/round-reconciliation.md"
+PRIOR_ROUND_DIR = "evidence/prior-round"
+PRIOR_RECONCILIATION_JSON = f"{PRIOR_ROUND_DIR}/round-reconciliation.json"
 MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024
 ACTIVE_SEVERITIES = frozenset({"critical", "major", "minor", "info"})
 EXCLUSION_DISPOSITIONS = frozenset({"not_relevant", "not_addressable"})
 NORMAL_OUTCOMES = frozenset({"resolved", "partly_resolved", "unchanged", "superseded"})
 DEFERRED_OUTCOMES = frozenset({"resolved", "partly_resolved", "unchanged"})
-EXCLUSION_OUTCOMES = frozenset({"user_excluded"})
+# An author can set a comment aside and still repair it by another change.
+EXCLUSION_OUTCOMES = frozenset({"user_excluded", "resolved"})
+CLOSED_OUTCOMES = {
+    "resolved": "resolved",
+    "superseded": "replaced by a later comment",
+    "user_excluded": "set aside by the author",
+}
 OUTCOME_SUMMARY_LABELS = {
     "resolved": "Resolved after recheck",
     "partly_resolved": "Improved but still open",
     "unchanged": "Still open without material progress",
     "superseded": "Reframed as current comments",
-    "user_excluded": "Set aside at the author's request",
+    "user_excluded": "Set aside by the author as not relevant or not addressable",
+}
+AUTHOR_DECISIONS = {
+    "ready_for_recheck": "The author asks for a recheck.",
+    "challenged": "The author disagrees with the comment and asks for it to be reconsidered.",
+    "deferred": "The author put this comment off to a later round.",
+    "not_relevant": "The author set this comment aside because it does not apply.",
+    "not_addressable": "The author set this comment aside because this revision cannot address it.",
 }
 REVIEWER_CONCLUSIONS = {
     "resolved": "The concern is resolved.",
@@ -187,6 +205,138 @@ def _finding_title(row: dict[str, Any] | None, fallback: str) -> str:
     return fallback
 
 
+def set_aside_comments(review_dir: Path, run: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Return the comments that the author set aside, in this round or before it.
+
+    They stay out of the reports, but the paper can still contain the problem.
+    An audit row that records the problem cites the ID of the comment, so that
+    the ledgers can say what the paper does.
+    """
+
+    activation = run.get("prior_round")
+    if not isinstance(activation, dict):
+        return {}
+    unread: list[str] = []  # validate_round_reconciliation reports these.
+    reconciliation = _load_current_json(review_dir, RECONCILIATION_JSON, "", unread) or {}
+    prior, _, _ = _load_package_json(review_dir, activation.get("prior_findings_path"), "", unread)
+
+    def rows(value: dict[str, Any] | None, field: str) -> list[dict[str, Any]]:
+        found = value.get(field) if isinstance(value, dict) else None
+        return [row for row in found if isinstance(row, dict)] if isinstance(found, list) else []
+
+    prior_by_id = {row["id"]: row for row in rows(prior, "findings") if isinstance(row.get("id"), str)}
+    closed = {
+        row["finding_id"]: row for row in rows(reconciliation, "closed_findings")
+        if row.get("outcome") == "user_excluded" and isinstance(row.get("finding_id"), str)
+    }
+    for record in rows(reconciliation, "records"):
+        finding_id = record.get("prior_finding_id")
+        if record.get("outcome") == "user_excluded" and finding_id in prior_by_id:
+            closed[finding_id] = prior_by_id[finding_id]
+    return closed
+
+
+def printed_writing_audit(audit: dict[str, Any], set_aside: Iterable[str]) -> dict[str, Any]:
+    """Leave comments that the author set aside out of the editing report.
+
+    evidence/writing.json keeps them, because it records what the paper says.
+    A section row stays, since it describes the section and not one comment.
+    """
+
+    hidden = set(set_aside)
+    printed = dict(audit)
+    for field in ("mechanics", "consistency_groups", "style_suggestions", "redundancy_map", "section_audit"):
+        rows = audit.get(field)
+        if not hidden or not isinstance(rows, list):
+            continue
+        kept = []
+        for row in rows:
+            cited = row.get("finding_ids") if isinstance(row, dict) else None
+            if isinstance(cited, list) and hidden & set(cited):
+                remaining = [value for value in cited if value not in hidden]
+                if not remaining and field != "section_audit":
+                    continue
+                row = {**row, "finding_ids": remaining}
+            kept.append(row)
+        printed[field] = kept
+    return printed
+
+
+def printed_literature(external: dict[str, Any], set_aside: Iterable[str]) -> dict[str, Any]:
+    """Keep the comparison with related work, but not a request that the author set aside."""
+
+    hidden = set(set_aside)
+    audit = external.get("frontier_audit")
+    if not hidden or not isinstance(audit, dict):
+        return external
+    comments = {
+        claim["id"]: set(claim["finding_ids"]) for claim in audit.get("claim_assessments") or []
+        if isinstance(claim, dict) and isinstance(claim.get("id"), str) and isinstance(claim.get("finding_ids"), list)
+    }
+
+    def printed(screening: Any) -> Any:
+        claim_ids = screening.get("claim_ids") if isinstance(screening, dict) else None
+        cited = set().union(*(comments.get(value, set()) for value in claim_ids or []))
+        return {**screening, "recommended_change": None} if cited and cited <= hidden else screening
+
+    screenings = [printed(row) for row in audit.get("candidate_screening") or []]
+    return {**external, "frontier_audit": {**audit, "candidate_screening": screenings}}
+
+
+def closures(reconciliation: dict[str, Any]) -> dict[str, str]:
+    """Map every comment closed up to and including one round to its outcome."""
+
+    return {
+        **{row["finding_id"]: row["outcome"] for row in reconciliation.get("closed_findings", [])},
+        **{
+            record["prior_finding_id"]: record["outcome"] for record in reconciliation["records"]
+            if record["outcome"] in CLOSED_OUTCOMES
+        },
+    }
+
+
+def _closed_finding_errors(
+    review_dir: Path, reconciliation: dict[str, Any], current_ids: set[str],
+) -> list[str]:
+    """Check that closed comments are carried forward and that none returns."""
+
+    errors: list[str] = []
+    rows = reconciliation.get("closed_findings", [])
+    closed = {row["finding_id"]: row["outcome"] for row in rows}
+    if len(closed) != len(rows):
+        errors.append("closed_findings repeats a finding ID")
+    expected: dict[str, str] = {}
+    if (review_dir / PRIOR_RECONCILIATION_JSON).exists():
+        earlier, _, _ = _load_package_json(
+            review_dir, PRIOR_RECONCILIATION_JSON, "prior round reconciliation", errors
+        )
+        if earlier is None:
+            return errors
+        if schema_errors := _schema_errors(earlier, RECONCILIATION_SCHEMA, PRIOR_RECONCILIATION_JSON):
+            return errors + schema_errors
+        expected = closures(earlier)
+    if missing := sorted(set(expected) - set(closed)):
+        errors.append("closed_findings omits comments closed in an earlier round: " + ", ".join(missing))
+    if unknown := sorted(set(closed) - set(expected)):
+        errors.append(
+            "closed_findings lists comments that "
+            f"{PRIOR_RECONCILIATION_JSON} does not record as closed: " + ", ".join(unknown)
+        )
+    for finding_id in sorted(set(closed) & set(expected)):
+        # The author may repair a comment after setting it aside.
+        if closed[finding_id] not in {expected[finding_id], "resolved"}:
+            errors.append(
+                f"closed_findings records {finding_id} as {closed[finding_id]}, but it was closed as "
+                f"{expected[finding_id]}"
+            )
+    for finding_id in sorted(current_ids & set(closed)):
+        errors.append(
+            f"{finding_id} was {CLOSED_OUTCOMES[closed[finding_id]]} in an earlier round and cannot return; "
+            "give a different concern a new ID"
+        )
+    return errors
+
+
 def render(
     payload: dict[str, Any],
     *,
@@ -230,6 +380,12 @@ def render(
     ]
     for outcome, label in OUTCOME_SUMMARY_LABELS.items():
         lines.append(f"- {label}: {counts.get(outcome, 0)}")
+    deferred = sum(
+        plan_by_id.get(row["prior_finding_id"], {}).get("disposition") == "deferred"
+        for row in payload["records"]
+    )
+    if deferred:
+        lines.append(f"- Put off by the author to a later round: {deferred} (also counted above)")
     if payload["successor_consolidations"]:
         lines.extend(["", "## Comments combined in this review", ""])
         for consolidation in payload["successor_consolidations"]:
@@ -256,6 +412,8 @@ def render(
                 )
             lines.extend(["", _paragraph(consolidation["rationale"]), ""])
     lines.extend(["", "## Earlier comments revisited", ""])
+    if not payload["records"]:
+        lines.extend(["The prior review left no open comments to revisit.", ""])
     for record in payload["records"]:
         finding_id = record["prior_finding_id"]
         prior = prior_by_id.get(finding_id, {})
@@ -273,6 +431,8 @@ def render(
         )
         if issue and issue.casefold() != title.casefold():
             lines.extend([issue, ""])
+        if decision := AUTHOR_DECISIONS.get(str(plan.get("disposition"))):
+            lines.extend(["**Author's decision**", "", decision, ""])
         user_comment = normalized_note(plan.get("user_comment"))
         if user_comment:
             lines.extend(["**Author's instruction**", "", *_fenced_text(user_comment), ""])
@@ -357,6 +517,13 @@ def render(
             ])
     else:
         lines.append("No new comments were identified.")
+    if payload.get("closed_findings"):
+        lines.extend(["", "## Comments closed in earlier rounds", ""])
+        for row in payload["closed_findings"]:
+            lines.extend([
+                f"<!-- closed_finding_id: {row['finding_id']} -->",
+                f"- {_paragraph(row['title']).rstrip('.')}: {CLOSED_OUTCOMES[row['outcome']]}.",
+            ])
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -401,7 +568,7 @@ def validate_round_reconciliation(
     invalid_snapshot_locations = sorted(
         value for value in present_paths
         if not value.startswith("evidence/prior-round/")
-        or Path(value).parent.as_posix() != "evidence/prior-round"
+        or Path(value).parent.as_posix() != PRIOR_ROUND_DIR
         or Path(value).suffix != ".json"
     )
     if invalid_snapshot_locations:
@@ -764,6 +931,7 @@ def validate_round_reconciliation(
             "round reconciliation accounts for inactive current findings: "
             + ", ".join(extra_accounted)
         )
+    errors.extend(_closed_finding_errors(review_dir, reconciliation, current_ids))
 
     if cited_anchors:
         manifest = _load_current_json(
@@ -868,15 +1036,138 @@ def write_markdown(review_dir: Path) -> list[str]:
     return []
 
 
+def start_round(review_dir: Path, finished_review: Path) -> dict[str, Any]:
+    """Open the next round in its own folder and return its run.json.prior_round.
+
+    The finished review is only read. The new folder receives exact copies of
+    what this round answers to, and a first draft of its reconciliation.
+    """
+
+    finished = finished_review.expanduser().resolve(strict=True)
+    if finished.name == "supporting":
+        finished = finished.parent
+    package = finished / "supporting" if (finished / "supporting").is_dir() else finished
+    target = review_dir.expanduser().resolve()
+    if finished in (target, *target.parents) or target in finished.parents:
+        raise ValueError(
+            f"{review_dir} is part of the finished review; give the next round a new folder beside {finished}"
+        )
+    if any((target / name).exists() for name in ("finalization.json", PRIOR_ROUND_DIR, RECONCILIATION_JSON)):
+        raise ValueError(f"{review_dir} already holds a round; give the next round a new folder")
+
+    def export(pattern: str, name: str, *, required: bool = True) -> Path | None:
+        found = sorted(path for path in finished.glob(pattern) if ".template" not in path.name)
+        if len(found) > 1:
+            raise ValueError(
+                f"{finished} holds more than one {name}; keep only the latest: "
+                + ", ".join(path.name for path in found)
+            )
+        if not found and required:
+            raise ValueError(f"{finished} has no {name}; ask the author to export it from Review Desk")
+        return found[0] if found else None
+
+    actions = export("*review-actions*.json", "review-actions.json")
+    tasks = export("revision-tasks*.json", "revision-tasks.json")
+    response = export("revision-response*.json", "revision-response.json", required=False)
+    assert actions is not None and tasks is not None
+    if errors := validate_handoff(
+        tasks, response, findings_path=package / "findings.json", actions_path=actions,
+    ):
+        raise ValueError("the saved decisions do not fit the finished review:\n- " + "\n- ".join(errors))
+    plan = strict_json_load(tasks)
+    if not plan["handoff_ready"]:
+        raise ValueError("the revision plan is still a draft; every comment needs a decision and a note")
+
+    copies = {
+        "findings.json": (package / "findings.json").read_bytes(),
+        "review-actions.json": actions.read_bytes(),
+        "revision-tasks.json": tasks.read_bytes(),
+    }
+    if response is not None:
+        copies["revision-response.json"] = response.read_bytes()
+    closed: list[dict[str, Any]] = []
+    if (package / RECONCILIATION_JSON).is_file():
+        earlier_raw = (package / RECONCILIATION_JSON).read_bytes()
+        earlier, run = strict_json_loads(earlier_raw), strict_json_load(package / "run.json")
+        copies["round-reconciliation.json"] = earlier_raw
+        revisited = {
+            row["id"]: row
+            for row in strict_json_load(package / run["prior_round"]["prior_findings_path"])["findings"]
+        }
+        carried = {row["finding_id"]: row for row in earlier.get("closed_findings", [])}
+        closed = [
+            carried.get(finding_id) or {
+                "finding_id": finding_id,
+                "outcome": outcome,
+                "severity": revisited[finding_id]["severity"],
+                "title": _finding_title(revisited[finding_id], "Earlier review comment"),
+            }
+            for finding_id, outcome in closures(earlier).items()
+        ]
+
+    target.mkdir(parents=True, exist_ok=True)
+    for name, raw in copies.items():
+        atomic_write_bytes(target, f"{PRIOR_ROUND_DIR}/{name}", raw)
+    atomic_write_json(target, RECONCILIATION_JSON, {
+        "schema_version": "0.1",
+        "review_id": plan["source_review_id"],
+        "prior_review_id": plan["source_review_id"],
+        "prior_findings_sha256": sha256_bytes(copies["findings.json"]),
+        "review_actions_sha256": sha256_bytes(copies["review-actions.json"]),
+        "revision_tasks_sha256": sha256_bytes(copies["revision-tasks.json"]),
+        "agent_response_sha256": sha256_bytes(copies["revision-response.json"]) if response else None,
+        "plan_id": plan["plan_id"],
+        # The reviewer fills in every outcome, reason, and check.
+        "records": [
+            {
+                "prior_finding_id": row["finding_id"],
+                "adjudicated_by": "reviewer",
+                "outcome": "user_excluded" if row["disposition"] in EXCLUSION_DISPOSITIONS else None,
+                "successor_finding_ids": [],
+                "rationale": "",
+                "checks": [],
+            }
+            for row in plan["tasks"] + plan["excluded"]
+        ],
+        "successor_consolidations": [],
+        "new_finding_ids": [],
+        "closed_findings": closed,
+    })
+    return {
+        "prior_findings_path": f"{PRIOR_ROUND_DIR}/findings.json",
+        "review_actions_path": f"{PRIOR_ROUND_DIR}/review-actions.json",
+        "revision_tasks_path": f"{PRIOR_ROUND_DIR}/revision-tasks.json",
+        "agent_response_path": f"{PRIOR_ROUND_DIR}/revision-response.json" if response else None,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("review_dir", type=Path)
+    parser.add_argument(
+        "--start",
+        type=Path,
+        metavar="FINISHED_REVIEW",
+        help=(
+            "Open the next round: copy the author's decisions out of the finished review folder, "
+            "which is only read, into review_dir, which must be new."
+        ),
+    )
     parser.add_argument(
         "--write",
         action="store_true",
         help="Write the deterministic Markdown view after JSON validation.",
     )
     args = parser.parse_args()
+    if args.start is not None:
+        try:
+            activation = start_round(args.review_dir, args.start)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, ValueError) as exc:
+            print(f"the next round was not started: {exc}", file=sys.stderr)
+            return 1
+        print(f"next round started in {args.review_dir}; add this to its run.json:")
+        print(f'"prior_round": {json.dumps(activation, indent=2)}')
+        return 0
     try:
         if args.write:
             errors = write_markdown(args.review_dir)
