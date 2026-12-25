@@ -423,6 +423,13 @@ class ExamplePackageTests(unittest.TestCase):
                 self.assertIs(False, run["verification_passed"])
         self.assertEqual(0, run["comment_policy"]["minimum_target"])
 
+    def test_the_examples_explain_the_verdict_and_not_the_missing_venue(self) -> None:
+        self.assertIn("do not spend it on the missing venue", reference("editorial-synthesis.md"))
+        for mode in ("quick", "full"):
+            with self.subTest(mode):
+                synthesis = json.loads((EXAMPLES / mode / "synthesis.json").read_text(encoding="utf-8"))
+                self.assertNotIn("journal", synthesis["posture_rationale"])
+
     def test_the_full_example_shows_the_wording_the_instructions_ask_for(self) -> None:
         findings = json.loads((EXAMPLES / "full/findings.json").read_text(encoding="utf-8"))["findings"]
         scopes = [row["scope_checked"] for row in findings[0]["evidence"] if row["type"] == "absence_scope"]
