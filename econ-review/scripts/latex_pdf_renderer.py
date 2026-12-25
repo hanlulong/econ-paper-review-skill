@@ -1044,7 +1044,8 @@ def comment_opening(lines: Sequence[str], start: int) -> int:
         line = lines[index].strip()
         field = COMMENT_FIELD.match(line)
         if field and field.group(1).casefold().startswith("concern"):
-            return index if size <= KEEP_CHARACTERS else -1
+            starts = index > start and not lines[index - 1].strip()
+            return index if starts and size <= KEEP_CHARACTERS else -1
         if (field and field.group(1).casefold() in {"suggestions", "status"}) or (
             HEADING.match(line) or FENCE.match(line) or LIST_ITEM.match(line)
             or _is_table_start(lines, index)
@@ -1259,6 +1260,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
             continue
         if opening_ends:
             # The first three lines of the Concern stay with the opening.
+            concern_at = -1
             output.append(r"\end{reviewopening}")
             output.append(
                 r"{\clubpenalties=3 10000 10000 0 " + render_inline(paragraph_text) + r"\par}"
@@ -1285,6 +1287,8 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                 output.append(rf"\Needspace{{{need}\baselineskip}}")
         output.append(render_inline(paragraph_text) + r"\par")
 
+    if concern_at >= 0:  # An unclosed equation swallowed the rest of the document.
+        output.append(r"\end{reviewopening}")
     return "\n\n".join(output).strip()
 
 

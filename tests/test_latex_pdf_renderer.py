@@ -483,6 +483,19 @@ class LatexSourceContractTests(unittest.TestCase):
         after_heading = comment[comment.index(r"\subsection"):]
         self.assertNotIn(r"\Needspace", after_heading)
 
+    def test_the_kept_opening_is_always_closed(self) -> None:
+        opening = "### 1. Section 3: A title\n\n**Issue**: The point.\n\n"
+        for name, rest, kept in (
+            ("usual", "> A quotation.\n\n**Concern**: The reason.\n", True),
+            ("no Concern", "**Suggestions**: Repair it.\n", False),
+            ("no blank line", "Text\n**Concern**: The reason.\n", False),
+            ("long quotation", f"> {'A long quotation. ' * 100}\n\n**Concern**: The reason.\n", False),
+        ):
+            with self.subTest(name=name):
+                rendered = MODULE.markdown_to_latex(opening + rest)
+                self.assertEqual(rendered.count(r"\begin{reviewopening}"), int(kept))
+                self.assertEqual(rendered.count(r"\end{reviewopening}"), int(kept))
+
     def test_each_revision_priority_heading_stays_with_its_first_action(self) -> None:
         priorities = (
             ("P0 - priority description", "P0 — priority description"),
@@ -597,6 +610,25 @@ class LatexToolchainAndProfileTests(unittest.TestCase):
 
         self.assertEqual(run.call_count, 1)
         self.assertNotIn("tectonic", str(raised.exception).lower())
+
+    def test_a_compile_error_names_the_document_and_the_section(self) -> None:
+        def fail(_toolchain: object, *, root: Path, **_options: object) -> tuple[int, str, int]:
+            lines = (root / "review.tex").read_text(encoding="utf-8").split("\n")
+            number = next(at for at, line in enumerate(lines, start=1) if "Clear and constructive" in line)
+            return 1, f"./review.tex:{number}: Undefined control sequence.\n", 9
+
+        report = MODULE.ReviewDocument(
+            "Referee report", document().markdown, "referee_report", "report.md",
+        )
+        with mock.patch.object(MODULE.shutil, "which", side_effect=self.which_with_all_tex_tools), \
+                mock.patch.object(MODULE, "_run_toolchain", side_effect=fail):
+            with self.assertRaisesRegex(
+                MODULE.LatexRenderError, r"\n- report\.md, Overall assessment: Undefined control sequence",
+            ):
+                MODULE.render_review_pdf(
+                    paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE, documents=[report],
+                    renderer="latexmk-lualatex",
+                )
 
     def test_render_profile_is_repeatable_and_contains_no_timing_fields(self) -> None:
         pdf_bytes = one_page_pdf()
