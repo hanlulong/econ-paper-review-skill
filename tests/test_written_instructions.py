@@ -26,6 +26,8 @@ EXAMPLES = ASSETS / "examples"
 CONTRACTS = SKILL / "references" / "output-contracts.md"
 sys.path.insert(0, str(SCRIPTS))
 
+from generate_reports import technical_verdict  # noqa: E402
+
 GENERATED = {
     "README.md", "report.md", "editing-comments.md", "fix-plan.md", "paper-review.pdf",
     "review-manifest.json", "finalization.json", "evidence/sources.md",
@@ -438,6 +440,14 @@ class ExamplePackageTests(unittest.TestCase):
             with self.subTest(mode):
                 synthesis = json.loads((EXAMPLES / mode / "synthesis.json").read_text(encoding="utf-8"))
                 self.assertNotIn("journal", synthesis["posture_rationale"])
+                # The report prints the verdict just above it, so the reason uses other words.
+                findings = json.loads((EXAMPLES / mode / "findings.json").read_text(encoding="utf-8"))
+                verdict, reason = (
+                    set(re.findall(r"[a-z]{4,}", text.lower()))
+                    for text in (" ".join(technical_verdict(findings, synthesis)), synthesis["posture_rationale"])
+                )
+                self.assertIn("concern", verdict)
+                self.assertEqual(set(), verdict & reason)
 
     def test_the_full_example_shows_the_wording_the_instructions_ask_for(self) -> None:
         findings = json.loads((EXAMPLES / "full/findings.json").read_text(encoding="utf-8"))["findings"]
