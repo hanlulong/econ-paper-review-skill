@@ -55,7 +55,7 @@ Each file can match its schema and the package can still fail. These are the rul
 - Paths in the package are relative to it, so the manuscript is copied in. Its ID, path, and SHA-256 are the same in `source-manifest.json` and `run.json.assessment_boundary.sources`.
 - An anchor counts characters, not bytes, from zero in the decoded text, with its line ends as they are. Its hash is the SHA-256 of that stretch of text in UTF-8.
 - Use one anchor of kind `scope` for each complete source. Only a `scope` anchor supports a statement that something is missing.
-- An ID is a prefix and a number of at least two digits, such as `ANC-01`, `CLM-01`, or `EXT-01-SUP-01`; `CND-001` needs three.
+- The ID of a source, anchor, claim, or finding is a prefix and a number of at least two digits: `ANC-01`, `EXT-01-SUP-01`; `CND-001` needs three. An evidence ID may end in letters (`EVD-LOGIC-01-A`), and a coverage unit has a lowercase name (`setup-result`).
 - Every JSON and Markdown file you write is UTF-8 with LF line ends. Copy the manuscript unchanged.
 
 **Evidence and verification**
@@ -65,7 +65,7 @@ Each file can match its schema and the package can still fail. These are the rul
 | `quote`, `equation`, `table_cell`, `code` | `verbatim` or `normalized_transcription`; `reviewer_observation` for a description | `anchor_id`. A verbatim `content` is the whole text of the anchor, so make a narrower anchor instead of quoting part of one | `exact_source_span` |
 | `figure` | `reviewer_observation` | `anchor_id` | `source_hash` |
 | one of the above, joining two or more passages | `composite_comparison` | `anchor_ids` instead of `anchor_id`; `content` starts with `[Reviewer comparison]` | that of its `type`, once for each anchor |
-| `absence_scope` | `checked_absence` | the `scope` anchor, and `scope_checked`, which says in plain words which parts were read. The words searched go in the finding's `absence_probe.terms` | `checked_absence` |
+| `absence_scope` | `checked_absence` | the `scope` anchor; `content`, one plain sentence that says what the paper leaves out; `scope_checked`, the parts read. The words searched go in the finding's `absence_probe.terms` | `checked_absence` |
 | `computation` | `computed_result` | `computation_id`; the computation names the finding in `finding_ids` | `computation` |
 | `literature` | `reviewer_observation` | `source_record_id` and `support_record_id`; `content` repeats that record's `proposition`; the record names the finding in `finding_ids` | `external_source` |
 
@@ -88,13 +88,13 @@ Each file can match its schema and the package can still fail. These are the rul
 
 - An occurrence repeats the `text` and `locator` of its anchor. The `anchor_ids` of a claim family are the anchors of its occurrences, no more and no fewer.
 - A term's `label` must appear in the text of its first-use anchor, and `first_use` repeats that anchor's locator. The matching row in `terminology_inventory` uses the same anchors.
-- A clear reader or term row, an `undefined` term, and a `checked_clean_group` of mechanics cite the `scope` anchor as `checked_absence`.
+- A clear reader or term row and a `consistent` group cite the `scope` anchor as `checked_absence` in addition to their direct support. An `undefined` term and a `checked_clean_group` of mechanics cite it too.
 - A claim with `literature_facing: true` appears in `external-sources.json.frontier_audit.claim_assessments`.
 
 **Rows that name a finding or a claim** (*full*)
 
 - A reader, term, or writing row cites, for each finding it names, one of that finding's evidence rows: `{"kind": "finding_evidence", "id": "EVD-LOGIC-01-A", "purpose": "direct_support"}`. A `reviewer_observation` does not count as support there. For each claim it names, it cites an anchor of that claim family.
-- Every anchor that a row cites, also the `scope` anchor, belongs to one of the row's coverage units, so list the `scope` anchor in each unit that needs it.
+- Each reference in a row, also the one to the `scope` anchor, needs an anchor that belongs to one of the row's coverage units, so list the `scope` anchor in each unit that needs it.
 - An argument or analytical row cites evidence of each finding it names, and a clean row names none. The matching row in `coverage.json.dimensions` names the same findings as all of those rows together.
 - In an analytical locator, a computation has `source` `evidence/computations.json`, its ID as `locator`, its `result` as `content`, and `anchor_id` `null`. A published source has `evidence/external-sources.json`, its `EXT-` ID, and one supported proposition.
 
@@ -133,6 +133,7 @@ The schema of each file lists every allowed value. These are the lists that most
 | `relation_type` | `closest_antecedent`, `material_overlap`, `adjacent_contribution`, `method_or_data_precedent`, `contradictory_result`, `replication`, `background`, `other` |
 | `materiality` | `material`, `adjacent`, `context`, `not_material`, `unresolved` |
 | `materiality_effect` | `changes_priority`, `changes_credit`, `narrows_contribution`, `changes_interpretation`, `context_only`, `none`, `unresolved` |
+| `temporal_relation` | `predates_cutoff`, `contemporaneous`, `postdates_cutoff`, `unknown` |
 | `citation_status` | `cited_fairly`, `cited_incompletely`, `mischaracterized`, `not_cited`, `not_applicable`, `unknown` |
 | `recommended_actions` | `compare_directly`, `add_citation`, `narrow_claim`, `correct_attribution`, `clarify_difference`, `merge_version`, `no_action`, `resolve_access` |
 
@@ -330,7 +331,7 @@ Use `[Pending]` for open or challenged findings and place it as the final visibl
 
 Place a machine-readable ledger link in a hidden Markdown comment immediately below each heading, for example `<!-- finding_id: LOGIC-01 -->`, so the visible format remains unchanged.
 
-For an omission, quote the nearest statement that creates the disclosure burden, and record the search in the finding's `absence_probe` ([verification-protocol.md](verification-protocol.md), section 2). The report prints the scope under `Relevant text`, so do not repeat it in `Concern`; the search terms stay in the evidence files; do not invent a quote saying the paper omits something. For a table, figure, equation, or code finding, render the exact typed evidence in the block quote and name the exhibit or file in the heading.
+For an omission, quote the nearest statement that creates the disclosure burden, and record the search in the finding's `absence_probe` ([verification-protocol.md](verification-protocol.md), section 2). The report prints the `content` of the absence row, without quotation marks, below the quote under `Relevant text`: write it as one plain sentence that says what the paper leaves out. The scope and the terms go to `evidence/verification.md` and never into a report. Do not invent a quote saying the paper omits something. For a table, figure, equation, or code finding, render the exact typed evidence in the block quote and name the exhibit or file in the heading.
 
 For claim-consistency or overclaim findings, link all material occurrences in the ledger even when the visible quote shows only one representative sentence. Name the conflicting or qualifier-dropping locations in `Concern`.
 
@@ -399,7 +400,7 @@ Use:
 - **P1 — strengthens the paper:** major correctable items ranked by payoff relative to effort.
 - **P2 — optional polish:** minor items only.
 
-Include every active detailed comment exactly once in P0, P1, or P2. No critical finding may depend on a lower-severity finding that would have to precede it; merge the shared root cause or align the classifications. A long exhaustive review may therefore have a long fix plan. These are reviewer repair tiers. The author's separate P0/P1/P2 choices in Review Desk remain personal implementation priorities and never rewrite severity or `importance_rank`.
+Include every active detailed comment exactly once in P0, P1, or P2. No critical finding may depend on a lower-severity finding that would have to precede it; merge the shared root cause or raise the prerequisite, and never leave the dependency out. A long exhaustive review may therefore have a long fix plan. These are reviewer repair tiers. The author's separate P0/P1/P2 choices in Review Desk remain personal implementation priorities and never rewrite severity or `importance_rank`.
 
 Render the author action as a Markdown task checkbox while retaining a stable finding-ID heading for reconciliation. At the top, say that the author should work from P0 to P2 and that a later review compares each revision with its **Done when** condition. Keep Review Desk controls, disposition vocabulary, export filenames, and agent-handoff instructions in the reader landing page and viewer rather than repeating them in the revision plan or PDF. User priority is a planning override and never changes referee severity.
 
@@ -412,7 +413,7 @@ For each item include:
 - `Action`: `minimum_repair`, then `fix.how`. Write `fix.how` so that a reference such as "the first option" points into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
 - `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it. Keep `fix.patch` null when the right wording depends on a result that is not known yet;
 - `Claim`: whether the repair narrows the claim, and `fix.claim_narrowing_alternative` as the narrower wording;
-- prerequisite items, following the computation: a repair that reports results of a new solution or estimate depends on the item that changes it. An error that can be corrected now has no prerequisite, even if later analysis may change the number again; say so in `fix.how`. Raise a prerequisite that ranks below the item that needs it; do not leave it out;
+- prerequisite items, following the computation: a repair that reports results of a new solution or estimate depends on the item that changes it. An error that can be corrected now has no prerequisite, even if later analysis may change the number again; say so in `fix.how`;
 - estimated effort (`minutes`, `hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
 - decisive completion evidence;
 - objection preempted and publishability payoff;

@@ -150,7 +150,7 @@
           "before": "The equilibrium action is unique for every parameter value.",
           "after": "The equilibrium action is unique when θ ≠ c. When θ = c, both actions are optimal."
         },
-        "effort": "hours",
+        "effort": "minutes",
         "publishability": "Removes a direct contradiction between the main result and the calculation behind it.",
         "dependencies": [],
         "requires_new_data": false,

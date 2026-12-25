@@ -78,17 +78,18 @@ For every data-related candidate, record whether it is avoidable handling, an in
 Read `minimum_repair`, `fix.how`, and `fix.resolved_when` as an author would who does exactly what they say. Correct or drop an instruction that:
 
 - would put an error into the paper. Interest on domestic debt, for example, is a transfer from the government to households: it enters the government budget but not the aggregate resource constraint;
-- asks for a test whose result would have another explanation, such as a second change made at the same time. Name that explanation, or choose a test that rules it out;
+- supposes a case that the paper rules out, such as "if debt still falls" when the experiment can only raise it;
+- asks for a test whose result would have another explanation, such as a second change made at the same time or chance in a single draw. Name that explanation, or choose a test that rules it out;
 - asks for an answer that your own computation already gives. State the answer and what it assumes, and ask the author to confirm it;
 - can be met without fixing the problem, or cannot be met after fixing it.
 
-Then read every wording you offer the author (`fix.patch`, `fix.claim_narrowing_alternative`, `fair_restatement`), and every strength, beside all critical and major comments:
+Then read every sentence you offer for the paper (`fix.patch`, `fix.claim_narrowing_alternative`, `fair_restatement`, and wording inside a repair or a `recommended_change`), and every strength, beside all critical and major comments:
 
 - It asserts no cause, number, sign, or scope that another comment disputes.
-- It states the result that survives, including the part that is unfavorable to the paper, and not only a limitation.
+- When it restates a result, it says what survives and not only what is limited, and it keeps the part that is unfavorable to the paper. A sentence on earlier work names the studies that disagree.
 - It fits the sentences that stay around it in the paper.
 
-Assume that the author has made the earlier repairs, and ask whether the later ones still hold. A repair that uses the result of another lists it in `fix.dependencies`. If that prerequisite has a lower severity or plan level (P0 to P2), raise its severity and decision role to those of the item that needs it; the preflight refuses the link otherwise. Do not leave the dependency out.
+Assume that the author has made the earlier repairs, and ask whether the later ones still hold. A repair that uses the result of another lists it in `fix.dependencies`. If that prerequisite has a lower severity or plan level (P0 to P2), raise its severity and decision role to those of the item that needs it, or merge a small correction into that item. The preflight refuses the link otherwise; do not leave the dependency out.
 
 When a sentence names several places, such as "the abstract, the introduction, and the conclusion all rely on this number", check each place and name only those that do. State the assumptions behind any reviewer simulation or rough calculation in the comment itself, take both ends of a range from the same case, and do not present as fact what the paper does not say.
 
@@ -99,9 +100,9 @@ For “the paper does not…” or “the authors fail to…” claims:
 1. Search synonyms and notation variants.
 2. Inspect the main methods/results sections, footnotes, table and figure notes, and relevant appendix sections.
 3. Inspect supplied code or documentation when the claim concerns implementation and permission allows.
-4. Record what you read in the `scope_checked` field of an `absence_scope` evidence item, in plain words: sections, notes, exhibits, and appendix parts. The report prints it. The words you searched for go in `absence_probe`, not here.
+4. Record what you read in the `scope_checked` field of an `absence_scope` evidence item: sections, notes, exhibits, and appendix parts. In its `content`, say in one plain sentence what the paper leaves out: the report prints that sentence.
 5. Run `scripts/query_source.py REVIEW_DIR absence TERM TERM ...` with at least two terms, including a synonym or a notation variant. It searches every supplied source, and for a PDF also the stored text of each page, and lists the pages or sections that mention a term.
-6. Read each place listed. If one answers the point, drop or narrow the finding. If not, record the search on the finding itself, beside `evidence`. One reason may cover several places:
+6. Read each place listed. If one answers the point, drop or narrow the finding. If not, record the search on the finding itself, beside `evidence`. Give whole words, not stems: a term of more than three characters also matches inside a longer word, as `ratio` does in `calibration`, and each such place needs a reason. One reason may cover several places:
 
 ```json
 "absence_probe": {
@@ -113,7 +114,7 @@ For “the paper does not…” or “the authors fail to…” claims:
 }
 ```
 
-The completion preflight repeats the search and stops on a place that has no reason. The terms stay in the evidence files. Give whole words, not stems: a term of more than three characters also matches inside a longer word, as `ratio` does in `calibration`, and each such place needs a reason. Text search cannot reach a table or figure that exists only as an image: read the page image and record `"image_checks": [{"exhibit": "Table 3", "note": "what the image shows"}]`, instead of the terms when the claim is only about that exhibit.
+The completion preflight repeats the search and stops on a place that has no reason. The finalizer lists the search in `evidence/verification.md`; the reports for the author do not show it. Text search cannot reach a table or figure that exists only as an image: read the page image and record `"image_checks": [{"exhibit": "Table 3", "note": "what the image shows"}]`, instead of the terms when the claim is only about that exhibit.
 
 If the search is incomplete, replace the claim with a bounded disclosure question or remove it.
 
