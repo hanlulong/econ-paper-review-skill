@@ -65,7 +65,7 @@ A randomized effect in the recruited sample need not equal a population effect. 
 
 ### Covariate adjustment in randomized designs
 
-Baseline covariates are not required for identification under valid randomization. Audit whether the adjustment set was prespecified, measured before assignment, prognostic or precision-motivated, and implemented consistently with blocks or assignment probabilities. If heterogeneity by a baseline variable is central, ask for the direct interaction or subgroup contrast and its uncertainty; do not infer that putting that variable in the main-effect control vector tests heterogeneity.
+Baseline covariates are not required for identification under valid randomization, except strata with different treatment probabilities. Audit whether the adjustment set was prespecified, measured before assignment, prognostic or precision-motivated, and implemented consistently with blocks or assignment probabilities. If heterogeneity by a baseline variable is central, ask for the direct interaction or subgroup contrast and its uncertainty; do not infer that putting that variable in the main-effect control vector tests heterogeneity.
 
 ### Outcome and margin completeness
 
@@ -87,7 +87,7 @@ Separate the delta that sets the coefficient exactly to zero from the smallest d
 
 ### Assignment-respecting inference
 
-When treatment was randomized, reconstruct the actual assignment: blocks, clusters, unequal probabilities, rerandomization, saturation, or interference restrictions. Randomization tests must draw from that assignment distribution. Young shows that assignment-respecting tests can materially change conclusions in experimental applications; use this as a reason to verify the implemented design, not to assume conventional inference is wrong.
+When treatment was randomized, reconstruct the actual assignment: blocks, clusters, unequal probabilities, rerandomization, saturation, or interference restrictions. Randomization tests must draw from that assignment distribution. They are exact for the null that treatment changed nobody's outcome; for a zero average effect they generally need a studentized statistic and a large sample. Young shows that assignment-respecting tests can materially change conclusions; use this as a reason to verify the implemented design, not to assume conventional inference is wrong.
 
 ## Do not overclaim
 
@@ -116,4 +116,5 @@ Accessed 2026-07-12 unless another date is given.
 - Oster (2019), “Unobservable Selection and Coefficient Stability: Theory and Evidence,” *Journal of Business & Economic Statistics* 37(2), 187–204. [DOI](https://doi.org/10.1080/07350015.2016.1227711)
 - Masten and Poirier (2026), “The Effect of Omitted Variables on the Sign of Regression Coefficients,” *American Economic Review* 116(7), 2685–2710. [arXiv version read](https://arxiv.org/pdf/2208.00552). Accessed 2026-12-24.
 - Ioannidis, Stanley, and Doucouliagos (2017), “The Power of Bias in Economics Research,” *Economic Journal* 127(605), F236–F265. [DOI](https://doi.org/10.1111/ecoj.12461)
+- Wu and Ding (2021), on tests of a zero average effect, *Journal of the American Statistical Association* 116(536), 1898–1913. [Abstract read](https://arxiv.org/abs/1809.07419). Accessed 2026-12-25.
 - Young (2019), “Channeling Fisher: Randomization Tests and the Statistical Insignificance of Seemingly Significant Experimental Results,” *Quarterly Journal of Economics* 134(2), 557–598. [DOI](https://doi.org/10.1093/qje/qjy029)
