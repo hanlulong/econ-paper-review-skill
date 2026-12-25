@@ -26,7 +26,7 @@ The synthetic manuscript is concise and readable. One objective subject-verb agr
 
 ## Terminology, definitions, and notation
 
-The fixture uses its equilibrium and boundary terminology consistently. No notation variant requires harmonization.
+The paper uses its terms for the equilibrium and the boundary case consistently. No symbol or term needs to change.
 
 | Object | Status | Preferred form | Variants checked | Locations checked | Related comments |
 |---|---|---|---|---|---|
@@ -34,7 +34,7 @@ The fixture uses its equilibrium and boundary terminology consistently. No notat
 
 ## Tables and figures as writing
 
-The synthetic fixture contains no tables or figures, so no exhibit-writing issue is applicable.
+The paper contains no tables or figures, so there is no exhibit wording to review.
 
 ## Mechanics and copyedit inventory
 
@@ -48,7 +48,7 @@ See editing comment 1: The proposition summary has a subject-verb agreement erro
 
 **Why it matters:** The sentence states the paper's main proposition, making the agreement error unusually visible.
 
-The singular grammatical subject is visible in the source and rendered fixture.
+The singular subject is visible in both the source and the rendered page.
 
 ## Style and writing improvements
 
