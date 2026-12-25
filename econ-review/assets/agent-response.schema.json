@@ -133,7 +133,6 @@
           "if": {"properties": {"status": {"const": "not_attempted"}}, "required": ["status"]},
           "then": {
             "properties": {
-              "response": {"maxLength": 0},
               "changed_files": {"maxItems": 0},
               "changed_locations": {"maxItems": 0},
               "verification": {"maxItems": 0},

@@ -271,6 +271,14 @@ class RevisionHandoffTests(unittest.TestCase):
         errors = self.validate(tasks(), response, template_mode=True)
         self.assertTrue(any("responded_at must be null" in error for error in errors), errors)
 
+    def test_untouched_work_can_be_explained_but_a_template_stays_empty(self) -> None:
+        response = template()
+        response["entries"][0]["response"] = "The data for this check arrive next month."
+        errors = self.validate(tasks(), response, template_mode=True)
+        self.assertIn("response template entries must start with an empty response", errors)
+        response["responded_at"] = "2026-07-13T14:00:00Z"
+        self.assertEqual(self.validate(tasks(), response), [])
+
     def test_full_source_binding_matches_findings_and_committed_actions(self) -> None:
         plan, findings, actions = source_bound_inputs()
         with tempfile.TemporaryDirectory() as temporary:
