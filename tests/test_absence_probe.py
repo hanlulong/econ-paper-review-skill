@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -161,6 +162,16 @@ class AbsenceProbeTests(unittest.TestCase):
                     not any(COMPLAINT in error for error in VALIDATOR.validate_review(target)),
                     exempt,
                 )
+
+    def test_citation_check_applies_only_to_new_packages(self) -> None:
+        for version, checked in ((None, False), ("0.4.0", True)):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as temporary:
+                target = self.review(temporary, finalized=True, version=version)
+                with mock.patch.object(
+                    VALIDATOR, "validate_checked_citations_are_reported",
+                ) as check:
+                    VALIDATOR.validate_review(target, strict_complete=True)
+                    self.assertIs(check.called, checked)
 
     def test_recorded_search_is_repeated_even_without_an_absence_row(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
