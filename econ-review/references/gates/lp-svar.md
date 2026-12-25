@@ -4,7 +4,7 @@ Load this lens only when a headline claim is an impulse response, a multiplier, 
 
 ## Scope
 
-Separate two questions. Identification asks why the shock is a shock. Estimation asks how its effects are traced out. Local projections and VARs differ only on the second: with enough lags they estimate the same responses. A paper that reports forecasts alone does not need this lens.
+Separate two questions. Identification asks why the shock is a shock. Estimation asks how its effects are traced out. Local projections and VARs differ only on the second: with enough lags they estimate the same responses. A paper that reports forecasts alone does not need this lens. Check the strength of any outside instrument (IV-02 in [iv.md](iv.md)).
 
 ## Required design facts
 
@@ -31,7 +31,7 @@ If a material fact is missing after checking the figure notes and appendix, clas
 
 ### LP-03 — The VAR contains enough information to recover the shock
 
-**Trigger:** a structural VAR, a proxy VAR that uses an outside instrument for VAR residuals, or local projections that get the shock from a timing restriction. All three assume that the shock can be recovered from current and past values of the included variables. This can fail when people learn of a policy, such as a tax change, before it appears in the data. If the paper has an outside instrument, local projections with it, or a VAR with it ordered first, do not need this for relative responses. Look for forward-looking variables or a discussion of news. Repairs: one of those two alternatives where an instrument exists, or added variables that carry the news. Do not raise this for a local projection on an observed shock.
+**Trigger:** a structural VAR, a proxy VAR that uses an outside instrument for VAR residuals, or local projections that get the shock from a timing restriction. All three assume that the shock can be recovered from current and past values of the included variables. This can fail when people learn of a policy, such as a tax change, before it appears in the data. Local projections with an outside instrument, or a VAR with it ordered first, do not need this for relative responses if the lags included leave it related only to the current value of its own shock, not to earlier shocks or, if built from later data, later ones. Look for forward-looking variables or a discussion of news. Repairs: one of those two alternatives where such an instrument exists, or added variables that carry the news. Do not raise this for a local projection on an observed shock.
 
 ### LP-04 — VAR intervals at longer horizons
 

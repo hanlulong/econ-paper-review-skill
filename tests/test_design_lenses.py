@@ -61,6 +61,8 @@ class DesignLensTests(unittest.TestCase):
         bodies = {name: body for text in lenses().values() for name, body in checks(text).items()}
         finds = {
             # With a persistent outcome and shock and no lags, robust errors fail in long samples too.
+            # An instrument tied to earlier shocks fails in local projections too.
+            "LP-03": ("related only to the current value of its own shock",),
             "LP-05": ("in a sample of any length", "Without them, robust errors can be much too small"),
             # A lagged state built with later data passes if only its date is checked.
             "LP-06": ("Hodrick-Prescott", "centered moving average", "do not assert which way"),
