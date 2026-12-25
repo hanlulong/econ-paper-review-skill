@@ -1074,6 +1074,60 @@ class GenerateReportsTests(unittest.TestCase):
             self.assertIn("synthesis.json.review_posture must be a non-empty string", result.stderr)
             self.assertNotIn("Traceback", result.stderr)
 
+    @staticmethod
+    def write_other_major_variant(target: Path) -> None:
+        """Turn the fixture's one principal concern into an other-major issue."""
+
+        shutil.copytree(FIXTURE, target)
+
+        def update(name: str, change) -> None:
+            path = target / name
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            change(payload)
+            path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+        def demote(ledger: dict) -> None:
+            row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
+            row.update({"severity": "major", "decision_role": "posture_material", "essential": False})
+
+        def move(synthesis: dict) -> None:
+            synthesis["principal_concerns"] = []
+            synthesis["other_major_finding_ids"] = ["LOGIC-01"]
+            synthesis["support_mappings"] = [
+                row for row in synthesis["support_mappings"] if row["target_id"] != "PC-01"
+            ]
+
+        update("findings.json", demote)
+        update("synthesis.json", move)
+        update("run.json", lambda run: run["counts"].update({"critical": 0, "major": 1, "essential": 0}))
+
+    def test_other_major_issue_is_linked_without_a_visible_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            self.write_other_major_variant(target)
+            report = MODULE.render_report(
+                MODULE.load(target / "findings.json"), MODULE.load(target / "synthesis.json")
+            )
+        section = report.split("## Other major issues", 1)[1].split("\n## ", 1)[0]
+        # Review Desk only turns a marker that has its own line into a button.
+        self.assertRegex(section, r"(?m)^- \*\*.+\n\n<!-- linked_finding_ids: LOGIC-01 -->$")
+        self.assertNotIn("LOGIC-01", re.sub(r"<!--.*?-->", "", section))
+
+    def test_review_with_an_other_major_issue_finalizes(self) -> None:
+        # Issue #46: the generator omitted the ID that the validator requires,
+        # so no full review with an other-major finding could be finalized.
+        finalizer = ROOT / "econ-review" / "scripts" / "finalize_review.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            self.write_other_major_variant(target)
+            for arguments in ([], ["--check"]):
+                result = subprocess.run(
+                    [sys.executable, str(finalizer), str(target), "--renderer", "reportlab", *arguments],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_unknown_other_major_finding_fails_with_reference_context(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "review"

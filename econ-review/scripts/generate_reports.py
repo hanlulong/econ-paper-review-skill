@@ -1541,6 +1541,10 @@ def render_report(
             title = optional_text(row, "title", context) or required_text(row, "issue", context)
             why_it_matters = required_text(row, "why_it_matters", context)
             lines.append(f"- **{title}:** {why_it_matters}")
+        # The same hidden marker the principal concerns use: the validator reads
+        # the IDs from it and Review Desk turns it into jump buttons. One marker
+        # after the list keeps the bullets a single list in the PDF.
+        lines.extend(["", f"<!-- linked_finding_ids: {', '.join(other_ids)} -->"])
     else:
         lines.append("No other major substantive issues were identified.")
     lines.extend([

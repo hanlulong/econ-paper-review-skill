@@ -147,7 +147,8 @@ Use this structure:
 [State the claim, evidence delivered, exact gap, decision consequence, repairability in plain language, and upgrade condition. Keep stable links in hidden metadata.]
 
 ## Other major issues
-[Synthesize every posture-material finding not already grouped above without exposing internal IDs.]
+[Synthesize every posture-material finding not already grouped above without exposing internal IDs. The generator lists their IDs in the same hidden metadata.]
+<!-- linked_finding_ids: LOGIC-02, EMP-01 -->
 
 ## Is the argument convincing?
 [State which links in the central claim-evidence-warrant chain are convincing, which remain provisional, and the smallest concrete changes that would make the argument persuasive.]

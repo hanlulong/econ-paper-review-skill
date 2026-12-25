@@ -1165,7 +1165,12 @@ class ManagedInstallerTests(unittest.TestCase):
             dry = self.run_installer(*arguments, "--dry-run")
             self.assertIn("Would keep current Review Desk:", dry.stdout)
             self.assertIn(f"Would keep current Review Desk launcher: {launcher}", dry.stdout)
-            self.assertIn(f"Would keep current Codex (project): {project / '.agents' / 'skills' / 'econ-review'}", dry.stdout)
+            # The installer prints the resolved project path; macOS temporary
+            # folders sit behind the /var -> /private/var link.
+            self.assertIn(
+                f"Would keep current Codex (project): {project.resolve() / '.agents' / 'skills' / 'econ-review'}",
+                dry.stdout,
+            )
             self.assertIn("Review Desk launch command", dry.stdout)
             self.assertNotIn("Would already", dry.stdout)
             self.assertNotIn("Restart or reload", dry.stdout)
