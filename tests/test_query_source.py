@@ -172,6 +172,134 @@ class QuerySourceTests(unittest.TestCase):
         })
         return root
 
+    def make_text_review(self, temporary: str, files: dict[str, tuple[str, str]]) -> Path:
+        """Build a review of plain text sources, given as path -> (role, text)."""
+        root = Path(temporary) / "text-review"
+        sources = []
+        for index, (relative, (role, text)) in enumerate(files.items(), start=1):
+            path = root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text.encode("utf-8"))
+            sources.append({
+                "id": f"SRC-{index:02d}", "role": role, "path": relative,
+                "media_type": "text/plain", "sha256": digest(text.encode("utf-8")),
+                "extraction": None,
+            })
+        save_json(root / "evidence" / "source-manifest.json", {
+            "schema_version": "0.1", "review_id": "query-text-001",
+            "sources": sources, "anchors": [],
+        })
+        return root
+
+    def search(self, root: Path, phrase: str, **options: object) -> dict:
+        return MODULE.SourceQuery(root).query_search(
+            phrase, source_ids=None, ignore_case=True,
+            offset=0, limit=5, context_chars=0, **options,
+        )
+
+    def test_search_crosses_lines_blocks_and_divided_words(self) -> None:
+        text = (
+            "We study many firms and regions in\nthe sample period.\n\n"
+            "<!-- SRC-01-PDF-B0007; page=1; bbox=1,2,3,4; method=pdf_text_layer -->\n\n"
+            "We assume that treated and control counties\n\n"
+            "<!-- SRC-01-PDF-B0008; page=1; bbox=1,2,3,4; method=pdf_text_layer -->\n\n4\n\n"
+            "<!-- PDF page 2 -->\n\n"
+            "<!-- SRC-01-PDF-B0009; page=2; bbox=1,2,3,4; method=pdf_text_layer -->\n\n"
+            "would have followed parallel trends, with 1.2 per-\ncent growth, long-\nrun "
+            "e\ufb00ects, clustered~standard errors, and the authors\u2019 weights.\n"
+        )
+        phrases = {
+            "firms and regions in the sample": False,
+            "treated and control counties would have followed": True,
+            "1.2 percent growth": False,
+            "long-run effects": False,
+            "clustered standard errors": False,
+            "the authors' weights": False,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_text_review(temporary, {"paper.tex": ("manuscript", text)})
+            for phrase, crosses in phrases.items():
+                with self.subTest(phrase=phrase):
+                    payload = self.search(root, phrase)
+                    self.assertEqual(len(payload["results"]), 1)
+                    result = payload["results"][0]
+                    start = result["context"]["match_start_char"]
+                    end = result["context"]["match_end_char"]
+                    # The match is the raw span, and says that it is not letter for letter.
+                    self.assertEqual(result["content"], text[start:end])
+                    self.assertIs(result["crosses_block"], crosses)
+                    self.assertFalse(
+                        result["verification"]["literal_match_in_authenticated_source"]
+                    )
+                    self.assertEqual(self.search(root, phrase, exact=True)["results"], [])
+
+    def test_search_never_bridges_unrelated_text(self) -> None:
+        text = "The control group.\n\nTable 3\n\nSample means differ. Region specific and 12 other trends.\n"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_text_review(temporary, {"paper.md": ("manuscript", text)})
+            for phrase in (
+                "control group sample means", "Table Sample", "region-specific", "and other trends",
+            ):
+                with self.subTest(phrase=phrase):
+                    self.assertEqual(self.search(root, phrase)["results"], [])
+
+    def test_zero_hits_warn_that_absence_is_not_shown(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_text_review(temporary, {"paper.md": ("manuscript", "One line.\n")})
+            self.assertIn("does not show that the paper leaves this out", self.search(root, "two")["note"])
+            self.assertNotIn("note", self.search(root, "one"))
+
+    def test_block_crossing_match_reports_every_overlapping_anchor(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.make_pdf_review(temporary)
+            result = self.search(target, "beta. Alpha second")["results"][0]
+            self.assertIsNone(result["anchor"])
+            self.assertEqual(result["overlapping_anchor_ids"], ["ANC-01", "ANC-02"])
+
+    def test_absence_search_groups_places_by_section(self) -> None:
+        manuscript = (
+            "# Title\n\nWe cluster by county.\n\n## Data\n\nIndustrial clusters matter. "
+            "Clusters are large. These data are new.\n\n## Results\n\nNo dependence here.\n"
+        )
+        appendix = "\\section{Extra \\label{sec:extra}}\nSE are\nclus-\ntered.\n"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_text_review(temporary, {
+                "paper.md": ("manuscript", manuscript),
+                "appendix.tex": ("appendix", appendix),
+                "prior.md": ("external_source", "Another paper clusters.\n"),
+            })
+            groups, unsearched = MODULE.SourceQuery(root).absence_hits(["cluster", "SE"])
+        self.assertEqual(unsearched, [])
+        self.assertEqual(
+            [(group["location"], group["terms"], group["mentions"]) for group in groups],
+            [
+                ("SRC-01: Title", ["cluster"], 1),
+                ("SRC-01: Data", ["cluster"], 2),
+                # "SE" is a word of its own here, not part of "These".
+                ("SRC-02: Extra", ["cluster", "SE"], 2),
+            ],
+        )
+
+    def test_absence_search_reads_the_page_text_that_extraction_lost(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.make_pdf_review(temporary)
+            pdf_dir = target / "evidence" / "pdf-ingestion" / "SRC-01"
+            page = pdf_dir / "pages" / "page-0001.native.txt"
+            page.write_bytes(page.read_bytes() + b"Note: robust standard errors.\n")
+            ingestion_path = pdf_dir / "ingestion.json"
+            ingestion = json.loads(ingestion_path.read_text(encoding="utf-8"))
+            ingestion["pages"][0]["text_sha256"] = digest(page.read_bytes())
+            manifest_path = target / "evidence" / "source-manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["sources"][0]["extraction"]["ingestion_manifest_sha256"] = digest(
+                save_json(ingestion_path, ingestion)
+            )
+            save_json(manifest_path, manifest)
+            self.assertEqual(self.search(target, "robust standard errors")["results"], [])
+            groups, _unsearched = MODULE.SourceQuery(target).absence_hits(["standard error", "gamma"])
+            self.assertEqual([group["location"] for group in groups], ["SRC-01 p. 1"])
+            self.assertEqual(groups[0]["terms"], ["gamma", "standard error"])
+
     @staticmethod
     def tree_hashes(root: Path) -> dict[str, str]:
         return {
@@ -436,6 +564,13 @@ class QuerySourceTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertNotIn("\n  ", result.stdout)
+            absence = subprocess.run(
+                [sys.executable, str(SCRIPT), str(target), "absence", "equilibrium", "unique"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(absence.returncode, 0, absence.stderr)
+            self.assertIn("equilibrium", json.loads(absence.stdout)["results"][0]["terms"])
             self.assertEqual(json.loads(result.stdout)["command"], "anchor")
             rejected = subprocess.run(
                 [

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import re
 import sys
@@ -29,10 +30,114 @@ MAX_MAX_CONTENT_CHARS = 32_000
 MAX_OUTPUT_BYTES = 256 * 1024
 MAX_QUERY_CHARS = 256
 MAX_OFFSET = 100_000
+MAX_OVERLAPPING_ANCHORS = 12
 _WINDOWS_ILLEGAL_FILENAME_CHARS = frozenset('?*<>|"')
 _WINDOWS_SUPERSCRIPT_DEVICE_NAMES = frozenset(
     {f"com{digit}" for digit in "¹²³"} | {f"lpt{digit}" for digit in "¹²³"}
 )
+
+
+# What a phrase may cross between two words: white space, a TeX tie, the block
+# and page comments that PDF ingestion inserts, and a line that holds nothing
+# but a margin line number. Nothing else, so unrelated text is never bridged.
+_INGESTION_MARKER = r"<!-- (?:PDF page [0-9]+|SRC-[0-9]+-PDF-B[0-9]+;[^\n]*?) -->"
+_LINE_NUMBER = r"(?<=\n)[0-9]{1,4}(?=[ \t]*(?:\r?\n|\Z))"
+_GAP = rf"[\s~]+(?:(?:{_INGESTION_MARKER}|{_LINE_NUMBER})[\s~]*)*"
+# A word divided at the end of a line, or carrying a soft hyphen.
+_DIVISION = rf"(?:\u00ad|[-\u2010\u00ad][ \t]*(?=\r?\n){_GAP})?"
+_EQUIVALENT_CHARACTERS = {
+    "'": "['\u2018\u2019]", "\u2018": "['\u2018\u2019]", "\u2019": "['\u2018\u2019]",
+    '"': '["\u201c\u201d]', "\u201c": '["\u201c\u201d]', "\u201d": '["\u201c\u201d]',
+}
+_HYPHENS = "-\u2010\u2011\u2013"
+_LIGATURES = {"ffi": "\ufb03", "ffl": "\ufb04", "ff": "\ufb00", "fi": "\ufb01", "fl": "\ufb02"}
+
+ZERO_HIT_NOTE = (
+    "No match does not show that the paper leaves this out. Try a shorter phrase, a synonym, "
+    "and the notation, and look at any table or figure that exists only as an image."
+)
+
+
+def _word_pattern(word: str) -> str:
+    parts: list[str] = []
+    index = 0
+    while index < len(word):
+        if index and word[index - 1].isalpha() and word[index].isalpha():
+            parts.append(_DIVISION)
+        ligature = next((key for key in _LIGATURES if word[index:].casefold().startswith(key)), None)
+        if ligature:
+            letters = word[index:index + len(ligature)]
+            spelled = _DIVISION.join(re.escape(letter) for letter in letters)
+            parts.append(f"(?:{spelled}|{_LIGATURES[ligature]})")
+            index += len(ligature)
+            continue
+        character = word[index]
+        if character in _HYPHENS:
+            parts.append(f"[{_HYPHENS[1:]}-]")
+            if 0 < index < len(word) - 1:
+                parts.append(rf"(?:[ \t]*(?=\r?\n){_GAP})?")
+        else:
+            parts.append(_EQUIVALENT_CHARACTERS.get(character) or re.escape(character))
+        index += 1
+    return "".join(parts)
+
+
+def phrase_pattern(phrase: str, *, ignore_case: bool = True) -> re.Pattern[str]:
+    """Match a phrase as printed, across line breaks, blocks, and divided words."""
+    return re.compile(
+        _GAP.join(_word_pattern(word) for word in phrase.split()),
+        re.IGNORECASE if ignore_case else 0,
+    )
+
+
+def absence_term_pattern(term: str) -> re.Pattern[str]:
+    """Match a searched term anywhere, but a short one such as ``SE`` only as a word."""
+    pattern = phrase_pattern(term)
+    if len(term.strip()) <= 3 and term.strip().isalnum():
+        return re.compile(
+            rf"(?<![^\W_])(?:{pattern.pattern})(?![^\W_]|-[ \t]*\r?\n)", pattern.flags
+        )
+    return pattern
+
+
+def _excerpt(text: str, start: int, end: int, width: int = 60) -> str:
+    """Return a match with a little context and without ingestion comments."""
+    def clean(value: str) -> str:
+        return " ".join(re.sub(_INGESTION_MARKER, " ", value).split())
+
+    before = clean(text[max(0, start - 500):start]).rsplit("-->", 1)[-1]
+    after = clean(text[end:end + 500]).split("<!--", 1)[0]
+    if len(before) > width:
+        before = before[-width:].split(" ", 1)[-1]
+    if len(after) > width:
+        after = after[:width].rsplit(" ", 1)[0]
+    gap_before = " " if text[start - 1:start].isspace() else ""
+    gap_after = " " if text[end:end + 1].isspace() else ""
+    return f"{before}{gap_before}{clean(text[start:end])}{gap_after}{after}".strip()
+
+
+_MARKDOWN_HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
+_LATEX_HEADING = re.compile(
+    r"^[ \t]*\\(?:part|chapter|section|subsection|subsubsection|paragraph)\*?"
+    r"(?:\[[^\]\n]*\])?\{([^\n]*)\}",
+    re.MULTILINE,
+)
+
+
+def _headings(path: Any, text: str) -> list[tuple[int, str]]:
+    """Return the position and title of each heading in a Markdown or LaTeX source."""
+    suffix = str(path).rsplit(".", 1)[-1].casefold()
+    patterns = [_LATEX_HEADING] if suffix in {"tex", "latex", "md", "markdown"} else []
+    if suffix in {"md", "markdown"}:
+        patterns.append(_MARKDOWN_HEADING)
+    return sorted(
+        (match.start(), " ".join(re.sub(r"\\label\{[^}]*\}", "", match.group(1)).split()))
+        for pattern in patterns for match in pattern.finditer(text)
+    )
+
+
+def location_key(value: str) -> str:
+    return " ".join(value.split()).casefold()
 
 
 def _objects(value: Any, label: str) -> list[dict[str, Any]]:
@@ -622,15 +727,18 @@ class SourceQuery:
         offset: int,
         limit: int,
         context_chars: int,
+        exact: bool = False,
     ) -> dict[str, Any]:
-        if not query or len(query) > MAX_QUERY_CHARS or "\x00" in query:
+        if not query.strip() or len(query) > MAX_QUERY_CHARS or "\x00" in query:
             raise ValueError(f"literal search text must contain 1 to {MAX_QUERY_CHARS} characters")
         selected_source_ids = source_ids or list(self.sources)
         if len(set(selected_source_ids)) != len(selected_source_ids):
             raise ValueError("search source IDs contain duplicates")
         for source_id in selected_source_ids:
             self._source(source_id)
-        expression = re.compile(re.escape(query), re.IGNORECASE if ignore_case else 0)
+        flags = re.IGNORECASE if ignore_case else 0
+        literal = re.compile(re.escape(query), flags)
+        expression = literal if exact else phrase_pattern(query, ignore_case=ignore_case)
         results: list[dict[str, Any]] = []
         skipped = 0
         has_more = False
@@ -677,9 +785,17 @@ class SourceQuery:
                         "end_char": containing.get("end_char"),
                         "content_sha256": containing.get("content_sha256"),
                     }
+                overlapping = [
+                    str(row.get("id")) for row in sorted(
+                        anchors_by_source.get(source_id, []), key=lambda row: row["start_char"]
+                    )
+                    if row["start_char"] < match.end() and row["end_char"] > match.start()
+                ]
                 results.append({
                     "source": self.compact_source(self._source(source_id)),
                     "anchor": anchor_reference,
+                    "overlapping_anchor_ids": overlapping[:MAX_OVERLAPPING_ANCHORS],
+                    "crosses_block": re.search(_INGESTION_MARKER, match.group(0)) is not None,
                     "locator": locator,
                     "content": match.group(0),
                     "content_char_count": len(match.group(0)),
@@ -694,7 +810,9 @@ class SourceQuery:
                     },
                     "verification": {
                         **integrity,
-                        "literal_match_in_authenticated_source": True,
+                        "literal_match_in_authenticated_source": (
+                            literal.fullmatch(match.group(0)) is not None
+                        ),
                         "canonical_anchor_exact_span_sha256": anchor_verified,
                         "pdf_locator_from_authenticated_block": locator_binding,
                     },
@@ -705,8 +823,11 @@ class SourceQuery:
         payload["query"] = {
             "literal": query,
             "ignore_case": ignore_case,
+            "whitespace_flexible": not exact,
             "source_ids": selected_source_ids,
         }
+        if not results and not offset:
+            payload["note"] = ZERO_HIT_NOTE
         payload["navigation_only"] = True
         payload["instruction"] = (
             "Search results locate candidate text only. Query or create a canonical exact "
@@ -720,6 +841,119 @@ class SourceQuery:
             "has_more": has_more,
             "next_offset": offset + len(results) if has_more else None,
         }
+        return payload
+
+    def _page_texts(
+        self, source_id: str, ingestion: dict[str, Any],
+    ) -> Iterable[tuple[int, str]]:
+        """Yield the stored text layer of each PDF page after checking its hash."""
+        for page in _objects(ingestion.get("pages"), f"source {source_id} ingestion pages"):
+            number = page.get("page")
+            path = self._require_pdf_path(source_id, page.get("text_path"), "page text")
+            raw = self._read(path, f"source {source_id} page text")
+            _digest_matches(raw, page.get("text_sha256"), f"source {source_id} page {number} text")
+            yield number, raw.decode("utf-8", errors="replace")
+
+    def absence_hits(self, terms: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
+        """Group every place that mentions a term by PDF page or by section.
+
+        A PDF is searched twice, in its extraction and in the stored text layer
+        of each page, so that a passage lost by one is still found. The second
+        result names sources without searchable text.
+        """
+        patterns = [(term, absence_term_pattern(term)) for term in terms]
+        groups: dict[tuple[str, int], dict[str, Any]] = {}
+        unsearched: list[str] = []
+
+        def add(
+            source_id: str, order: int, label: str, term: str, count: int, text: str, start: int, end: int,
+        ) -> None:
+            group = groups.setdefault((source_id, order), {
+                "location": label, "terms": [], "mentions": 0, "examples": [],
+            })
+            if term in group["terms"]:
+                return
+            found = " ".join(text[start:end].split())
+            if len(group["examples"]) < 3 and not any(
+                found in example for example in group["examples"]
+            ):
+                group["examples"].append(_excerpt(text, start, end))
+            group["terms"].append(term)
+            group["mentions"] += count
+
+        for source_id, source in self.sources.items():
+            if source.get("role") == "external_source":
+                continue
+            try:
+                text, _integrity, ingestion = self.authenticate(source_id)
+            except ValueError as exc:
+                if isinstance(exc.__cause__, UnicodeDecodeError):
+                    unsearched.append(source_id)
+                    continue
+                raise
+            if isinstance(ingestion, dict):
+                starts = sorted(
+                    (block["markdown_start"], block["page"])
+                    for block in _objects(
+                        ingestion.get("blocks"), f"source {source_id} ingestion blocks"
+                    )
+                    if isinstance(block.get("markdown_start"), int)
+                    and isinstance(block.get("page"), int)
+                )
+                units = [(position, page, f"{source_id} p. {page}") for position, page in starts]
+            else:
+                units = []
+                labels: dict[str, int] = {}
+                for position, title in _headings(source.get("path"), text):
+                    # Sections that share a title share one place.
+                    order = labels.setdefault(location_key(title), position + 1)
+                    units.append((position, order, f"{source_id}: {title}"))
+            positions = [unit[0] for unit in units]
+            first = (0, 0, f"{source_id}: opening" if units else source_id)
+            for term, pattern in patterns:
+                places: dict[tuple[int, str], list[re.Match[str]]] = {}
+                for match in pattern.finditer(text):
+                    index = bisect.bisect_right(positions, match.start()) - 1
+                    _position, order, label = units[index] if index >= 0 else first
+                    places.setdefault((order, label), []).append(match)
+                for (order, label), matches in places.items():
+                    add(
+                        source_id, order, label, term, len(matches), text,
+                        matches[0].start(), matches[0].end(),
+                    )
+            if isinstance(ingestion, dict):
+                for number, page_text in self._page_texts(source_id, ingestion):
+                    for term, pattern in patterns:
+                        if term in groups.get((source_id, number), {}).get("terms", []):
+                            continue
+                        matches = list(pattern.finditer(page_text))
+                        if matches:
+                            add(
+                                source_id, number, f"{source_id} p. {number}", term, len(matches),
+                                page_text, matches[0].start(), matches[0].end(),
+                            )
+        order = {source_id: index for index, source_id in enumerate(self.sources)}
+        return (
+            [groups[key] for key in sorted(groups, key=lambda key: (order[key[0]], key[1]))],
+            unsearched,
+        )
+
+    def query_absence(self, terms: list[str], *, offset: int, limit: int) -> dict[str, Any]:
+        for term in terms:
+            if not term.strip() or len(term) > MAX_QUERY_CHARS or "\x00" in term:
+                raise ValueError(f"each term must contain 1 to {MAX_QUERY_CHARS} characters")
+        groups, unsearched = self.absence_hits(terms)
+        selected, pagination = _page(groups, offset, limit)
+        payload = self._base("absence", selected)
+        payload["terms"] = terms
+        payload["unsearched_source_ids"] = unsearched
+        payload["instruction"] = (
+            "Read every place listed. If one of them answers the point, drop or narrow the finding. "
+            "Otherwise copy the locations into absence_probe.explained; one reason may cover several."
+        )
+        if not groups:
+            payload["note"] = ZERO_HIT_NOTE
+        payload["pagination"] = pagination
         return payload
 
     def _base(self, command: str, results: list[dict[str, Any]]) -> dict[str, Any]:
@@ -865,11 +1099,25 @@ def build_parser() -> argparse.ArgumentParser:
     page.add_argument("page", type=int)
     _common(page, pagination=True)
 
-    search = commands.add_parser("search", help="bounded literal navigation search")
+    search = commands.add_parser(
+        "search",
+        help="bounded navigation search for a phrase as printed, across line and block breaks",
+    )
     search.add_argument("literal")
     search.add_argument("--source-id", action="append", dest="source_ids")
     search.add_argument("--ignore-case", action="store_true")
+    search.add_argument(
+        "--exact", action="store_true",
+        help="match the text character by character; line breaks and divided words then stop a match",
+    )
     _common(search, pagination=True)
+
+    absence = commands.add_parser(
+        "absence",
+        help="list every page or section that mentions a term, before saying the paper omits it",
+    )
+    absence.add_argument("terms", nargs="+")
+    _common(absence, pagination=True)
     return parser
 
 
@@ -899,6 +1147,8 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
             limit=args.limit,
             max_content_chars=args.max_content_chars,
         )
+    if args.command == "absence":
+        return query.query_absence(args.terms, offset=args.offset, limit=args.limit)
     if args.command == "search":
         return query.query_search(
             args.literal,
@@ -907,6 +1157,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
             offset=args.offset,
             limit=args.limit,
             context_chars=args.context_chars,
+            exact=args.exact,
         )
     raise ValueError(f"unsupported command: {args.command}")
 
