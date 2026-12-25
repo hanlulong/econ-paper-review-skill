@@ -695,12 +695,15 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertIn("is convincing only in a narrower form", rendered)
         self.assertIn("A more defensible formulation is", rendered)
         self.assertIn(
-            "The manuscript's relevant claim is: "
-            "This is the first paper to characterize the equality boundary.",
+            "The paper claims, in short: This is the first paper to characterize the equality boundary. "
+            "That claim is convincing only in a narrower form. The earlier work",
             rendered,
         )
+        # What the two papers share stays in the evidence file.
+        self.assertNotIn("Both papers characterize", rendered)
+        self.assertNotIn("The proof object is the same", rendered)
         self.assertLess(
-            rendered.index("The manuscript's relevant claim is"),
+            rendered.index("The paper claims, in short:"),
             rendered.index("A Synthetic Closest Result"),
         )
         self.assertNotIn("The manuscript states:", rendered)
@@ -747,12 +750,29 @@ class GenerateReportsTests(unittest.TestCase):
             MODULE.contribution_comparison_lines(multiple_claims)
         )
         self.assertIn(
-            "The literature bears on these claims:\n\n"
+            "The literature bears on these claims of the paper:\n\n"
             "1. This is the first paper to characterize the equality boundary. That claim is convincing only",
             comparison_text,
         )
-        self.assertIn("\n2. The application is entirely new to this literature. That claim may hold", comparison_text)
-        self.assertNotIn("relevant claim is", comparison_text)
+        self.assertIn(
+            "\n2. The application is entirely new to this literature. The prior paper studies a neighboring application. ",
+            comparison_text,
+        )
+        self.assertNotIn("The paper claims", comparison_text)
+        self.assertNotIn("That claim may hold", comparison_text)
+
+        # A sentence of the paper is quoted, across the line breaks of its text layer.
+        manuscript = "We ask a question. This is the first\npaper to charac-\nterize the equality boundary. It is long."
+        self.assertIn(
+            "The paper claims: “This is the first paper to characterize the equality boundary.” That claim is",
+            "\n".join(MODULE.contribution_comparison_lines(external, manuscript=manuscript)),
+        )
+        quoted = "\n".join(MODULE.contribution_comparison_lines(multiple_claims, manuscript=manuscript))
+        self.assertIn("1. “This is the first paper to characterize the equality boundary.” That claim is", quoted)
+        self.assertIn("\n2. The application is entirely new to this literature. The prior", quoted)
+        summary = json.loads(json.dumps(external))
+        summary["frontier_audit"]["claim_assessments"][0]["claim_text"] = "The manuscript presents the boundary as new."
+        self.assertTrue(MODULE.contribution_comparison_lines(summary)[0].startswith("The manuscript presents the"))
         self.assertNotIn("Taken together, these comparisons change", comparison_text)
 
         external["frontier_audit"]["claim_assessments"][0]["assessment_note"] = (
@@ -775,6 +795,12 @@ class GenerateReportsTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "reader-facing prose rather than internal identifiers"):
             MODULE.contribution_comparison_lines(external)
+
+    def test_manuscript_text_holds_only_the_paper(self) -> None:
+        text = MODULE.manuscript_text(FIXTURE)
+        self.assertIn("The equilibrium action is unique for every parameter value.", text)
+        with tempfile.TemporaryDirectory() as temporary:
+            self.assertEqual(MODULE.manuscript_text(Path(temporary)), "")
 
     def test_context_only_supported_comparison_stays_out_of_referee_report(self) -> None:
         external = {

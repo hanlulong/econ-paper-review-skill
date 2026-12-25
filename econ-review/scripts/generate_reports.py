@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from safe_io import atomic_write_text, canonical_portable_path, strict_json_load  # noqa: E402
+from query_source import SourceQuery  # noqa: E402
 from source_text import drop_pdf_markers  # noqa: E402
 
 
@@ -1492,11 +1493,30 @@ LITERATURE_RELATION_PRIORITY = {
 LITERATURE_ASSESSMENT_VERDICT = {
     "contradicted": "is not convincing as written.",
     "materially_overstated": "is materially overstated.",
-    "positioning_incomplete": "may hold, but the paper does not yet place it against the closest work.",
+    "positioning_incomplete": "",  # The assessment note names the work that is missing.
     "supported_if_narrowed": "is convincing only in a narrower form.",
     "bounded": "could not be judged from the sources available for this review.",
     "supported": "holds against the work found in this review.",
 }
+
+
+def manuscript_text(review_dir: Path) -> str:
+    """Return the supplied paper as text, to tell its own sentences from a summary of them."""
+    if not (review_dir / "evidence" / "source-manifest.json").is_file():
+        return ""
+    query = SourceQuery(review_dir)
+    return "\n".join(
+        query.authenticate(source_id)[0]
+        for source_id, source in query.sources.items() if source.get("role") == "manuscript"
+    )
+
+
+def _is_verbatim(sentence: str, manuscript: str) -> bool:
+    """Compare letters and digits only: a text layer breaks lines, words and quotation marks."""
+    def plain(text: str) -> str:
+        return "".join(character for character in text.casefold() if character.isalnum())
+
+    return bool(plain(sentence)) and plain(sentence) in plain(drop_pdf_markers(manuscript))
 
 
 def _unique_sentences(values: list[Any]) -> list[str]:
@@ -1565,14 +1585,39 @@ def _literature_group_key(source: dict[str, Any], family_id: str | None) -> str:
     return f"source:{source.get('id')}"
 
 
+def reported_results(source: dict[str, Any], internal_ids: set[str]) -> tuple[str, bool]:
+    """Say what a source reports as its main result, and whether only its abstract was read."""
+    records = [
+        record for record in source.get("support_records") or []
+        if isinstance(record, dict) and record.get("proposition_kind") == "reported_main_result"
+        and record.get("support_state") == "supported"
+    ]
+    abstract_only = all(record.get("access_scope") == "abstract" for record in records)
+    results = []
+    for record in records:
+        result = _author_facing_sentence(
+            record.get("proposition"), internal_ids, f"external source {source.get('id')} reported result",
+        )
+        results.append(f"“{result}”" if record.get("proposition") == record.get("snapshot_excerpt") else result)
+    if not results:
+        return "", False
+    return f"The {'abstract' if abstract_only else 'source'} reports: {' '.join(results)}", abstract_only
+
+
 def open_literature_lines(
     screenings: list[Any],
     sources: dict[str, dict[str, Any]],
     family_by_source: dict[str, str],
     preferred_by_family: dict[str, str],
     shown: set[str],
+    internal_ids: set[str],
 ) -> list[str]:
-    """Name the works whose bearing on the paper this review could not settle."""
+    """Name the works whose bearing on the paper this review could not settle.
+
+    A result that the review has recorded is printed with its work, so that the
+    author does not have to look for it.
+    """
+    from_abstract: dict[str, str] = {}
     unread: dict[str, str] = {}
     unsettled: dict[str, str] = {}
     for screening in screenings:
@@ -1587,26 +1632,33 @@ def open_literature_lines(
         key = _literature_group_key(source, family_id)
         if key in shown:
             continue
-        group = unsettled if screening.get("screening_scope") == "full_text" else unread
-        group.setdefault(
-            key, _source_citation(sources.get(preferred_by_family.get(family_id or "")) or source),
+        citation = _source_citation(sources.get(preferred_by_family.get(family_id or "")) or source)
+        result, abstract_only = reported_results(source, internal_ids)
+        group = (
+            unsettled if screening.get("screening_scope") == "full_text"
+            else from_abstract if abstract_only else unread
         )
+        group.setdefault(key, f"{citation}. {result}" if result else citation)
     lines: list[str] = []
     for lead, works in (
         (
+            "The following results are known from the abstract only. Please compare them with yours:",
+            list(from_abstract.values()),
+        ),
+        (
             "Please check how the following works relate to this paper, because their full text "
             "could not be read for this review:",
-            list(unread.values()),
+            [work for key, work in unread.items() if key not in from_abstract],
         ),
         (
             "This review could not settle how the following works relate to this paper, so "
             "please check them:",
-            [work for key, work in unsettled.items() if key not in unread],
+            [work for key, work in unsettled.items() if key not in from_abstract and key not in unread],
         ),
     ):
         if works and lines:
             lines.append("")
-        if len(works) > 2:
+        if len(works) > 2 or any(" reports: " in work for work in works):
             lines.extend([lead, "", *(f"- {work}" for work in works)])
         elif works:
             lines.append(f"{lead} {'; '.join(works)}.")
@@ -1614,7 +1666,7 @@ def open_literature_lines(
 
 
 def contribution_comparison_lines(
-    external_sources: dict[str, Any] | None, *, material_only: bool = False,
+    external_sources: dict[str, Any] | None, *, material_only: bool = False, manuscript: str = "",
 ) -> list[str]:
     """Project verified literature evidence into one author-facing synthesis.
 
@@ -1625,10 +1677,11 @@ def contribution_comparison_lines(
     background rows remain in supporting evidence rather than being promoted
     into affirmative author-facing claims.
 
-    Two kinds of result are never left there. A checked study that contradicts
-    a claim is shown even when it is only adjacent, and works that could not be
-    read are named so that the author can check them. ``material_only`` gives
-    the narrower projection of releases before 0.4.0.
+    Two kinds of result are never left there. A study that contradicts a claim
+    is shown even when it is only adjacent or only its abstract could be read,
+    and works that could not be read are named so that the author can check
+    them. ``material_only`` gives the narrower projection of releases before
+    0.4.0. A claim that is a sentence of ``manuscript`` is printed as a quotation.
     """
     if not isinstance(external_sources, dict) or external_sources.get("schema_version") != "0.4":
         return []
@@ -1689,9 +1742,7 @@ def contribution_comparison_lines(
                 for comparison_id in comparison_ids
                 if isinstance(comparison_id, str)
             )
-        elif not material_only and screening.get("disposition") not in {
-            "excluded", "version_duplicate", "unresolved",
-        }:
+        elif not material_only and screening.get("disposition") not in {"excluded", "version_duplicate"}:
             eligible_comparison_ids.update(contradicting_ids.intersection(comparison_ids))
 
     grouped: dict[str, dict[str, Any]] = {}
@@ -1701,8 +1752,7 @@ def contribution_comparison_lines(
             raise ValueError(f"external-sources.json literature comparison {index} must be an object")
         if (
             comparison.get("id") not in eligible_comparison_ids
-            or
-            comparison.get("assessment_state") != "supported"
+            or comparison.get("assessment_state") != "supported"
             or comparison.get("relation_type") not in MATERIAL_LITERATURE_RELATIONS
         ):
             continue
@@ -1735,7 +1785,7 @@ def contribution_comparison_lines(
         group["comparisons"].append((index, comparison))
 
     open_lines = [] if material_only else open_literature_lines(
-        raw_screenings, by_id, family_by_source, preferred_by_family, set(grouped),
+        raw_screenings, by_id, family_by_source, preferred_by_family, set(grouped), internal_ids,
     )
     if not grouped:
         return open_lines
@@ -1796,11 +1846,18 @@ def contribution_comparison_lines(
         family_id = group["family_id"]
         preferred_id = preferred_by_family.get(family_id) if family_id else None
         citation_source = by_id.get(preferred_id) or by_id[group["source_ids"][0]]
+        # What the two papers share stays in the evidence: printed under every
+        # study, "Both papers ..." became a refrain.
         sentences = _unique_sentences([
             *(row.get("source_contribution") for _, row in comparisons),
-            *(row.get("overlap") for _, row in comparisons),
             *(row.get("surviving_difference") for _, row in comparisons),
         ])
+        scopes = {
+            screening.get("screening_scope") for screening in raw_screenings
+            if screening.get("source_id") in group["source_ids"]
+        }
+        if scopes and scopes <= {"abstract", "metadata_only", "unavailable"}:
+            sentences.append("This is known from the abstract only.")
         source_lines.extend([f"**{_source_citation(citation_source)}.** {' '.join(sentences)}", ""])
         if changes := suggested_changes({row.get("id") for _, row in comparisons}):
             source_lines.extend([f"**Suggested revision:** {' '.join(changes)}", ""])
@@ -1824,16 +1881,22 @@ def contribution_comparison_lines(
             internal_ids,
             f"external-sources.json claim assessment {claim.get('id')}.fair_restatement",
         )
-        if not all((verdict, claim_text, note, restatement)):
+        if verdict is None or not all((claim_text, note, restatement)):
             raise ValueError(f"external-sources.json claim assessment {claim.get('id')} is incomplete")
-        claim_lead = "The manuscript's relevant claim is:" if len(linked_claims) == 1 else f"{claim_number}."
-        line = f"{claim_lead} {claim_text} That claim {verdict} {note}"
+        line = f"“{claim_text}”" if _is_verbatim(claim_text, manuscript) else claim_text
+        if len(linked_claims) > 1:
+            line = f"{claim_number}. {line}"
+        elif line != claim_text:
+            line = f"The paper claims: {line}"
+        elif not re.match(r"The (?:paper|manuscript|authors?)\b", line):
+            line = f"The paper claims, in short: {line}"
+        line = " ".join(part for part in (line, f"That claim {verdict}" if verdict else "", note) if part)
         if assessment != "supported":
             line += f" A more defensible formulation is: “{restatement}”"
         claim_lines.append(line)
     lines = [*claim_lines, ""]
     if len(claim_lines) > 1:
-        lines = ["The literature bears on these claims:", "", *lines]
+        lines = ["The literature bears on these claims of the paper:", "", *lines]
     lines.extend(source_lines)
 
     while lines and not lines[-1]:
@@ -1852,6 +1915,7 @@ def render_report(
     round_reconciliation: dict[str, Any] | None = None,
     external_sources: dict[str, Any] | None = None,
     run: dict[str, Any] | None = None,
+    manuscript: str = "",
 ) -> str:
     all_rows = finding_rows(ledger)
     by_id: dict[str, dict[str, Any]] = {}
@@ -1881,7 +1945,7 @@ def render_report(
     if strengths:
         lines.extend(["", "The main strengths worth preserving are:", ""])
         lines.extend(f"- {value}" for value in strengths)
-    comparison_lines = contribution_comparison_lines(external_sources)
+    comparison_lines = contribution_comparison_lines(external_sources, manuscript=manuscript)
     if round_reconciliation is not None:
         records = round_reconciliation.get("records")
         new_finding_ids = round_reconciliation.get("new_finding_ids")
@@ -2563,6 +2627,7 @@ def main() -> int:
                 round_reconciliation,
                 external_sources,
                 run,
+                manuscript_text(args.review_dir) if external_sources else "",
             ),
             args.review_dir / "README.md": render_landing_page(
                 args.review_dir,
