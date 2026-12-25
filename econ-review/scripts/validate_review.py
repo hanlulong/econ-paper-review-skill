@@ -38,6 +38,7 @@ from generate_reports import (  # noqa: E402
     restates,
     split_sentences,
     validate_current_venue_fit,
+    with_sections,
 )
 from round_reconciliation import validate_round_reconciliation  # noqa: E402
 from generate_fix_plan import (  # noqa: E402
@@ -9159,7 +9160,7 @@ def _collect_review_errors(
                         ):
                             try:
                                 expected_writing_report = render_current_writing_report(
-                                    ledger,
+                                    with_sections(review_dir, ledger),
                                     writing,
                                     run,
                                 )

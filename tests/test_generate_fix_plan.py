@@ -235,7 +235,8 @@ class GenerateFixPlanTests(unittest.TestCase):
         self.assertIn("- **Where:** Section 3, proof; Abstract\n", item)
         # "Table 1" is not named by "Table 10", nor "Section 3" by "Section 3.2".
         for locator, places, expected in (
-            ({"exhibit": "Table 1"}, ["Table 10, p. 9"], "Table 1; Table 10, p. 9"),
+            # The section comes from the anchor of the evidence.
+            ({"exhibit": "Table 1"}, ["Table 10, p. 9"], "Section 3, Table 1; Table 10, p. 9"),
             ({"section": "3"}, ["Section 3.2, proof"], "Section 3; Section 3.2, proof"),
         ):
             item, _ = self.plan_item("LOGIC-01", lambda row: (

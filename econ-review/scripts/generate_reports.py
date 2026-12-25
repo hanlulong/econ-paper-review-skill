@@ -823,6 +823,58 @@ def names_location(text: str, location: str) -> bool:
     return bool(re.search(rf"(?<!\w){re.escape(location)}(?!\w|\.\d)", text, re.IGNORECASE))
 
 
+_NUMBERED_SECTION = re.compile(r"\b(?:Section|Appendix) (?:\d+|[A-Z]+)(?:\.\d+)*\b(?!\.\d)")
+_PAGE_NUMBER = re.compile(r"\bp\. ?(\d+)")
+
+
+def with_sections(review_dir: Path, ledger: dict[str, Any]) -> dict[str, Any]:
+    """Add the section to displayed evidence that gives only an exhibit or a page.
+
+    It comes from the locator of the evidence's own anchor, or else from the
+    one section in evidence/coverage.json that holds the anchor. The ledger on
+    disk does not change.
+    """
+    def rows(name: str, key: str) -> list[dict[str, Any]]:
+        path = review_dir / "evidence" / name
+        values = load(path).get(key) if path.is_file() else None
+        return [value for value in values if isinstance(value, dict)] if isinstance(values, list) else []
+
+    anchors = {row.get("id"): str(row.get("locator") or "") for row in rows("source-manifest.json", "anchors")}
+    units = [
+        (str(row.get("label") or ""), row.get("anchor_ids") or []) for row in rows("coverage.json", "units")
+        if row.get("type") in {"section", "subsection", "appendix"}
+    ]
+
+    def section_of(evidence: dict[str, Any], page: Any) -> str:
+        for anchor in [evidence.get("anchor_id"), *(evidence.get("anchor_ids") or [])]:
+            locator = anchors.get(anchor, "")
+            printed_page = _PAGE_NUMBER.search(locator)
+            if isinstance(page, int) and printed_page and int(printed_page.group(1)) != page:
+                continue
+            if named := _NUMBERED_SECTION.search(locator):
+                return named.group()
+            holders = [label for label, held in units if anchor in held]
+            # A single unit for the whole paper does not say where to look.
+            if len(holders) == 1 and len(units) > 1:
+                return re.split(r"[,:]", holders[0])[0].strip()
+        return ""
+
+    findings = []
+    for row in finding_rows(ledger):
+        try:
+            evidence = display_evidence(row)
+        except ValueError:
+            evidence = {}  # The report generator names this mistake.
+        locator = evidence.get("locator")
+        if isinstance(locator, dict) and not locator.get("section") and (
+            section := section_of(evidence, locator.get("page"))
+        ):
+            located = {**evidence, "locator": {**locator, "section": section}}
+            row = {**row, "evidence": [located if item is evidence else item for item in row["evidence"]]}
+        findings.append(row)
+    return {**ledger, "findings": findings}
+
+
 def comment_location(row: dict[str, Any]) -> list[str]:
     """Return the section, exhibit and page of the displayed evidence, without repeats."""
     context = f"{finding_context(row)}.evidence[0].locator"
@@ -862,12 +914,18 @@ _PLAIN_PLACES = frozenset({"title", "abstract", "introduction", "conclusion", "c
 
 
 def comment_heading(row: dict[str, Any], title: str) -> str:
-    """Join location and title, without a location that the title names itself."""
+    """Join location and title, without a location that the title names itself.
+
+    A page alone is a poor start, so it keeps the place that the title repeats.
+    """
+    location = comment_location(row)
     parts = [
-        part for part in comment_location(row)
+        part for part in location
         if not names_location(title, part)
         or not (part.lower() in _PLAIN_PLACES or any(character.isdigit() for character in part))
     ]
+    if len(parts) == 1 and re.fullmatch(r"p\. \d+", parts[0]):
+        parts = location
     return f"{', '.join(parts)}: {title}" if parts else title
 
 
@@ -2569,7 +2627,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     try:
-        ledger = load(args.review_dir / "findings.json")
+        ledger = with_sections(args.review_dir, load(args.review_dir / "findings.json"))
         synthesis = load(args.review_dir / "synthesis.json")
         run = load(args.review_dir / "run.json")
         contract = ledger.get("schema_version")

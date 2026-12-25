@@ -287,7 +287,7 @@ Set `N` to the actual number of surviving substance-channel comments, normally `
 **Status**: [Pending]
 ```
 
-The generator builds `{location}` from the section, exhibit, and page of the displayed evidence and leaves out an exhibit, numbered section, abstract, introduction, or conclusion that the title already names ("Table 1 reports a mean above the maximum").
+The generator builds `{location}` from the section, exhibit, and page of the displayed evidence. A missing section comes from the anchor or its coverage unit. The generator leaves out an exhibit, numbered section, abstract, introduction, or conclusion that the title already names ("Table 1 reports a mean above the maximum"), unless only a page would be left.
 
 Use the field meanings in [comment-style.md](comment-style.md). `Concern` diagnoses without repeating `Issue`; `Suggestions` starts with the minimum defensible repair and omits recommendation signposting. Keep `fix.what`, `fix.how`, and the full resolution condition distinct in `findings.json`. For critical and major findings, state the paper-specific consequence. `evidence_boundary` stays in the ledger: the generator adds it to `Concern`, and leaves out a closing contrast ("the paper establishes X; it does not establish Y") whose second half the comment already states. For an inherent data limit, say explicitly that the concern is claim scope rather than the data constraint and lead with a no-new-data repair.
 

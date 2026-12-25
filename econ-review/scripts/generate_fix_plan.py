@@ -20,6 +20,7 @@ from generate_reports import (  # noqa: E402
     reader_facing_locator,
     restates,
     split_sentences,
+    with_sections,
 )
 
 
@@ -333,7 +334,7 @@ def inventoried_copyedits(review_dir: Path) -> set[str]:
 
 def render(review_dir: Path) -> str:
     run = load(review_dir / "run.json")
-    ledger = load(review_dir / "findings.json")
+    ledger = with_sections(review_dir, load(review_dir / "findings.json"))
     rows = without_resolved_dependencies(active_findings(ledger), ledger)
     for row in rows:
         if row.get("severity") == "critical" and not (

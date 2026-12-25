@@ -1311,6 +1311,10 @@ class GenerateReportsTests(unittest.TestCase):
             ({"section": "Results"}, "The results depend on trimming", "Results: The results depend on trimming"),
             ({"section": "Data", "page": 4}, "Data on wages are missing", "Data, p. 4: Data on wages are missing"),
             ({"page": 7}, "The figure has no units", "p. 7: The figure has no units"),
+            # A page alone does not lead the heading when the package knows more.
+            ({"section": "Table 1", "page": 5}, table, f"Table 1, p. 5: {table}"),
+            ({"exhibit": "Table 1", "page": 5}, table, f"Table 1, p. 5: {table}"),
+            ({"section": "Abstract", "page": 1}, "The abstract is wrong", "Abstract, p. 1: The abstract is wrong"),
             ({}, "The figure has no units", "Manuscript: The figure has no units"),
             ({}, "The paper studies another rule", "Title: The paper studies another rule", ["Title", "Section 2"]),
             # Another first place need not be where the evidence sits.
@@ -1323,6 +1327,53 @@ class GenerateReportsTests(unittest.TestCase):
                 row.update(title=title, related_locations=places[0] if places else [])
                 row["evidence"][0]["locator"] = locator
                 self.assertEqual(MODULE.detail_block(3, row).splitlines()[0], f"### 3. {expected}")
+
+    def test_missing_section_comes_from_the_anchor_or_its_coverage_unit(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        units = [
+            {"type": "section", "label": "Section 5, Results", "anchor_ids": ["ANC-51", "ANC-52"]},
+            {"type": "section", "label": "Results and scope", "anchor_ids": ["ANC-53"]},
+            {"type": "table", "label": "Table 9", "anchor_ids": ["ANC-54"]},
+        ]
+        locators = {
+            "ANC-41": "PDF p. 5, Section 4.2, paragraph 2", "ANC-42": "PDF p. 11, Appendix B, Labor",
+            "ANC-43": "PDF p. 8, Sections 4 to 6", "ANC-51": "PDF p. 6, bbox 1,2,3,4, block SRC-01-PDF-B0215",
+            "ANC-52": "PDF p. 7, bbox 1,2,3,4", "ANC-53": "Last paragraph", "ANC-54": "PDF p. 9, bbox 1,2,3,4",
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary)
+            (target / "evidence").mkdir()
+
+            def heading(locator: dict, *anchors: str, units: list = units) -> str:
+                (target / "evidence" / "source-manifest.json").write_text(json.dumps(
+                    {"anchors": [{"id": key, "locator": value} for key, value in locators.items()]}), encoding="utf-8")
+                (target / "evidence" / "coverage.json").write_text(json.dumps({"units": units}), encoding="utf-8")
+                row = copy.deepcopy(ledger["findings"][0])
+                row.update(title="The mean exceeds the maximum in Table 1", related_locations=[])
+                row["evidence"][0].update(
+                    locator=locator, **({"anchor_id": anchors[0]} if len(anchors) == 1 else
+                                        {"anchor_id": None, "anchor_ids": list(anchors)}),
+                )
+                located = MODULE.with_sections(target, {"findings": [row]})["findings"][0]
+                self.assertEqual(row["evidence"][0]["locator"], locator)
+                return MODULE.comment_heading(located, row["title"]).split(": ", 1)[0]
+
+            for locator, anchors, expected in (
+                ({"page": 5, "exhibit": "Table 1"}, ["ANC-51", "ANC-41"], "Section 4.2, p. 5"),
+                ({"page": 11}, ["ANC-42"], "Appendix B, p. 11"),
+                ({"page": 6}, ["ANC-51"], "Section 5, p. 6"),
+                ({"page": None}, ["ANC-53"], "Results and scope"),
+                # The package does not know the section, or it belongs to another page.
+                ({"page": 8}, ["ANC-43"], "p. 8"),
+                ({"page": 9}, ["ANC-54"], "p. 9"),
+                ({"page": 9, "exhibit": "Table 1"}, ["ANC-54", "ANC-41"], "Table 1, p. 9"),
+                # The reviewer's own section stays.
+                ({"section": "6", "page": 5}, ["ANC-41"], "Section 6, p. 5"),
+            ):
+                with self.subTest(locator=locator, anchors=anchors):
+                    self.assertEqual(heading(locator, *anchors), expected)
+            whole = [{"type": "section", "label": "Complete manuscript", "anchor_ids": ["ANC-51"]}]
+            self.assertEqual(heading({"page": 6}, "ANC-51", units=whole), "p. 6")
 
     def test_heading_falls_back_to_the_page_before_the_file(self) -> None:
         # Text of an ingested PDF often has a page and a file but no section.
