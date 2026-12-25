@@ -504,6 +504,10 @@ def absence_search_note(row: dict[str, Any]) -> str:
     probe = row.get("absence_probe")
     if not isinstance(probe, dict):
         return ""
+    terms, checks = (
+        value if isinstance(value, list) else []
+        for value in (probe.get("terms"), probe.get("image_checks"))
+    )
     displayed = display_evidence(row)
     scopes = list(dict.fromkeys(
         " ".join(str(evidence["scope_checked"]).split())
@@ -515,13 +519,12 @@ def absence_search_note(row: dict[str, Any]) -> str:
         and not (evidence is displayed and not str(evidence.get("content") or "").strip())
     ))
     sentences = [_sentence("Checked: " + "; ".join(scopes))] if scopes else []
-    terms = [str(term).strip() for term in probe.get("terms") or []]
+    terms = [str(term).strip() for term in terms]
     named = " ".join(scopes).casefold()
     if any(term.casefold() not in named for term in terms):
         sentences.append("Searched for: " + ", ".join(f"“{term}”" for term in terms) + ".")
     images = [
-        str(check.get("exhibit")).strip()
-        for check in probe.get("image_checks") or [] if isinstance(check, dict)
+        str(check.get("exhibit")).strip() for check in checks if isinstance(check, dict)
     ]
     if images:
         sentences.append("Read on the page image: " + ", ".join(images) + ".")

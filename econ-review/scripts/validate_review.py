@@ -1888,10 +1888,14 @@ def validate_absence_probes(
     A term that turns up is not a failure. A place that mentions it and that the
     reviewer has not explained is, because it may hold the "missing" passage.
     """
+    # Schema errors are reported elsewhere; malformed fields must not stop this check.
+    def items(value: Any) -> list[Any]:
+        return value if isinstance(value, list) else []
+
     source_query: SourceQuery | None = None
     for finding in active:
         rows = [
-            evidence for evidence in finding.get("evidence", [])
+            evidence for evidence in items(finding.get("evidence"))
             if isinstance(evidence, dict)
             and (
                 evidence.get("type") == "absence_scope"
@@ -1915,7 +1919,9 @@ def validate_absence_probes(
                 "exhibit that exists only as an image, add absence_probe.image_checks instead"
             )
             continue
-        terms = [term for term in probe.get("terms") or [] if isinstance(term, str) and term.strip()]
+        terms = [
+            term for term in items(probe.get("terms")) if isinstance(term, str) and term.strip()
+        ]
         if not terms:
             continue
         try:
@@ -1926,8 +1932,8 @@ def validate_absence_probes(
             continue
         explained = {
             location_key(location)
-            for entry in probe.get("explained") or [] if isinstance(entry, dict)
-            for location in entry.get("locations") or [] if isinstance(location, str)
+            for entry in items(probe.get("explained")) if isinstance(entry, dict)
+            for location in items(entry.get("locations")) if isinstance(location, str)
         }
         open_groups = [
             group for group in groups if location_key(group["location"]) not in explained

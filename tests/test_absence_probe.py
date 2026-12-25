@@ -116,6 +116,13 @@ class AbsenceProbeTests(unittest.TestCase):
             self.set_probe(target, {"terms": ["survey", "questionnaire"]})
             self.assertEqual(self.complaints(target), [])
 
+    def test_malformed_probe_is_reported_and_does_not_crash(self) -> None:
+        for probe in ({"terms": 3}, {"terms": ["theta", 4], "explained": "none"}, {"image_checks": 1}):
+            with self.subTest(probe=probe), tempfile.TemporaryDirectory() as temporary:
+                target = self.review(temporary)
+                self.set_probe(target, probe)
+                self.assertNotEqual(self.complaints(target), [])
+
     def test_image_only_exhibit_is_exempt_from_the_text_search(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             target = self.review(temporary)
