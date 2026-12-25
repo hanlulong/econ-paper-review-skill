@@ -271,6 +271,7 @@ class QualityRuleTests(unittest.TestCase):
                 "Record every assumption of a calculation in `tolerance`",
                 "two corrections that push in opposite directions, give the combined result",
                 "a narrower claim that the paper or the cited work supports",
+                "A minor or editing comment does not print the field",
                 "without the comment, so each must be clear alone",
             ),
             "editorial-synthesis.md": (
@@ -288,7 +289,7 @@ class QualityRuleTests(unittest.TestCase):
             "verification-protocol.md": (
                 "It asserts only what the paper or the cited work shows",
                 "no cause, number, sign, or scope that another comment disputes",
-                "offer no sentence and say what must be shown first",
+                "offer no sentence (in `fair_restatement`, which may not be empty, one with a marked slot)",
                 "The whole sentence, and not only its new half, is true as it would stand in the paper",
                 "read in sequence as the author would paste them, state the finding with its uncertainty",
                 "keep the part that is unfavorable to the paper",
@@ -305,7 +306,7 @@ class QualityRuleTests(unittest.TestCase):
             "literature-frontier.md": (
                 "open every hit whose title or abstract points to no effect or the opposite one",
                 "Keep the conditions that a source attaches to its result",
-                "record the source's sentence beside the paper's sentence",
+                "the reason you record quotes the source's sentence beside the paper's sentence",
                 "Describe at most the three or four closest studies",
                 "does not describe again a study that this section describes",
                 "say in `assessment_note` what must be shown first",
@@ -314,7 +315,7 @@ class QualityRuleTests(unittest.TestCase):
                 "a new solution, estimate, or sample depends on the item that changes it",
             ),
             "design-audit.md": (
-                "which agents' problems and equilibrium conditions are displayed, and which only asserted?",
+                "which agents' problems and equilibrium conditions are displayed, in the text or an appendix, and which only asserted?",
                 "The gap is major when the paper claims that all conditions hold.",
             ),
         }
@@ -524,6 +525,8 @@ class ExamplePackageTests(unittest.TestCase):
         external = json.loads((EXAMPLES / "full/evidence/external-sources.json").read_text(encoding="utf-8"))
         year = external["sources"][0]["bibliographic_metadata"]["publication_date"][:4]
         audit = external["frontier_audit"]
+        # The style guide rules out a last sentence that only reassures the author.
+        self.assertNotRegex(findings[1]["reader_effect"], r"\bclear\b")
         self.assertIn(f"({year})", audit["candidate_screening"][0]["recommended_change"])
         claims = json.loads((EXAMPLES / "full/evidence/claims.json").read_text(encoding="utf-8"))
         self.assertEqual(
