@@ -143,6 +143,9 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - Comments have the same numbers as in the report.
 - Two similar repair instructions, such as "Correct Table 1." and "Correct
   Table 10.", are both shown.
+- The tools that build Review Desk are updated, which removes a critical Vite
+  problem. It could affect only a developer who exposes the development server to
+  a network, not the installed Review Desk.
 
 ### Setup
 
