@@ -52,26 +52,31 @@ standalone skill, which keeps the short `/econ-review` command in Claude Code
 and `$econ-review` mention in Codex. Paste this into either client:
 
 ```text
-Install or update Econ Review as a standalone skill for this client. Read and
-follow the complete instructions at
-https://github.com/hanlulong/econ-paper-review-skill/blob/main/INSTALL.md.
-Handle installation, same-client migration, and verification yourself; keep
-exactly one active copy for this client, do not change the other client, and do
-not ask me to run commands. Report completion or the one genuine blocker.
+Install or update Econ Review as a standalone skill for this client. Clone
+https://github.com/hanlulong/econ-paper-review-skill to a temporary folder, read
+INSTALL.md in that copy from start to finish, and follow its agent installation
+contract. Do not work from a summary of the web page. Handle installation,
+same-client migration, and verification yourself; keep exactly one active copy
+for this client, do not change the other client, and do not ask me to run
+commands. Report completion or the one genuine blocker.
 ```
 
 Use the same prompt later to update Econ Review; the workflow is idempotent and
 reuses a compatible runtime. Updating also repairs a standalone copy installed
 before v0.3.0, which carried plugin manifests and therefore appeared as
 `econ-review@skills-dir` in Claude Code and `econ-review:econ-review` in Codex.
-Installing needs an existing Python 3.10+ with working `venv` and pip
-bootstrapping support. On macOS the built-in `python3` is 3.9; install Python
-3.13 or 3.14 from [python.org](https://www.python.org/downloads/macos/) (3.15
-worked in a macOS test, but some dependencies do not yet ship ready-made 3.15
-packages, so 3.13 or 3.14 is the safer choice), or run
-`brew install python@3.12` or `uv python install 3.12`, before pasting the
-prompt. Full manuscript-PDF ingestion also needs
-[Poppler](https://poppler.freedesktop.org/) on `PATH`; TeX, Pandoc, Node.js, and
+
+Installing needs `git` (on a Mac without it, run `xcode-select --install`),
+about 90 MB of disk space, network access, and an existing Python 3.10+ with
+working `venv` and pip bootstrapping support. Setup writes outside your project,
+so an agent that works in a sandbox, as Codex does, asks before it runs setup;
+approve that request, or setup cannot finish. On macOS the built-in `python3` is
+3.9; install Python 3.13 or 3.14 from
+[python.org](https://www.python.org/downloads/macos/) (3.15 worked in a macOS
+test, but some dependencies do not yet ship ready-made 3.15 packages, so 3.13 or
+3.14 is the safer choice), or run `brew install python@3.12` or
+`uv python install 3.12`, before pasting the prompt. Full manuscript-PDF
+ingestion also needs [Poppler](https://poppler.freedesktop.org/) on `PATH`; TeX, Pandoc, Node.js, and
 administrator access are not required.
 
 <details>
@@ -96,7 +101,8 @@ command; the optional `py` launcher is not required. If a compatible, working
 LuaLaTeX or Tectonic renderer is available, the report uses it; otherwise it
 uses the maintained built-in PDF renderer. Review Desk is prebuilt and needs no
 Node.js or npm. See [INSTALL.md](INSTALL.md) for migration, updates, source
-installation, and project-local setup.
+installation, project-local setup, and what to do if `~/.claude` is a symbolic
+link or the package download fails.
 
 </details>
 
@@ -159,6 +165,10 @@ or `$econ-review` in Codex.
 
 > [!IMPORTANT]
 > **A full review often takes 30 minutes or longer**, and a long or technical paper with live literature verification may take substantially longer. Let it run to the end — the verification passes that keep the comments trustworthy happen late in the run. Use `quick` mode when you need a faster first pass over the largest risks.
+>
+> **Stay nearby at the start of a full review.** The agent may first ask whether you are an author and where to put the review. It then shows you how it understood your question, design, and main result, and waits for you to confirm or correct it before it writes any criticism. This is your chance to fix a misreading early. Your client may also ask you to approve commands and file writes along the way, depending on its permission settings.
+>
+> **To leave it running,** answer those questions in your request and add "run unattended; do not stop for confirmation". The review then records that you did not confirm its reading of the paper. Choose a permission mode that does not stop for approvals as well: in Claude Code, [auto mode](https://code.claude.com/docs/en/permission-modes) is meant for long tasks, while accept-edits mode covers file edits but not every command.
 
 Then hand the to-do list to your agent — the revision plan is written for exactly that:
 
@@ -198,12 +208,14 @@ Refereeing a submission for a journal? Check the journal's reviewer AI policy fi
 
 | | econ-review (this skill) | Refine.ink |
 |---|---|---|
-| **Cost** | Free for noncommercial use; source-available — you bring your own Claude Code or Codex subscription | First document free, then $49.99 per review ($30–40 each in packs, as of November 2026) |
-| **Iteration** | Built for rounds: review → decide each comment in Review Desk → your agents revise → the next round rechecks every decision | Each review uses a paid credit (single, pack, or monthly subscription from $40 for one review) |
-| **Deliverable** | Referee report + verified detailed comments + editing comments + a revision plan written for your agents | Referee-style substantive comments |
-| **Where your paper goes** | Runs inside your own agent; nothing is uploaded to us, and your existing AI-provider terms apply | Uploaded to their service (SOC 2 / ISO 27001 certified, no training on papers) |
+| **Cost** | Free for noncommercial use; source-available — you bring your own Claude Code or Codex subscription | First document free, then $49.99 per review ($30–40 each in packs, as of December 2026) |
+| **Iteration** | Built for rounds: review → decide each comment in Review Desk → your agents revise → the next round rechecks every decision | Checks a revised draft against the earlier review, comment by comment; each review uses a paid credit (single, pack, or monthly subscription from $40 for one review) |
+| **Deliverable** | Referee report + verified detailed comments + editing comments + a revision plan written for your agents | Overall feedback + detailed comments on reasoning, numbers, evidence, and writing, tied to passages and tagged by severity and fix effort + a chat to question them + an API |
+| **Where your paper goes** | Runs inside your own agent; nothing is uploaded to us, and your existing AI-provider terms apply | Uploaded to their service (ISO 27001 certified, SOC 2 Type 2 attested, no training on papers) |
 | **Openness** | Every prompt, check, and rubric is in this repo — read it, fork it, tune it to your field | Closed pipeline |
 | **Setup** | Requires Claude Code or Codex | None — upload a PDF |
+
+In August 2026 Refine [announced](https://www.refine.ink/blog/economics-journal-partnerships) that the American Economic Association and the Econometric Society use it in their publication processes, mainly to check a paper's technical execution and exposition before publication.
 
 Other hosted reviewers — referee3.app, Stanford's PaperReview.ai — sit on Refine's side of the same trade-offs.
 

@@ -121,6 +121,14 @@ class NativePluginTests(unittest.TestCase):
         self.assertEqual(canonical_match.group(1), entry_match.group(1))
         self.assertIn("../../SKILL.md", entry)
 
+    def test_both_readmes_show_the_same_commands(self) -> None:
+        fence = re.compile(r"```\w*\n.*?```", re.DOTALL)
+        english, chinese = (
+            fence.findall((ROOT / name).read_text(encoding="utf-8"))
+            for name in ("README.md", "README.zh-CN.md")
+        )
+        self.assertEqual(english, chinese)
+
     def test_external_catalog_commands_and_migration_are_documented(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
@@ -129,10 +137,13 @@ class NativePluginTests(unittest.TestCase):
         normalized_readme_install = " ".join(readme_install.split())
         normalized_install = " ".join(install.split())
         self.assertIn("Install or update Econ Review as a standalone skill", readme_install)
-        self.assertIn(
-            "github.com/hanlulong/econ-paper-review-skill/blob/main/INSTALL.md",
-            readme_install,
-        )
+        # A fetched web page reaches many agents as a summary without the
+        # installation contract, so the prompt has them read a local copy.
+        prompt = " ".join(readme_install.split("```text", 1)[1].split("```", 1)[0].split())
+        self.assertIn("Clone https://github.com/hanlulong/econ-paper-review-skill to", prompt)
+        self.assertIn("read INSTALL.md in that copy from start to finish", prompt)
+        self.assertNotIn("/blob/", prompt)
+        self.assertIn("agent installation contract", prompt)
         self.assertIn("keep exactly one active copy for this client", normalized_readme_install)
         self.assertIn("do not change the other client", normalized_readme_install)
         self.assertIn("## Agent installation contract", install)
