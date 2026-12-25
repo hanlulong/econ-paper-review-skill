@@ -199,6 +199,8 @@ Set `N` to the actual number of surviving substance-channel comments, normally `
 **Status**: [Pending]
 ```
 
+The generator builds `{location}` from the section, exhibit, and page of the displayed evidence and leaves out a location that the title already names ("Table 1 reports a mean above the maximum").
+
 Use the field meanings in [comment-style.md](comment-style.md). `Concern` diagnoses without repeating `Issue`; `Suggestions` starts with the minimum defensible repair and omits recommendation signposting. Keep `fix.what`, `fix.how`, and the full resolution condition distinct in `findings.json`. For critical and major findings, state the paper-specific consequence. `evidence_boundary` stays in the ledger: the generator adds it to `Concern`, and leaves out a closing contrast ("the paper establishes X; it does not establish Y") whose second half the comment already states. For an inherent data limit, say explicitly that the concern is claim scope rather than the data constraint and lead with a no-new-data repair.
 
 Apply the clarity register in [comment-style.md](comment-style.md). Each comment must stand on its own and walk the author through the full chain from evidence to concern to repair. Open with the concrete problem, gloss reviewer-introduced non-obvious acronyms and load-bearing specialist terms, explain what a named diagnostic checks, identify the paper-specific conclusion or object at risk, and explain why the suggested change is sufficient. Use natural, collegial prose; remove machine-like audit narration and compressed shorthand. Merge overlapping repair prose rather than concatenating it. These are semantic requirements; automated lints intentionally cover only high-confidence surface failures.
@@ -238,7 +240,7 @@ Full mode requires this separate report. Quick mode creates it only when writing
 [Caption self-containment, titles, units, continuation headings, accessibility, and layout. Route scientifically misleading exhibit content to the substance report.]
 
 ## Mechanics and copyedit inventory
-[Exact corrections grouped by rule, with a readable section, exhibit, paragraph, equation, or page location and reader consequence in natural prose. Preserve exact source locators, bounding boxes, IDs, and render checks in canonical evidence rather than exposing audit syntax.]
+[Exact corrections grouped by kind, with a readable section, exhibit, paragraph, equation, or page location. A kind without a correction is left out, and a kind that could not be checked says so. A correction that has its own comment points to it instead of explaining it twice. Write `notes` as advice to the author; how you checked a passage belongs in `render_verification`. Preserve exact source locators, bounding boxes, IDs, and render checks in canonical evidence rather than exposing audit syntax.]
 
 ## Style and writing improvements
 [Concrete optional or recommended revisions plus the redundancy map. Distinguish objective corrections from matters of style.]

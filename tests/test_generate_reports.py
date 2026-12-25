@@ -377,7 +377,6 @@ class GenerateReportsTests(unittest.TestCase):
             self.assertNotIn(audit_label, visible_report)
         self.assertIn("The paper can fix this within its present design.", visible_report)
         self.assertIn("The proposition characterizes the model's comparative static.", visible_writing)
-        self.assertIn("**Why it matters:**", visible_writing)
 
     def test_landing_page_is_viewer_optional_and_maps_manifest_documents(self) -> None:
         landing = MODULE.render_landing_page(
@@ -966,6 +965,41 @@ class GenerateReportsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     MODULE.render_current_writing_report(ledger, writing, run)
 
+    def test_copyedit_inventory_lists_only_corrections_and_gaps(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        run = MODULE.load(FIXTURE / "run.json")
+        writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
+        issue = writing["mechanics"][0]
+
+        def inventory(*rows: dict) -> str:
+            draft = {**writing, "mechanics": [{**issue, **row} for row in rows]}
+            report = MODULE.render_current_writing_report(ledger, draft, run)
+            section = report.split("## Mechanics and copyedit inventory\n\n", 1)[1].split("\n## ", 1)[0]
+            return re.sub(r"<!--.*?-->\n?", "", section)
+
+        clean = {"kind": "punctuation", "status": "checked_clean_group", "occurrences": [], "finding_ids": []}
+        bounded = {**clean, "kind": "hyphenation", "status": "bounded", "notes": "The scan blurs the hyphens on p. 4"}
+        text = inventory(
+            {"kind": "other", "notes": "Confirmed on the page image. Use the singular throughout."},
+            clean, bounded, {"kind": "other", "finding_ids": [], "notes": "Checked in the source."},
+        )
+        self.assertEqual(re.findall(r"^### .+$", text, re.MULTILINE), ["### 1. Further corrections", "### 2. Hyphenation"])
+        self.assertIn("This category could not be fully checked. The scan blurs the hyphens on p. 4.", text)
+        self.assertNotIn("Punctuation", text)
+        self.assertNotIn("No correction is needed in this category", text)
+        self.assertNotIn("for the full explanation", text)
+        # Process notes stay in the ledger. Advice to the author is printed.
+        self.assertNotIn("page image", text)
+        self.assertNotIn("Checked in the source", text)
+        self.assertIn("Use the singular throughout.", text)
+        # Only a correction without its own comment is explained here.
+        self.assertEqual(text.count("**Why it matters:**"), 1)
+        # A bounded kind says so even when some corrections were found.
+        partial = inventory({"status": "bounded", "notes": "Two pages were unreadable."})
+        self.assertIn("Replace “", partial)
+        self.assertIn("This category could not be fully checked. Two pages were unreadable.", partial)
+        self.assertIn("No correction to grammar", inventory(clean))
+
     def test_structured_style_and_redundancy_rows_are_rendered(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
@@ -1188,6 +1222,29 @@ class GenerateReportsTests(unittest.TestCase):
         heading = block.splitlines()[0]
         self.assertIn("Section 3.4 — sample exclusions:", heading)
         self.assertEqual(heading.count(":"), 1)
+
+    def test_comment_heading_gives_section_exhibit_and_page_once(self) -> None:
+        row = copy.deepcopy(MODULE.load(FIXTURE / "findings.json")["findings"][0])
+        table = "Table 1 reports mean employment above the maximum"
+        cases = (
+            ({"section": "5", "exhibit": "Table 3", "page": 14}, "The errors are too small",
+             "Section 5, Table 3, p. 14: The errors are too small"),
+            ({"section": "Table 1", "exhibit": "Table 1", "page": 5}, "The means differ", "Table 1, p. 5: The means differ"),
+            # The title names the table already.
+            ({"section": "Table 1", "exhibit": "Table 1"}, table, table),
+            ({"section": "4.2", "exhibit": "Table 1"}, table, f"Section 4.2: {table}"),
+            ({"section": "4.2"}, "Repeated article in Section 4.2", "Repeated article in Section 4.2"),
+            ({"section": "Table 1"}, "Table 10 is cut off", "Table 1: Table 10 is cut off"),
+            ({"page": 7}, "The figure has no units", "p. 7: The figure has no units"),
+            ({}, "The figure has no units", "Manuscript: The figure has no units"),
+            # A label that carries ingestion data is left out when the section is enough.
+            ({"section": "4.2", "exhibit": "PDF-B0012"}, "The figure has no units", "Section 4.2: The figure has no units"),
+        )
+        for locator, title, expected in cases:
+            with self.subTest(expected=expected):
+                row["title"] = title
+                row["evidence"][0]["locator"] = locator
+                self.assertEqual(MODULE.detail_block(3, row).splitlines()[0], f"### 3. {expected}")
 
     def test_reviewer_observation_renders_without_internal_label_or_quote(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")

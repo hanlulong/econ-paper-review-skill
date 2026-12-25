@@ -771,6 +771,47 @@ def closes_on_contrast(row: dict[str, Any]) -> bool:
     return bool(sentences and _CONTRAST.search(sentences[-1]))
 
 
+def _names(text: str, location: str) -> bool:
+    """Say whether *text* names *location*: "Table 1", but not "Table 10" or "Table 1.2"."""
+    return bool(re.search(rf"(?<!\w){re.escape(location)}(?!\w|\.\d)", text, re.IGNORECASE))
+
+
+def comment_location(row: dict[str, Any]) -> list[str]:
+    """Return the section, exhibit and page of the displayed evidence, without repeats."""
+    context = f"{finding_context(row)}.evidence[0].locator"
+    locator = display_evidence(row).get("locator")
+    if not isinstance(locator, dict):
+        raise ValueError(f"{context} must be an object")
+    section, exhibit, page = (locator.get(name) for name in ("section", "exhibit", "page"))
+    parts: list[str] = []
+    if not section and not exhibit and not page:
+        section = locator.get("file") or "Manuscript"
+    if section:
+        if not isinstance(section, str):
+            raise ValueError(f"{context} values must be strings")
+        parts.append(heading_location(reader_facing_locator(section, context)))
+    if exhibit:
+        if not isinstance(exhibit, str):
+            raise ValueError(f"{context} values must be strings")
+        try:
+            label = re.sub(r"\s*:\s*", " — ", reader_facing_locator(exhibit, context))
+        except ValueError:
+            if not parts:
+                raise
+        else:
+            if not any(_names(part, label) for part in parts):
+                parts.append(label)
+    if isinstance(page, int) and not re.search(r"\bpp?\. ?\d", " ".join(parts)):
+        parts.append(f"p. {page}")
+    return parts
+
+
+def comment_heading(row: dict[str, Any], title: str) -> str:
+    """Join location and title, without a location that the title names itself."""
+    parts = [part for part in comment_location(row) if not _names(title, part)]
+    return f"{', '.join(parts)}: {title}" if parts else title
+
+
 # A line of an evidence note that would be read as part of the report's own layout.
 _COMMENT_LAYOUT_LINE = re.compile(
     r"^(?:## |### \d+\. |\*\*(?:Issue|Relevant text|Concern|Suggestions|Status)\*\*:).*$", re.MULTILINE,
@@ -782,16 +823,6 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
     finding_id = required_text(row, "id", context)
     issue = " ".join(required_text(row, "issue", context).split())
     displayed = display_evidence(row)
-    locator = displayed.get("locator")
-    if not isinstance(locator, dict):
-        raise ValueError(f"{context}.evidence[0].locator must be an object")
-    location = locator.get("section") or locator.get("exhibit") or locator.get("file") or "Manuscript"
-    if not isinstance(location, str):
-        raise ValueError(f"{context}.evidence[0].locator values must be strings")
-    location = reader_facing_locator(
-        location,
-        f"{context}.evidence[0].locator",
-    )
     title = optional_text(row, "title", context) or issue
     if "\n" in title:
         raise ValueError(f"{context}.title must be one line, because it is the heading of its comment")
@@ -805,7 +836,7 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
             f"or field of the report: {layout.group(0)[:60]!r}; write it as part of a sentence"
         )
     lines = [
-        f"### {number}. {heading_location(location)}: {title}",
+        f"### {number}. {comment_heading(row, title)}",
         f"<!-- finding_id: {finding_id} -->",
         "",
         f"**Issue**: {issue}",
@@ -1810,6 +1841,28 @@ def related_comment_list(row: dict[str, Any], labels: dict[str, str]) -> str:
     return "; ".join(labels.get(value, "Related comment") for value in ids) or "—"
 
 
+# Plain headings for the kinds of correction in evidence/writing.json.
+MECHANICS_LABELS = {
+    "article_usage": "Articles",
+    "spelling_typo": "Spelling",
+    "preposition_idiom": "Prepositions and idiom",
+    "tense_voice": "Tense and voice",
+    "pronoun_antecedent": "Pronouns",
+    "cross_reference": "Cross-references",
+    "other": "Further corrections",
+}
+# A note about how the reviewer checked a passage tells the author nothing.
+_PROCESS_NOTE = re.compile(
+    r"\b(?:page image|render(?:ed|ing)?|text layer|extract(?:ed|ion)|transcription)\b"
+    r"|^(?:Confirmed|Verified|Checked)\b",
+    re.IGNORECASE,
+)
+
+
+def mechanics_label(kind: Any) -> str:
+    return MECHANICS_LABELS.get(str(kind)) or humanize(kind).capitalize()
+
+
 def render_current_writing_report(
     ledger: dict[str, Any],
     writing_audit: dict[str, Any],
@@ -1978,64 +2031,65 @@ def render_current_writing_report(
     mechanics_rows = writing_audit.get("mechanics")
     if not isinstance(mechanics_rows, list):
         raise ValueError("evidence/writing.json.mechanics must be an array")
+    # One heading for each kind of correction. A kind without one is left out.
+    printed: dict[str, list[str]] = {}
     for index, row in enumerate(mechanics_rows):
+        context = f"evidence/writing.json.mechanics[{index}]"
         if not isinstance(row, dict):
-            raise ValueError(f"evidence/writing.json.mechanics[{index}] must be an object")
-        group_id = required_text(row, "id", f"evidence/writing.json.mechanics[{index}]")
-        lines.extend([
-            f"### {index + 1}. {humanize(row.get('kind')).capitalize()}",
+            raise ValueError(f"{context} must be an object")
+        occurrences = row.get("occurrences")
+        if not isinstance(occurrences, list):
+            raise ValueError(f"{context}.occurrences must be an array")
+        group_id = required_text(row, "id", context)
+        consequence = required_text(row, "reader_consequence", context)
+        notes = required_text(row, "notes", context)
+        bounded = row.get("status") == "bounded"
+        if not occurrences and not bounded:
+            continue
+        group = printed.setdefault(mechanics_label(row.get("kind")), [])
+        group.extend([
             f"<!-- writing_group_id: {group_id}; render_verification: {row.get('render_verification')} -->",
             "",
         ])
-        occurrences = row.get("occurrences")
-        if not isinstance(occurrences, list):
-            raise ValueError(f"evidence/writing.json.mechanics[{index}].occurrences must be an array")
+        for occurrence_index, occurrence in enumerate(occurrences):
+            occurrence_context = f"{context}.occurrences[{occurrence_index}]"
+            if not isinstance(occurrence, dict):
+                raise ValueError(f"{occurrence_context} must be an object")
+            display_locator = reader_facing_locator(
+                required_text(occurrence, "locator", occurrence_context),
+                occurrence_context,
+                occurrence.get("reader_locator"),
+            )
+            before = required_text(occurrence, "quote", occurrence_context)
+            after = required_text(occurrence, "correction", occurrence_context)
+            group.extend([
+                f"<!-- occurrence_source: {occurrence.get('source_provenance')}; render_verification: {occurrence.get('render_verification')} -->",
+                f"- **{display_locator}:** Replace “{clean_join(before)}” with “{clean_join(after)}”",
+            ])
         if occurrences:
-            for occurrence_index, occurrence in enumerate(occurrences):
-                if not isinstance(occurrence, dict):
-                    raise ValueError(
-                        f"evidence/writing.json.mechanics[{index}].occurrences[{occurrence_index}] must be an object"
-                    )
-                locator = required_text(
-                    occurrence,
-                    "locator",
-                    f"evidence/writing.json.mechanics[{index}].occurrences[{occurrence_index}]",
-                )
-                display_locator = reader_facing_locator(
-                    locator,
-                    f"evidence/writing.json.mechanics[{index}].occurrences[{occurrence_index}]",
-                    occurrence.get("reader_locator"),
-                )
-                before = required_text(
-                    occurrence,
-                    "quote",
-                    f"evidence/writing.json.mechanics[{index}].occurrences[{occurrence_index}]",
-                )
-                after = required_text(
-                    occurrence,
-                    "correction",
-                    f"evidence/writing.json.mechanics[{index}].occurrences[{occurrence_index}]",
-                )
-                lines.extend([
-                    f"<!-- occurrence_source: {occurrence.get('source_provenance')}; render_verification: {occurrence.get('render_verification')} -->",
-                    f"- **{display_locator}:** Replace “{clean_join(before)}” with “{clean_join(after)}”",
-                ])
-            lines.append("")
+            group.append("")
+        if bounded:
+            group.extend([f"This category could not be fully checked. {_sentence(notes)}", ""])
         else:
-            lines.extend(["No correction is needed in this category.", ""])
+            notes = " ".join(
+                sentence for sentence in split_sentences(notes) if not _PROCESS_NOTE.search(sentence)
+            )
         related_comments = related_comment_list(row, comment_labels)
         if related_comments != "—":
+            # The comment explains the correction, so it is not explained here too.
             see_also = (
                 related_comments if legacy_comment_labels
                 else related_comments.replace("Editing comment ", "editing comment ")
             )
-            lines.extend([f"See {see_also} for the full explanation and revision request.", ""])
-        lines.extend([
-            f"**Why it matters:** {required_text(row, 'reader_consequence', f'evidence/writing.json.mechanics[{index}]')}",
-            "",
-            required_text(row, "notes", f"evidence/writing.json.mechanics[{index}]"),
-            "",
-        ])
+            group.extend([_sentence(f"See {see_also}"), ""])
+        elif occurrences:
+            group.extend([f"**Why it matters:** {consequence}", ""])
+        if notes and not bounded:
+            group.extend([notes, ""])
+    for number, (label, group) in enumerate(printed.items(), start=1):
+        lines.extend([f"### {number}. {label}", *group])
+    if not printed:
+        lines.extend(["No correction to grammar, spelling, punctuation or cross-references is needed.", ""])
 
     style_rows = writing_audit.get("style_suggestions")
     if not isinstance(style_rows, list):
