@@ -334,15 +334,15 @@ class GeneratePdfReportTests(unittest.TestCase):
             self.assertIn("Beta bullet", text)
             self.assertIn("Read the revision plan.", " ".join(text.split()))
             self.assertNotIn("[revision plan](fix-plan.md)", text)
-            self.assertRegex(text, r"(?m)^-\s*$\nAlpha bullet$")
-            self.assertRegex(text, r"(?m)^-\s*$\nBeta bullet$")
-            self.assertRegex(text, r"(?m)^1\s*$\nFirst ordered$")
-            self.assertRegex(text, r"(?m)^2\s*$\nSecond ordered$")
-            self.assertRegex(text, r"(?m)^3\s*$\nThird ordered$")
-            self.assertNotRegex(text, r"(?m)^1\s*$\n(?:Alpha|Beta) bullet$")
+            self.assertRegex(text, r"(?m)^-\s+Alpha bullet$")
+            self.assertRegex(text, r"(?m)^-\s+Beta bullet$")
+            self.assertRegex(text, r"(?m)^1\s+First ordered$")
+            self.assertRegex(text, r"(?m)^2\s+Second ordered$")
+            self.assertRegex(text, r"(?m)^3\s+Third ordered$")
+            self.assertNotRegex(text, r"(?m)^1\s+(?:Alpha|Beta) bullet$")
             self.assertNotRegex(
                 text,
-                r"(?m)^1\s*$\n(?:Severity|Action|Payoff|Done when|Effort|Dependencies):",
+                r"(?m)^1\s+(?:Severity|Action|Payoff|Done when|Effort|Dependencies):",
             )
 
     def test_detailed_comment_headings_do_not_fill_the_contents_pages(self) -> None:

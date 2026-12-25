@@ -150,6 +150,9 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
   there. When Python packages cannot be installed, setup names the likely cause.
 - Setup prints the installed version, and explains what to do when a skills
   folder is a symbolic link.
+- Pillow 13 and pypdf 7 are allowed. They fix published security problems in the
+  libraries that read images and PDFs. Python 3.10 keeps Pillow 12.3, because
+  Pillow 13 needs Python 3.11.
 
 ### Upgrade notes
 
@@ -159,6 +162,10 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - A PDF that 0.3.3 ingested needs `--force` to be ingested again, and block
   numbers can change. Keep the existing ingestion for a review in progress.
 - Reviews that use the new freedoms may not validate with a 0.3.3 copy.
+- The core requirements changed, so the next setup builds a new managed Python
+  runtime instead of reusing the 0.3.3 one. This needs network access. Docling
+  is not in the new runtime; to keep using it, reinstall it after setup with the
+  commands in the 0.3.3 notes below.
 
 ### Credits
 
