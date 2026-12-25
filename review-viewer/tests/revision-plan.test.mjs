@@ -9,6 +9,7 @@ import {
   buildRevisionTasks,
   commitRevisionNoteDrafts,
   deterministicJson,
+  mergeDistinctText,
   renderRevisionAgentBrief,
 } from "../lib/revision-plan.ts";
 
@@ -136,6 +137,32 @@ test("agent tasks omit internal reviewer-observation storage labels", () => {
   });
   assert.equal(payload.tasks[0].relevant_text, "The table and text report different samples.");
   assert.doesNotMatch(renderRevisionAgentBrief(payload), /\[Reviewer observation\]/);
+});
+
+test("joined text keeps both instructions when they differ in a number, sign, symbol, negation, or scope", () => {
+  for (const [first, second] of [
+    ["Correct Table 1.", "Correct Table 10."],
+    ["Correct Fig. A1.", "Correct Fig. A2. Compare it with Fig. A1."],
+    ["State that β < 0.", "State that β > 0."],
+    ["Set θ = 0.", "Set φ = 0."],
+    ["Define C.", "Define c."],
+    ["Drop the claim.", "Do not drop the claim."],
+    ["Report the sample.", "Report the sample size."],
+    ["Report the mean", "Report the mean by region."],
+  ]) {
+    assert.equal(mergeDistinctText(first, second), `${first} ${second}`);
+    assert.equal(mergeDistinctText(second, first), `${second} ${first}`);
+  }
+});
+
+test("joined text states a text once when the other has all its sentences", () => {
+  const longer = "Correct Table 1. Then rebuild Table 10 from the same sample.";
+  assert.equal(mergeDistinctText("Correct Table 1.", longer), longer);
+  assert.equal(mergeDistinctText(longer, "Correct  Table 1"), longer);
+  assert.equal(mergeDistinctText("Then rebuild Table 10 from the same sample.", longer), longer);
+  assert.equal(mergeDistinctText("Add a rule.", "Add a rule."), "Add a rule.");
+  assert.equal(mergeDistinctText("", "Add a rule."), "Add a rule.");
+  assert.equal(mergeDistinctText("Add a rule.", undefined), "Add a rule.");
 });
 
 test("task JSON, plan IDs, and response templates are deterministic and schema-shaped", async () => {

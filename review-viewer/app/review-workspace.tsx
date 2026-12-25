@@ -105,6 +105,7 @@ import {
   buildRevisionTasks,
   commitRevisionNoteDrafts,
   deterministicJson,
+  mergeDistinctText,
   renderRevisionAgentBrief,
   revisionDecisionGaps,
   type RevisionDecisionGap,
@@ -669,19 +670,6 @@ function actionEventLabel(event: ReviewActionEvent) {
     : "Reversed an author-note change";
   if (event.type === "note_revised") return event.note ? "Updated author note" : "Cleared author note";
   return "Imported from an action handoff";
-}
-
-function mergeDistinctText(first: string | undefined, second: string | undefined) {
-  const left = " ".concat(first || "").trim().replace(/\s+/g, " ");
-  const right = " ".concat(second || "").trim().replace(/\s+/g, " ");
-  if (!left) return right;
-  if (!right) return left;
-  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");
-  const leftKey = normalize(left);
-  const rightKey = normalize(right);
-  if (leftKey === rightKey || rightKey.includes(leftKey)) return right;
-  if (leftKey.includes(rightKey)) return left;
-  return `${left} ${right}`;
 }
 
 const DECISION_ROLE_LABELS: Record<DecisionRole, string> = {

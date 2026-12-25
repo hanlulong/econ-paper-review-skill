@@ -72,16 +72,23 @@ function normalizeNewlines(value: string | undefined): string {
   return (value || "").replace(/\r\n?/g, "\n");
 }
 
-function mergeDistinctText(first: string | undefined, second: string | undefined): string {
+/** One line per sentence, without its final period, so that two texts compare by whole sentences. */
+function sentenceLines(text: string): string {
+  return `\n${text.replace(/([.!?][”’"')\]]*) (?=[A-Z“‘"([])/g, "$1\n").replace(/\.(?=\n|$)/g, "")}\n`;
+}
+
+/**
+ * Join two texts. One is left out only when the other has all its sentences word for word:
+ * a different number, sign, symbol or negation makes a different instruction, and losing
+ * one is worse than some repetition.
+ */
+export function mergeDistinctText(first: string | undefined, second: string | undefined): string {
   const left = normalizeNewlines(first).trim().replace(/\s+/g, " ");
   const right = normalizeNewlines(second).trim().replace(/\s+/g, " ");
   if (!left) return right;
   if (!right) return left;
-  const key = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");
-  const leftKey = key(left);
-  const rightKey = key(right);
-  if (leftKey === rightKey || rightKey.includes(leftKey)) return right;
-  if (leftKey.includes(rightKey)) return left;
+  if (sentenceLines(right).includes(sentenceLines(left))) return right;
+  if (sentenceLines(left).includes(sentenceLines(right))) return left;
   return `${left} ${right}`;
 }
 
