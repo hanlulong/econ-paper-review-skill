@@ -87,7 +87,9 @@ Every proposal records its engine, version, input hash, artifact hashes, process
 
 ### Quoting and locating text from a PDF
 
-Each layout block has its own anchor, and in a double-spaced manuscript a block is often one line. To quote a sentence that runs over several blocks or onto the next page, add one anchor to the source manifest whose span runs from the first character of the sentence to its last. The generated comment markers inside that span, and running heads between two pages, are not part of the paper: leave them out of the quotation. The validator ignores them, together with line breaks, when it compares the quotation with the anchor. Do not skip or change any other text inside the span; if a footnote or a table stands between the two halves, use two evidence records.
+Each layout block has its own anchor, and in a double-spaced manuscript a block is often one line. To quote a sentence that runs over several blocks or onto the next page, add one anchor to the source manifest whose span runs from the first character of the sentence to its last. The generated comment markers inside that span, and running heads between two pages, are not part of the paper: leave them out of the quotation. The validator ignores them, together with line breaks, when it compares the quotation with the anchor, and it accepts a word split at the end of a line written as one word (`employ-` / `ment` as `employment`). Do not skip or change any other text inside the span; if a footnote or a table stands between the two halves, use two evidence records.
+
+An anchor that lies inside one block is stricter: a `verbatim` quotation of it must keep the line breaks of `manuscript.md` (write them as `\n` in JSON; the report joins the lines again). To write such a passage as running text, label it `normalized_transcription`.
 
 Generated block anchors state only the page. Give an anchor you add a locator that also says where on the page the text stands, such as `PDF p. 12, Section 4.1, paragraph 2`. A finding's section, paragraph, page or equation is compared with the anchor locator only where that locator states the same field, and it must not contradict it.
 

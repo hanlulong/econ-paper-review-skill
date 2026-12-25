@@ -262,6 +262,34 @@ class PdfSourceTextTests(unittest.TestCase):
         self.assertFalse(source_text.matches_source_text("small firms adjust", "small firms\nadjust"))
 
 
+    def test_a_word_split_at_the_end_of_a_line_is_one_word(self) -> None:
+        marker = "<!-- SRC-01-PDF-B0008; page=4; bbox=72,72,300,84; method=pdf_text_layer -->"
+        passage = f"parallel em-\n\n{marker}\n\nployment in labor-\n\n{marker}\n\nmarket data, 1990–\n\n{marker}\n\n1995"
+        for quoted, expected in (
+            ("parallel employment in labor-market data, 1990–1995", True),
+            ("parallel em-\nployment in labor-\nmarket data, 1990–\n1995", True),
+            ("parallel unemployment in labor-market data, 1990–1995", False),
+            ("parallel employment in labor-market data, 19901995", False),
+            ("parallel employment in the labor-market data, 1990–1995", False),
+        ):
+            with self.subTest(quoted=quoted):
+                self.assertEqual(source_text.matches_source_text(quoted, passage), expected)
+        # Inside one block, a transcription may do the same; a verbatim quotation may not.
+        block = "parallel em-\nployment trends"
+        self.assertFalse(source_text.matches_source_text("parallel employment trends", block))
+        for content in ("parallel employment trends", "[Rendered transcription] parallel employment trends"):
+            self.assertTrue(validate_review.same_transcription(content, block))
+
+    def test_a_term_is_found_where_a_reader_finds_it(self) -> None:
+        passage = "Labor produc-\ntivity rises when workers did move. We set β = 2."
+        for term, expected in (
+            ("labor productivity", True), ("Labor productivity", True), ("β", True),
+            ("DiD", False), ("Β", False), ("labor supply", False), ("", False),
+        ):
+            with self.subTest(term=term):
+                self.assertEqual(validate_review.term_occurs(term, passage), expected)
+
+
 class LocatorAgreementTests(unittest.TestCase):
     INGESTED = "PDF p. 7, bbox 110.854,125.806,120.538,141.093, block SRC-01-PDF-B0004"
 

@@ -33,7 +33,7 @@ from generate_reports import (  # noqa: E402
     validate_current_venue_fit,
 )
 from round_reconciliation import validate_round_reconciliation  # noqa: E402
-from source_text import drop_pdf_markers, matches_source_text  # noqa: E402
+from source_text import drop_pdf_markers, matches_source_text, same_passage  # noqa: E402
 from generate_fix_plan import comment_labels as plan_comment_labels  # noqa: E402
 
 try:
@@ -2082,6 +2082,33 @@ def normalize_source_transcription(value: str) -> str:
     return " ".join(value.split())
 
 
+def same_transcription(content: str, canonical: str) -> bool:
+    """Whether a transcription agrees with its source text."""
+
+    content = content.removeprefix("[Rendered transcription]").lstrip()
+    return normalize_source_transcription(content) == normalize_source_transcription(
+        canonical
+    ) or same_passage(content, canonical)
+
+
+def term_occurs(term: str, content: str) -> bool:
+    """Whether a term or symbol occurs in a passage of the source.
+
+    A term may start a sentence or be split at the end of a line. Symbols and
+    abbreviations keep their case.
+    """
+    wanted = normalize_source_transcription(term)
+    plain = drop_pdf_markers(content)
+    split_word = r"(?<=[^\W\d_])([-\u00ad\u2010])[ \t]*\n\s*(?=[^\W\d_])"
+    readings = [
+        normalize_source_transcription(text)
+        for text in (plain, re.sub(split_word, r"\1", plain), re.sub(split_word, "", plain))
+    ]
+    if re.search(r"[^\W\d_]{4}", wanted):
+        wanted, readings = wanted.casefold(), [text.casefold() for text in readings]
+    return bool(wanted) and any(wanted in text for text in readings)
+
+
 def load_source_binding_context(
     review_dir: Path,
     findings: list[Any],
@@ -2309,9 +2336,7 @@ def validate_exact_source_binding(
         if not matches_source_text(content, canonical):
             errors.append(f"{label} content is not verbatim at canonical anchor {anchor_id}")
     elif representation == "normalized_transcription":
-        if not isinstance(content, str) or normalize_source_transcription(
-            content
-        ) != normalize_source_transcription(canonical):
+        if not isinstance(content, str) or not same_transcription(content, canonical):
             errors.append(
                 f"{label} content does not match normalized canonical anchor {anchor_id}"
             )
@@ -2558,10 +2583,8 @@ def validate_source_evidence_refs(
                 elif representation == "normalized_transcription" and isinstance(
                     canonical_content, str
                 ):
-                    if not isinstance(content, str) or normalize_source_transcription(
-                        content
-                    ) != normalize_source_transcription(
-                        canonical_content
+                    if not isinstance(content, str) or not same_transcription(
+                        content, canonical_content
                     ):
                         errors.append(
                             f"{ref_label} finding evidence does not match normalized anchor {anchor_id}"
@@ -5575,8 +5598,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                             )
                             if (
                                 isinstance(canonical_content, str)
-                                and normalize_source_transcription(str(row.get("label", "")))
-                                not in normalize_source_transcription(canonical_content)
+                                and not term_occurs(str(row.get("label", "")), canonical_content)
                             ):
                                 errors.append(
                                     f"term {row_id} label is absent from its declared first-use anchor"
@@ -5829,13 +5851,9 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                                     )
                                 else:
                                     content = source_binding_context["anchor_content"].get(anchor_id)
-                                    normalized_candidate = normalize_source_transcription(
-                                        str(candidate_text or "")
-                                    )
-                                    normalized_content = normalize_source_transcription(
-                                        content if isinstance(content, str) else ""
-                                    )
-                                    if not normalized_candidate or normalized_candidate not in normalized_content:
+                                    if not term_occurs(
+                                        str(candidate_text or ""), content if isinstance(content, str) else ""
+                                    ):
                                         errors.append(
                                             f"terminology candidate {candidate_id} is absent from occurrence anchor {anchor_id}"
                                         )
@@ -7770,7 +7788,9 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                                     )
                                 if representation == "normalized_transcription" and isinstance(
                                     canonical_content, str
-                                ) and normalize_quote(content) != normalize_quote(canonical_content):
+                                ) and normalize_quote(content) != normalize_quote(
+                                    canonical_content
+                                ) and not same_transcription(content, canonical_content):
                                     errors.append(
                                         f"{locator_label} does not match normalized canonical record "
                                         f"{record_kind}:{record_id}"

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from pdf_ingestion import verify_package
-from source_text import drop_pdf_markers, matches_source_text
+from source_text import matches_source_text, same_passage
 from safe_io import (
     canonical_portable_path,
     safe_read_bytes,
@@ -2184,10 +2184,10 @@ def validate_trust_spine(
                     canonical = anchor_content.get(anchor_id, "")
                     # Every PDF block keeps the line breaks of the page and is
                     # stored without normalization. A transcription may write
-                    # them as spaces, which changes no character of the paper.
+                    # them as spaces and join a word split between two lines.
                     if _normalized(transcription, mode) != _normalized(canonical, mode) and not (
                         source.get("media_type") == "application/pdf"
-                        and drop_pdf_markers(transcription).split() == drop_pdf_markers(canonical).split()
+                        and same_passage(transcription, canonical)
                     ):
                         errors.append(f"evidence {evidence_id} does not match normalized anchor {anchor_id}")
             elif evidence_type == "computation":
