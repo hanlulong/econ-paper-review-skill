@@ -69,7 +69,11 @@ class DesignLensTests(unittest.TestCase):
             # Independent horizons make the error of a summed response far too small.
             "LP-08": ("covariances across horizons",),
             # A leave-two-out value below 1/N has no guarantee below 1/N.
-            "SC-05": ("still 1/N",),
+            "SC-05": ("still 1/N", "With several treated, count the possible sets", "breaks the second condition"),
+            # No fit or donor check sees a shock that hits the treated unit alone.
+            "SC-01": ("another event that hit only the treated unit",),
+            # A negative donor weight turns the sign of the contamination around.
+            "SC-02": ("a negative weight reverses this",),
             # Parallel changes do not justify a cross-section in levels.
             "SS-03": ("With levels alone",),
             # Clustering matters when villages were sampled and effects differ across them.
@@ -96,6 +100,8 @@ class DesignLensTests(unittest.TestCase):
             "SS-02": ("unless the expected shock is zero in every period", "With few, randomization inference can work"),
             # A conviction that lengthens the case moves processing time with exclusion intact.
             "EX-04": ("raise it as a question",),
+            # Covariates matter again when their weights are fixed in advance.
+            "SC-04": ("with the usual variable weights chosen from the data",),
         }
         for group in (finds, spares):
             for name, phrases in group.items():
