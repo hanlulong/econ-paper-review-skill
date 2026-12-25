@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""What the scripts need to know about Chinese, Japanese, and Korean text.
+
+Chinese and Japanese put no space between words, so a rule that counts words by
+spaces, joins lines with a space, or looks for a word boundary goes wrong on
+them. Korean has spaces, but attaches particles to its words and may break a
+line inside one. Every such rule is here, so that the scripts agree with each
+other. Text without these characters always gets the answer it got before.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections import Counter
+from functools import lru_cache
+from typing import Iterable
+
+
+# Ranges for use inside a regular-expression character class.
+HAN = (
+    "\u2e80-\u2fdf\u3005-\u3007\u3021-\u3029\u3038-\u303b\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+    "\U00020000-\U0003ffff"
+)
+KANA = "\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff\u31f0-\u31ff\uff66-\uff9f"
+HANGUL = "\u1100-\u11ff\u3131-\u318e\ua960-\ua97f\uac00-\ud7ff\uffa0-\uffdc"
+# Punctuation, signs, and full-width forms, each as wide as a Chinese character.
+WIDE_MARKS = (
+    "\u2ff0-\u3004\u3008-\u3020\u302a-\u3037\u303c-\u3040\u3097-\u309c\u30a0\u30fb\u3100-\u3130\u318f-\u31ef"
+    "\u3200-\u33ff\ufe30-\ufe4f\uff01-\uff65\uffe0-\uffee"
+)
+UNSPACED_LETTERS = HAN + KANA
+UNSPACED = UNSPACED_LETTERS + WIDE_MARKS
+EAST_ASIAN = UNSPACED + HANGUL
+# Scripts that read from right to left. The PDF report cannot set them.
+RIGHT_TO_LEFT = "\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc"
+# A letter or digit of a script that marks the limits of its words with spaces.
+WORD_CHARACTER = rf"[^\W{EAST_ASIAN}]"
+# The end of a sentence that needs no space after it.
+UNSPACED_SENTENCE_END = "[。！？｡][”’」』）]*"
+
+_EAST_ASIAN = re.compile(f"[{EAST_ASIAN}]")
+_EAST_ASIAN_LETTER = re.compile(f"[{UNSPACED_LETTERS}{HANGUL}]")
+_UNSPACED_LETTER = re.compile(f"[{UNSPACED_LETTERS}]")
+_HAN = re.compile(f"[{HAN}]")
+_KANA = re.compile(f"[{KANA}]")
+_HANGUL = re.compile(f"[{HANGUL}]")
+_LATIN_LETTER = re.compile("[A-Za-z\u00c0-\u024f\u0370-\u052f]")
+_SPACE_BESIDE_UNSPACED = re.compile(f" (?=[{UNSPACED}])|(?<=[{UNSPACED}]) ")
+_LINE_END = r"[ \t]*(?<!\n)\n(?!\n)[ \t]*"
+_LINE_END_BESIDE_UNSPACED = re.compile(f"(?<=[{UNSPACED}]){_LINE_END}|{_LINE_END}(?=[{UNSPACED}])")
+
+# Characters that a reader cannot tell apart, such as the radicals and the
+# compatibility forms in the text layer of some PDFs. Each becomes one other
+# character, so a position in the text still holds.
+SAME_GLYPH = {
+    code: folded
+    for first, last in ((0x2E80, 0x2FDF), (0xF900, 0xFAFF), (0x2F800, 0x2FA1F))
+    for code in range(first, last + 1)
+    if len(folded := unicodedata.normalize("NFKC", chr(code))) == 1 and folded != chr(code)
+}
+_SAME_WIDTH = {0x3000: " ", **{code: chr(code - 0xFEE0) for code in range(0xFF01, 0xFF5F)}}
+
+
+def has_east_asian(value: str) -> bool:
+    """Whether *value* holds a Chinese, Japanese, or Korean character."""
+    return _EAST_ASIAN.search(value) is not None
+
+
+def is_east_asian(character: str) -> bool:
+    return _EAST_ASIAN.match(character) is not None
+
+
+def is_unspaced_letter(character: str) -> bool:
+    """Whether a character is a Chinese character or kana."""
+    return _UNSPACED_LETTER.match(character) is not None
+
+
+def is_hangul(character: str) -> bool:
+    return _HANGUL.match(character) is not None
+
+
+def mostly_unspaced(value: str) -> bool:
+    """Whether *value* reads as Chinese or Japanese, not as other text with a few names in it."""
+    unspaced = len(_UNSPACED_LETTER.findall(value))
+    return unspaced > max(len(_LATIN_LETTER.findall(value)), len(_HANGUL.findall(value)))
+
+
+# --- Comparing and searching -------------------------------------------------
+
+
+def one_width(value: str) -> str:
+    """Write full-width letters, digits, and signs as ordinary ones, position by position."""
+    return value.translate(_SAME_WIDTH).translate(SAME_GLYPH)
+
+
+def running_text(value: str) -> str:
+    """Put one space between words, and none beside a Chinese or Japanese character.
+
+    For comparing two passages. A space beside such a character comes from the
+    layout, so it says nothing about the words.
+    """
+    return _SPACE_BESIDE_UNSPACED.sub("", " ".join(value.split()))
+
+
+# --- Reading a printed passage -----------------------------------------------
+
+
+def join_lines(value: str) -> str:
+    """Undo the line breaks of a printed passage; a blank line still ends a paragraph."""
+    return re.sub(_LINE_END, " ", _LINE_END_BESIDE_UNSPACED.sub("", value))
+
+
+# --- Counting ----------------------------------------------------------------
+
+
+def word_count(value: str) -> int:
+    """Count words. Two Chinese characters or kana count as one word."""
+    unspaced = len(_UNSPACED_LETTER.findall(value))
+    if not unspaced:
+        return len(value.split())
+    others = re.sub(f"[{UNSPACED}]", " ", value).split()
+    return sum(any(map(str.isalnum, word)) for word in others) + (unspaced + 1) // 2
+
+
+def columns(value: str) -> int:
+    """The printed width of *value* in Latin letters; an East Asian character takes two."""
+    return len(value) + len(_EAST_ASIAN.findall(value))
+
+
+def title_problem(title: str) -> bool:
+    """Say whether *title* is too short, too long, or too mathematical for the title of a paper."""
+    wide = len(_EAST_ASIAN_LETTER.findall(title))
+    letters = len(re.findall(r"[^\W\d_]", title)) + wide
+    words = len(re.findall(r"[^\W\d_][^\s]*", title))
+    if wide:
+        words = max(words, word_count(title), wide // 2)
+    equation_marks = sum(title.count(mark) for mark in "=<>∑∫√±×÷{}[]_")
+    return (
+        columns(title) < (7 if wide else 8) or len(title) > 240 or letters < 6 or words < 2
+        or equation_marks > max(2, words // 2)
+    )
+
+
+# --- Writing sentences -------------------------------------------------------
+
+
+def ends_sentence(text: str) -> bool:
+    """Whether *text* ends with a full stop, question mark, or exclamation mark of any script."""
+    return re.search(r"[.?!。！？｡][”’\"')\]」』）]*$", text) is not None
+
+
+def with_full_stop(text: str) -> str:
+    """End a sentence with the full stop of its script, unless it has one."""
+    if not text or ends_sentence(text):
+        return text
+    return text + ("。" if mostly_unspaced(text) else ".")
+
+
+def join_sentences(parts: Iterable[str]) -> str:
+    """Join sentences with a space, but two Chinese or Japanese sentences without one."""
+    joined = ""
+    for part in parts:
+        touching = re.search(rf"[{WIDE_MARKS}][”’]?$", joined) and re.match(rf"[“‘]?[{UNSPACED}]", part)
+        joined += ("" if not joined or touching else " ") + part
+    return joined
+
+
+# --- Places in a paper -------------------------------------------------------
+
+_NUMERALS = {name: value for value, name in enumerate("零一二三四五六七八九")} | {"〇": 0, "两": 2}
+_NUMBER_WORD = r"[〇零一二三四五六七八九十]{1,3}"
+_PLACE_NUMBER = rf"(?:[A-Za-z]?\.?\d+(?:\.\d+)*[a-z]?|{_NUMBER_WORD})"
+# "3至5" and "3、4". Not a comma: "p. 1, 第3节" is a page and a section.
+_PLACE_NUMBERS = (
+    rf"{_PLACE_NUMBER}(?:\s*(?:[-–—~〜、と和与及및]|(?:至|到|から)第?)\s*{_PLACE_NUMBER})*"
+)
+_EXHIBIT_NUMBER = rf"(?:[A-Za-z]{{0,2}}[.-]?\d+(?:[.-]\d+)*[a-z]?|{_NUMBER_WORD})"
+_EXHIBIT = rf"(?:[表图圖図]|표|그림)\s*{_EXHIBIT_NUMBER}"
+# What a reader writes for a place in the paper, and the English that the rest
+# of the program compares. A chapter and its section are one number, "3.2".
+_PLACES = [(re.compile(pattern), english) for pattern, english in (
+    (rf"第?\s*({_PLACE_NUMBER})\s*章\s*第?\s*({_PLACE_NUMBER})\s*[节節]", r" section \1.\2, section \2, "),
+    (rf"제?\s*({_PLACE_NUMBER})\s*장\s*제?\s*({_PLACE_NUMBER})\s*절", r" section \1.\2, section \2, "),
+    (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:页|頁|ページ|쪽|페이지)", r" page \1, "),
+    (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:段落|段|문단|단락)", r" paragraph \1, "),
+    (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:章|[节節]|장|절)", r" section \1, "),
+    (rf"第\s*({_PLACE_NUMBERS})\s*部分", r" section \1, "),
+    (rf"^\s*({_NUMBER_WORD})、", r" section \1, "),
+    (rf"(?:[附付][录錄録]?|부록?)\s*(?={_EXHIBIT})", " appendix "),
+    (rf"[<〈《\[【]?\s*(?<![代列发発])(?:表|표)\s*({_EXHIBIT_NUMBER})\s*[>〉》\]】]?", r" table \1 "),
+    (rf"[<〈《\[【]?\s*(?:[图圖図]|그림)\s*({_EXHIBIT_NUMBER})\s*[>〉》\]】]?", r" figure \1 "),
+    (rf"第\s*({_EXHIBIT_NUMBER})\s*表", r" table \1 "),
+    (rf"第\s*({_EXHIBIT_NUMBER})\s*[图圖図]", r" figure \1 "),
+    (rf"(?:公式|方程式?|等式|[数數]式|방정식|수식|(?<![{EAST_ASIAN}])[式식])\s*(\(?{_PLACE_NUMBER}\)?)", r" equation \1, "),
+    (rf"[附付][录錄録]|부록", " appendix "),
+    (r"摘要|要旨|요약|초록", " abstract "),
+    (r"引言|[导導]论|導論|[绪緒]论|緒論|序論|はじめに|서론", " introduction "),
+    (r"[结結]论|結論|[结結][语語]|おわりに|むすび|결론", " conclusion "),
+)]
+
+
+def _arabic_numeral(match: re.Match[str]) -> str:
+    tens, ten, ones = match.group(0).rpartition("十")
+    if not ten:
+        return "".join(str(_NUMERALS[name]) for name in ones)
+    return str(10 * _NUMERALS.get(tens, 1) + _NUMERALS.get(ones, 0))
+
+
+def place_in_english(value: str) -> str:
+    """Write the Chinese, Japanese, and Korean names of places in a paper in English.
+
+    "第三节，第2段" becomes "section 3, paragraph 2", and "附表1" becomes "appendix
+    table 1". Other text comes back unchanged.
+    """
+    if not has_east_asian(value):
+        return value
+    value = one_width(value)
+    for pattern, english in _PLACES:
+        def write(match: re.Match[str], english: str = english) -> str:
+            place = re.sub(r"[~〜]|(?:至|到|から)第?", "-", match.expand(english))
+            return re.sub(_NUMBER_WORD, _arabic_numeral, re.sub(r"[、と和与及및]", ",", place))
+
+        value = pattern.sub(write, value)
+    return re.sub(r"\s*,[\s,]*", ", ", " ".join(value.split())).strip(" ,")
+
+
+# --- Setting type ------------------------------------------------------------
+
+_SMALL_KANA = "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶー"
+# Closing marks and small kana do not start a line; opening marks do not end one.
+NOT_FIRST = frozenset("，。、．；：！？）》〉」』】〕〗〙〛］｝｡｣､･”’％‰℃…‥—～〜・·々ゝゞヽヾ゛゜,.;:!?)]}%'\"\u00a0\u2060" + _SMALL_KANA)
+NOT_LAST = frozenset("（《〈「『【〔〖〘〚［｛｢“‘＄￥￡([{$£¥\u00a0\u2060")
+
+
+def may_break(before: str, after: str) -> bool:
+    """Whether a line may end between two characters that have no space between them."""
+    if not (before and after and (is_east_asian(before) or is_east_asian(after))):
+        return False
+    if before == after and before in "—…":
+        return False
+    return before not in NOT_LAST and after not in NOT_FIRST
+
+
+@lru_cache(maxsize=None)
+def _in_standard(character: str, codec: str) -> bool:
+    try:
+        character.encode(codec)
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+# The national character sets tell the languages apart. 国 is in the Chinese and
+# the Japanese set and 際 in the Taiwanese and the Japanese one, so 国際 is Japanese.
+_STANDARDS = {"hans": "gb2312", "hant": "big5", "ja": "shift_jis", "ko": "euc_kr"}
+
+
+def rare(character: str, language: str) -> bool:
+    """Whether a font for *language* may lack this Chinese character."""
+    return _HAN.match(character) is not None and not _in_standard(character, _STANDARDS[language])
+
+
+def _fitting(run: str) -> list[str]:
+    """The languages whose character set lacks the fewest characters of a run."""
+    if _KANA.search(run):
+        return ["ja"]
+    if _HANGUL.search(run):
+        return ["ko"]
+    han = _HAN.findall(run)
+    lacking = {language: sum(rare(character, language) for character in han) for language in ("hans", "hant", "ja")}
+    return [language for language, count in lacking.items() if han and count == min(lacking.values())]
+
+
+def script_of(run: str) -> str:
+    """The language that a run of text shows by itself, or ``""`` when several share it.
+
+    ``hans`` and ``hant`` are simplified and traditional Chinese.
+    """
+    fitting = _fitting(run)
+    return fitting[0] if len(fitting) == 1 else ""
+
+
+def main_script(texts: Iterable[str]) -> str:
+    """The language whose letter shapes the shared Chinese characters of a report take."""
+    clear: Counter[str] = Counter()
+    unclear: Counter[str] = Counter()
+    for text in texts:
+        for run in re.findall(f"[{EAST_ASIAN}]+", text):
+            fitting = _fitting(run)
+            for language in fitting:
+                (clear if len(fitting) == 1 else unclear)[language] += len(run)
+    votes = clear or unclear
+    return max(_STANDARDS, key=lambda language: votes[language])
