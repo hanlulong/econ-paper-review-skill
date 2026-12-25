@@ -2263,7 +2263,8 @@ def validate_trust_spine(
                         source = source_by_id.get(component.get("source_id"), {})
                         if evidence.get("source") not in {component.get("source_id"), source.get("path")}:
                             errors.append(
-                                f"evidence {evidence_id} source does not match composite anchor {component.get('id')}"
+                                f"evidence {evidence_id} source does not match composite anchor {component.get('id')}; "
+                                f"write its path {source.get('path')!r} or its ID {component.get('source_id')!r}"
                             )
                     _validate_evidence_page(evidence_id, evidence, referenced_anchors, errors)
                     if not content.startswith(comparison_prefix):
@@ -2278,7 +2279,10 @@ def validate_trust_spine(
                 _validate_evidence_page(evidence_id, evidence, [anchor], errors)
                 source = source_by_id.get(anchor.get("source_id"), {})
                 if evidence.get("source") not in {anchor.get("source_id"), source.get("path")}:
-                    errors.append(f"evidence {evidence_id} source does not match anchor {anchor_id}")
+                    errors.append(
+                        f"evidence {evidence_id} source does not match anchor {anchor_id}; "
+                        f"write its path {source.get('path')!r} or its ID {anchor.get('source_id')!r}"
+                    )
                 if representation == "verbatim" and not matches_source_text(
                     evidence.get("content"), anchor_content.get(anchor_id, "")
                 ):

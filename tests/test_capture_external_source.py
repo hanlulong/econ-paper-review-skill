@@ -244,6 +244,19 @@ class CaptureExternalSourceTests(unittest.TestCase):
                 "EXT-01-SUP-02",
             )
 
+    def test_a_date_known_only_at_second_hand_is_refused_when_captured(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            review = Path(temporary)
+            initialize_review(review)
+            spec = capture_spec()
+            metadata = spec["source"]["bibliographic_metadata"]
+            metadata["first_public_date_status"] = "reported"
+            with self.assertRaisesRegex(ValueError, "write 'unresolved' with first_public_date null"):
+                MODULE.write_capture(review, spec)
+            self.assertFalse((review / "evidence/external").exists())
+            metadata.update(first_public_date_status="unresolved", first_public_date=None)
+            MODULE.write_capture(review, spec)
+
     def test_existing_destinations_are_refused_without_explicit_replace(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             review = Path(temporary)

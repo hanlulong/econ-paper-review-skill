@@ -82,6 +82,11 @@ EVIDENCE_TYPES = {
 FINDING_ID = re.compile(r"^[A-Z][A-Z0-9_-]*-[0-9]{2,}$")
 ASSET_DIR = Path(__file__).resolve().parents[1] / "assets"
 GATES_DIR = Path(__file__).resolve().parents[1] / "references" / "gates"
+# How evidence may be recorded to support a row directly.  A reviewer's own
+# observation may not.
+DIRECT_REPRESENTATIONS = {
+    "verbatim", "normalized_transcription", "composite_comparison", "computed_result",
+}
 ALLOWED_RENDER_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 ASSESSMENT_BOUNDARY_HEADING = re.compile(
     r"^#{1,6}[ \t]+Assessment[ \t-]+Boundar(?:y|ies)\b.*$",
@@ -605,6 +610,29 @@ def exhibit_evidence_error(
     return None
 
 
+def schema_error_text(error: Any) -> str:
+    """Say what a schema error means without printing the whole value it is about."""
+    if error.validator == "not" and list(error.validator_value) == ["required"]:
+        return "must not contain " + ", ".join(map(repr, error.validator_value["required"]))
+    shown = repr(error.instance)
+    if len(shown) <= 200 or shown not in error.message:
+        return error.message
+    kind = {"dict": "this object", "list": "this list"}.get(type(error.instance).__name__)
+    text = error.message.replace(shown, kind or shown[:120] + "...")
+    # Of several allowed forms, report on the one whose fixed values, such as
+    # the schema version, all match.
+    forms: dict[Any, list[Any]] = {}
+    for inner in error.context or []:
+        forms.setdefault(inner.schema_path[0], []).append(inner)
+    if forms:
+        nearest = min(forms.values(), key=lambda rows: (sum(row.validator == "const" for row in rows), len(rows)))
+        text += ", because of " + "; ".join(
+            f"{'.'.join(map(str, inner.absolute_path)) or 'the whole'}: {schema_error_text(inner)}"
+            for inner in nearest[:3]
+        )
+    return text
+
+
 def validate_schema(instance: Any, schema_name: str, label: str, errors: list[str]) -> None:
     if Draft202012Validator is None:
         errors.append("jsonschema is required to validate econ-review artifacts")
@@ -616,7 +644,7 @@ def validate_schema(instance: Any, schema_name: str, label: str, errors: list[st
     for error in sorted(validator.iter_errors(instance), key=lambda item: list(item.absolute_path)):
         path = ".".join(str(part) for part in error.absolute_path)
         location = f"{label}.{path}" if path else label
-        errors.append(f"schema violation at {location}: {error.message}")
+        errors.append(f"schema violation at {location}: {schema_error_text(error)}")
 
 
 def load_json(path: Path, errors: list[str]) -> Any:
@@ -1608,21 +1636,15 @@ def validate_candidate_discovery(
     sweep_candidates = [
         row for row in candidate_rows if row.get("pass_id") in sweep_pass_ids
     ]
-    rejected_count = sum(row.get("disposition") == "refuted" for row in sweep_candidates)
-    bounded_count = sum(row.get("disposition") == "bounded" for row in sweep_candidates)
-    merged_count = sum(row.get("disposition") == "merged" for row in sweep_candidates)
-    if sweep.get("rejected_candidate_count") != rejected_count:
-        errors.append(
-            "second_sweep.rejected_candidate_count differs from the candidate ledger"
-        )
-    if sweep.get("bounded_candidate_count") != bounded_count:
-        errors.append(
-            "second_sweep.bounded_candidate_count differs from the candidate ledger"
-        )
-    if sweep.get("merged_candidate_count") != merged_count:
-        errors.append(
-            "second_sweep.merged_candidate_count differs from the candidate ledger"
-        )
+    for name, disposition in (("rejected", "refuted"), ("bounded", "bounded"), ("merged", "merged")):
+        recorded = sweep.get(f"{name}_candidate_count")
+        expected = sum(row.get("disposition") == disposition for row in sweep_candidates)
+        if recorded != expected:
+            errors.append(
+                f"second_sweep.{name}_candidate_count differs from the candidate ledger: it is {recorded}, "
+                f"and the saturation passes ({', '.join(sorted(map(str, sweep_pass_ids))) or 'none'}) raised "
+                f"{expected} {disposition} candidates; candidates of other passes do not count"
+            )
     final_round = rounds[-1]
     if final_round.get("new_finding_ids"):
         errors.append(
@@ -2489,6 +2511,56 @@ def load_source_binding_context(
     }
 
 
+def missing_finding_support(
+    label: str,
+    finding_ids: list[str],
+    coverage_unit_ids: set[str],
+    context: dict[str, Any],
+    coverage_anchor_ids_by_unit: dict[str, set[str]],
+) -> list[str]:
+    """Name the evidence that a row must cite for each finding it links."""
+    errors: list[str] = []
+    permitted = set().union(*(coverage_anchor_ids_by_unit.get(unit, set()) for unit in coverage_unit_ids))
+    for finding_id in finding_ids:
+        prefix = f"{label} finding links lack reciprocal passed evidence: {finding_id}; "
+        owned = [
+            row for evidence_id, row in context["eligible_evidence_by_id"].items()
+            if context["eligible_evidence_owner"][evidence_id] == finding_id
+        ]
+        if not owned:
+            errors.append(prefix + "it is not an active finding with passed verification")
+            continue
+        usable: dict[str, set[str]] = {}
+        for row in owned:
+            absence = row.get("representation") == "checked_absence"
+            anchors = {
+                value for value in (row.get("anchor_id"), *(row.get("anchor_ids") or []))
+                if isinstance(value, str)
+            }
+            if anchors and (absence or row.get("representation") in DIRECT_REPRESENTATIONS):
+                purpose = "checked_absence" if absence else "direct_support"
+                usable[f"{row['id']} (purpose {purpose})"] = anchors
+        here = [name for name, anchors in usable.items() if not coverage_unit_ids or anchors & permitted]
+        units = sorted(
+            unit for unit, anchors in coverage_anchor_ids_by_unit.items()
+            if any(anchors & cited for cited in usable.values())
+        )
+        if here:
+            errors.append(
+                prefix + f"add {' or '.join(here)} to evidence_refs with kind finding_evidence"
+            )
+        elif units:
+            errors.append(
+                prefix + f"its evidence lies in coverage unit {', '.join(units)} and not in this row's; "
+                "link the finding from a row of that unit, or remove it from finding_ids here"
+            )
+        else:
+            errors.append(
+                prefix + "none of its evidence quotes or compares text of the paper, so no row can cite it"
+            )
+    return errors
+
+
 def load_synthesis_support_context(
     review_dir: Path,
     findings: list[Any],
@@ -2812,9 +2884,7 @@ def validate_source_evidence_refs(
                     errors.append(
                         f"{ref_label} checked_absence requires passed absence-scope evidence"
                     )
-            elif representation not in {
-                "verbatim", "normalized_transcription", "composite_comparison", "computed_result"
-            }:
+            elif representation not in DIRECT_REPRESENTATIONS:
                 errors.append(
                     f"{ref_label} cannot use self-authored representation {representation!r} as direct support"
                 )
@@ -2887,7 +2957,8 @@ def validate_source_evidence_refs(
                         and Path(file_value).name != Path(source_path).name
                     ):
                         errors.append(
-                            f"{ref_label} finding locator file does not reconcile to anchor {anchor_id}"
+                            f"{ref_label} finding locator file does not reconcile to anchor {anchor_id}: "
+                            f"evidence {record_id} names {file_value!r}, and the anchor's file is {source_path!r}"
                         )
         for anchor_id in anchors:
             anchor = context["anchor_by_id"].get(anchor_id)
@@ -6045,10 +6116,10 @@ def _collect_review_errors(
                             mapped_findings - support["finding_owners"]
                         )
                         if missing_owners:
-                            errors.append(
-                                f"reader-map {row_id} finding links lack reciprocal passed evidence: "
-                                + ", ".join(missing_owners)
-                            )
+                            errors.extend(missing_finding_support(
+                                f"reader-map {row_id}", missing_owners, {unit_id} if isinstance(unit_id, str) else set(),
+                                source_binding_context, coverage_anchor_ids_by_unit,
+                            ))
                         if row.get("status") == "clear_and_convincing" and not support[
                             "absence_anchor_ids"
                         ]:
@@ -6140,10 +6211,10 @@ def _collect_review_errors(
                             mapped_findings - support["finding_owners"]
                         )
                         if missing_owners:
-                            errors.append(
-                                f"term {row_id} finding links lack reciprocal passed evidence: "
-                                + ", ".join(missing_owners)
-                            )
+                            errors.extend(missing_finding_support(
+                                f"term {row_id}", missing_owners, row_units,
+                                source_binding_context, coverage_anchor_ids_by_unit,
+                            ))
 
                     terminology = claims.get("terminology_inventory")
                     if not isinstance(terminology, dict):
@@ -8771,10 +8842,10 @@ def _collect_review_errors(
                                 mapped_findings - support["finding_owners"]
                             )
                             if missing_owners:
-                                errors.append(
-                                    f"{row_label} finding links lack reciprocal passed evidence: "
-                                    + ", ".join(missing_owners)
-                                )
+                                errors.extend(missing_finding_support(
+                                    row_label, missing_owners, row_units,
+                                    source_binding_context, coverage_anchor_ids_by_unit,
+                                ))
                             if collection_name == "mechanics":
                                 if row.get("status") == "checked_clean_group" and not support[
                                     "absence_anchor_ids"

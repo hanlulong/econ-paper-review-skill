@@ -88,6 +88,15 @@ class StatRecomputeTests(unittest.TestCase):
         self.assertEqual(self.check(**check, tolerance="0.01")["status"], "mismatch")
         self.assertEqual(self.check(**check, tolerance="0.1")["status"], "match")
 
+    def test_the_output_says_what_decided_the_status(self) -> None:
+        check = {"type": "t_from_beta_se", "beta": "0.034", "se": "0.012"}
+        rounding = "rounding of the printed digits"
+        self.assertEqual(self.check(**check, reported="2.91")["tolerance"], rounding)
+        self.assertEqual(self.check(**check, reported="2.91", tolerance="0.1")["tolerance"], "0.1")
+        self.assertIsNone(self.check(**check)["tolerance"])
+        interval = {"type": "ci_from_beta_se", "beta": "0.034", "se": "0.012", "critical_value": 1.96}
+        self.assertEqual(self.check(**interval, reported=["0.010", "0.058"])["tolerance"], rounding)
+
     def test_mismatch_says_when_the_input_may_be_the_reason(self) -> None:
         exact = self.check(type="t_from_beta_se", beta=0.034, se=0.012, reported=2.91)
         self.assertEqual(exact["status"], "mismatch")
