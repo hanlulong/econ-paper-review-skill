@@ -815,6 +815,11 @@ class FailingStateTests(PreflightTestCase):
         ]}
         self.assertIn("no comment behind its principal concerns is critical or major", " ".join(notes(named, rejected, minor)))
         self.assertEqual(notes(named, rejected, major), [])
+        # A comment that the author set aside may carry the Reject beside a minor concern.
+        cited = {**rejected, "support_mappings": [
+            {"target_type": "posture_rationale", "claim_ids": ["CLM-01"], "finding_ids": ["DATA-02"]},
+        ]}
+        self.assertEqual(notes(named, cited, minor, [{"id": "DATA-02", "severity": "major"}]), [])
         self.assertIn("the author set aside a critical or major comment", " ".join(notes(named, synthesis("accept"), [], major)))
         self.assertEqual(notes(named, synthesis("accept"), [], minor), [])
 

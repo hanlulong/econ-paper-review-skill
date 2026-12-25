@@ -146,7 +146,7 @@ class DesignLensTests(unittest.TestCase):
             "whether regressor times error is correlated across units",
             "usually cause that only if the regressor also moves together within the group, and not if fixed effects absorb them",
             # A trial in chosen villages must not be told to cluster on the village because effects could vary.
-            "but only if the groups are a sample and the claim covers the ones not drawn",
+            "but as a rule only if the groups are a sample and the claim covers the ones not drawn",
             # Ordinary panels: the views share a minimum and can differ above it.
             "When treatment lasts, as in most panels, both views support the same minimum",
             "a lasting state policy calls for the state, not the state-year",

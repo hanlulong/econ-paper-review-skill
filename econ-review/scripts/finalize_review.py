@@ -38,7 +38,7 @@ from generate_reports import (  # noqa: E402
     detail_block,
     repair_overlap,
 )
-from round_reconciliation import printed_writing_audit, set_aside_comments  # noqa: E402
+from round_reconciliation import printed_writing_audit, rejection_grounds, set_aside_comments  # noqa: E402
 from trust_spine import pdf_sources, validate_pdf_ingestions  # noqa: E402
 from validate_review import crash_errors, unusable_file_errors, validate_review  # noqa: E402
 from review_timing import STATE_NAME as TIMING_STATE_NAME, finish_delivery_for_finalizer  # noqa: E402
@@ -530,7 +530,7 @@ def posture_notes(
     """Point to a recommendation that its own grounds may not support."""
 
     posture = synthesis.get("review_posture")
-    weighty = {"critical", "major"}
+    weighty, set_aside = {"critical", "major"}, list(set_aside)
     if posture == "accept" and any(row.get("severity") in weighty for row in set_aside):
         return [
             "synthesis recommends Accept, but the author set aside a critical or major comment; if the paper still "
@@ -541,7 +541,7 @@ def posture_notes(
         severities.get(finding_id) for row in synthesis.get("principal_concerns") or []
         for finding_id in row.get("finding_ids") or []
     }
-    if posture == "reject" and grounds and not grounds & weighty:
+    if posture == "reject" and grounds and not grounds & weighty and not rejection_grounds(synthesis, set_aside):
         return [
             "synthesis recommends Reject, but no comment behind its principal concerns is critical or major; "
             "correct the severities or the recommendation"
