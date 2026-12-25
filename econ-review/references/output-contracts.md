@@ -293,7 +293,7 @@ For each item include:
 - `Action`: `minimum_repair`, then `fix.how`. Write `fix.how` so that a reference such as "the first option" points into `minimum_repair`;
 - `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it;
 - `Claim`: whether the repair narrows the claim, and `fix.claim_narrowing_alternative` as the narrower wording;
-- prerequisite items. A dependency means that the repair cannot be finished before the other one, including when it reports a number that the other one will recompute;
+- prerequisite items, following the computation: a repair that reports results of a new solution or estimate depends on the item that changes it. An error that can be corrected now has no prerequisite, even if later analysis may change the number again; say so in `fix.how`;
 - estimated effort (`minutes`, `hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
 - decisive completion evidence;
 - objection preempted and publishability payoff;

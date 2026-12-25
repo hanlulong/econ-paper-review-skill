@@ -77,6 +77,7 @@ Editing-channel comments use this compact correction form by default. If an appa
 ## Tone and title rules
 
 - Describe the manuscript object, not the authors' competence or intent.
+- Give the title the certainty of the comment. If the body says that the shock may be 100 times too large, the title does not say that it is.
 - Use consequence-centered titles; avoid `invalid`, `incorrect`, `severe`, `fatal`, `obvious`, and `fundamental` unless the state is formally proven.
 - Do not begin with generic boilerplate such as `As written`, `There seems to be an issue`, or `The document would benefit from`.
 - Avoid courtroom phrases such as `the strongest author-side defense` and `supports that defense only to this extent`.
@@ -89,6 +90,8 @@ Editing-channel comments use this compact correction form by default. If an appa
 ## Repair and scanability rules
 
 - Put the primary repair before optional strengthening.
+- If your own calculation already answers the test you would ask for, give the answer and its assumptions instead of posing the test.
+- In a short manuscript, group small points of the same kind, such as undefined symbols or missing units, in one comment.
 - If a repair contains more than three actions, separate minimum repair, decisive check, and optional strengthening.
 - Require a resolution condition for every critical or major comment.
 - Keep record inventories, derivations, and search logs in evidence artifacts; cite representative examples in the comment.

@@ -79,6 +79,8 @@ Use this order:
 5. `Is the argument convincing?`: which links work, which remain provisional, and what would change the assessment.
 6. `Closest literature and key differences`, when material verified comparisons exist: what each distinct prior work establishes, the meaningful overlap and difference, whether the manuscript's contribution claim survives, and the minimum fair reframing. Mention each intellectual work once and place this section immediately before the detailed comments.
 
+Name the strongest verified consequence in the opening, with its number: the corrected p-value, or the 3.4 percent that the abstract gives as 34. When a critical finding puts a result in doubt, no strength, assessment, or comment may say that the paper "establishes" or "shows" that result; write that it reports it. Let the length follow the paper: a manuscript of a few hundred words gets a short review that leads with what changes its conclusion.
+
 Do not imitate any one journal's stock opening or word limit. The transferable standard is accurate reconstruction, decisive prioritization, constructive specificity, and a clear claim-evidence judgment.
 
 ## 5. Set a posture
@@ -96,7 +98,7 @@ When the main effect is not identified, say why the recommendation is not the ne
 
 ## 6. Apply the signature test
 
-Ask: flaws and all, is there a real paper here that advances understanding? State what is genuinely strong. Do not use a token compliment; identify the actual asset, insight, design, data, or result worth preserving.
+Ask: flaws and all, is there a real paper here that advances understanding? State what is genuinely strong. Do not use a token compliment; identify the actual asset, insight, design, data, or result worth preserving. A strength is a reason to value the paper. That an equation or a number is stated clearly enough for its error to be found is not a strength. If the paper has only one, name one.
 
 ## 7. Enforce publication value
 

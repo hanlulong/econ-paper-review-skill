@@ -65,6 +65,17 @@ For a derivation-based finding, preserve enough source and reviewer work for ano
 
 For every data-related candidate, record whether it is avoidable handling, an inherent limit paired with claim overreach, an inherent and properly bounded limit, or unclear. Remove the third category from active findings. For unavoidable limits paired with overclaim, verify that the requested remedy narrows or clarifies the claim rather than demands unavailable data.
 
+### Follow each repair literally
+
+Read `minimum_repair`, `fix.how`, and `resolved_when` as an author would who does exactly what they say. Correct or drop an instruction that:
+
+- would put an error into the paper. Interest on domestic debt, for example, is a transfer from the government to households: it enters the government budget but not the aggregate resource constraint;
+- asks for a test whose result would have another explanation. Name that explanation, or choose a test that rules it out;
+- asks for an answer that your own computation already gives. State the answer and what it assumes, and ask the author to confirm it;
+- can be met without fixing the problem, or cannot be met after fixing it.
+
+State the assumptions behind any reviewer simulation or rough calculation in the comment itself, and do not present as fact what the paper does not say.
+
 ## 2. Verify negative claims
 
 For “the paper does not…” or “the authors fail to…” claims:
@@ -100,6 +111,9 @@ Open every named source. Confirm metadata and the exact claim attributed. Do not
 - Every critical issue must be potentially dispositive, essential, and P0; no lower-severity item may precede it within P0 or serve as a lower-severity prerequisite that breaks the global order.
 - Every P0/P1/P2 item must map to an active finding, and every active finding must appear in the fix plan.
 - Dismissed or refuted findings must not appear as recommendations.
+- Read the opening, the literature section, and all comments together once. No comment may rely on a number that another calls wrong, give advice that conflicts with another, or date a study differently.
+- When candidates were merged, the distinct point of each survives in the retained comment, or its disposition says why it was dropped.
+- A plan item that reports results of a new solution or estimate lists the item that produces it as a dependency.
 - Counts and posture must agree across `run.json`, `report.md`, and `findings.json`.
 - Full mode must include a complete `evidence/coverage.md` matrix and satisfy the recorded comment policy without truncating verified issues. Author-facing channel capacities never authorize stopping discovery or omitting an active finding; unresolved overflow pauses completion.
 - Full-mode coverage must record reader clarity, cross-section claim consistency, terminology/variable definitions, data-limitation fairness, review tone, and writing/typographical passes.
