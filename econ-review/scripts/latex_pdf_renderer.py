@@ -362,6 +362,8 @@ def _math_span(text: str, index: int) -> tuple[str, int] | None:
     start = index + len(opener)
     end = _find_closing(text, closer, start)
     if end <= start:
+# After two letters: ``X'X`` is a matrix product and ``f'`` a derivative.
+APOSTROPHE = re.compile(r"(?<=[^\W\d_]{2})'(?=[^\W\d_])|^'(?=s\b)|(?<=[^\W\d_]s)'(?!\w)")
         return None
     content = text[start:end]
     after = end + len(closer)
@@ -419,26 +421,40 @@ def _emphasis_opens(text: str, start: int, end: int) -> bool:
     """Whether the ``*`` or ``_`` run at start:end can open emphasis.
 
     A star attached to a number or word (``0.031***``), or one that stands
-    alone as in a table note (``** p<0.05``), is part of the text.
+    alone as in a table note (``** p<0.05``), is part of the text.  So are the
+    marks of an unmarked formula: the star of ``p^*`` and the underscore of
+    ``∑_{i=1}``.
     """
     before, after = text[start - 1:start], text[end:end + 1]
-    if not after or after.isspace() or after in "),.;:]!?":
+    if not after or after.isspace() or after in "),.;:]!?" or before == "^":
         return False
     if text[start] == "_":
-        return not before.isalnum()
+        return not before.isalnum() and after != "{"
     return not before or not (_is_word(before) or _after_number(text, start))
 
 
 def _emphasis_closes(text: str, start: int, end: int) -> bool:
     before, after = text[start - 1:start], text[end:end + 1]
-    if before.isspace():
+    if before.isspace() or before == "^":
         return False
     if text[start] == "_":
-        return not after.isalnum()
+        return not after.isalnum() and after != "{"
     return before.isalnum() or not after or not _is_word(after)
 
 
-def _emphasis_end(text: str, index: int, size: int, *, quoted: bool) -> int:
+def _quotation_opens(text: str, index: int, straight: bool) -> bool:
+    """Whether the character at *index* opens a quotation inside the text."""
+    if text[index] != '"':
+        return text[index] == "“"
+    return (
+        not straight and '"' in text[index + 1:] and text[index + 1] != " "
+        and (index == 0 or text[index - 1] in " ([—–-/")
+    )
+
+
+def _emphasis_end(
+    text: str, index: int, size: int, *, quoted: bool, curly: int = 0, straight: bool = False,
+) -> int:
     """Return the start of the marks that close a run of *size*, or -1.
 
     Bold titles can contain starred estimates.  A run right after a number
@@ -449,7 +465,16 @@ def _emphasis_end(text: str, index: int, size: int, *, quoted: bool) -> int:
     fallback = -1
     position = index + size
     while position < len(text):
-        if text[position] != marker:
+        character = text[position]
+        if _quotation_opens(text, position, straight):
+            inner += 1
+            straight = straight or character == '"'
+        elif character == "”" or (character == '"' and straight):
+            if inner == 0 and depth:
+                return fallback
+            inner = max(0, inner - 1)
+            straight = straight and character != '"'
+        if character != marker:
             span = _math_span(text, position) or _code_span(text, position)
             position = span[1] if span else position + (2 if text[position] == "\\" else 1)
             continue
@@ -464,10 +489,16 @@ def _emphasis_end(text: str, index: int, size: int, *, quoted: bool) -> int:
             if length == size and (size != 2 or not after_number):
                 return position
             if fallback < 0 and length >= size and (size == 2 or not after_number):
+
+    Emphasis never crosses the edge of a quotation, of which *curly* and
+    *straight* say whether one is open.  In “x^*” and “y^*” the two stars
+    belong to two quotations, so they cannot be a pair.
                 fallback = end - size
         elif length == size and _emphasis_opens(text, position, end):
             break
+    depth = curly + straight
         position = end
+    inner = 0
     return fallback
 
 
@@ -476,6 +507,9 @@ def _label_end(text: str, start: int) -> int:
     depth = 0
     index = start
     while index < len(text):
+        if inner:
+            position = end
+            continue
         span = _math_span(text, index) or _code_span(text, index)
         if span:
             index = span[1]
@@ -526,7 +560,9 @@ def _bare_url(text: str, index: int) -> str:
 def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
     """Split inline Markdown into the pieces that both PDF renderers print.
 
-    Text inside quotation marks is treated as quoted.
+    Text inside quotation marks is treated as quoted.  The reviewer's own
+    straight quotation marks and apostrophes print as curly ones; those inside
+    a quotation stay as the manuscript has them.
     """
     text = _strip_html_tags(text)
     tokens: list[InlineToken] = []
@@ -536,7 +572,10 @@ def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
 
     def add(kind: str, content: str, *, url: str = "", source: str = "") -> None:
         if plain:
-            tokens.append(InlineToken("text", "".join(plain), quoted=in_quote))
+            words = "".join(plain)
+            if not in_quote:
+                words = APOSTROPHE.sub("’", words)
+            tokens.append(InlineToken("text", words, quoted=in_quote))
             plain.clear()
         if content:
             url = percent_encode(url, safe="!#%&'()*+,/:;=?@[]~")
@@ -564,7 +603,9 @@ def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
             size = end - index
             closing = -1
             if size <= (3 if character == "*" else 2) and _emphasis_opens(text, index, end):
-                closing = _emphasis_end(text, index, size, quoted=in_quote)
+                closing = _emphasis_end(
+                    text, index, size, quoted=in_quote, curly=curly, straight=straight,
+                )
             if closing >= 0:
                 content = text[end:closing]
                 add("emphasis" if size == 1 else "strong", f"*{content}*" if size == 3 else content)
@@ -605,11 +646,8 @@ def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
             plain.append(ENTITY_TEXT[entity.group(1)])
             index = entity.end()
             continue
-        if character == "“" or (
-            character == '"' and not straight and '"' in text[index + 1:]
-            and text[index + 1] != " " and (index == 0 or text[index - 1] in " ([—–-/")
-        ):
-            plain.append(character)
+        if _quotation_opens(text, index, straight):
+            plain.append(character if in_quote else "“")
             add("text", "")
             curly += character == "“"
             straight = straight or character == '"'
@@ -619,7 +657,7 @@ def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
             straight = straight and character != '"'
             plain.append(character)
         else:
-            plain.append(character)
+            plain.append(character if quoted or curly or straight else "”")
         index += 1
     in_quote = quoted or curly > 0 or straight
     add("text", "")

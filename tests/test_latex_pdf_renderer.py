@@ -216,6 +216,42 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
             "> The treatment is assigned at the cutoff.\n\n"
             "It sets p<c in the text and p>c in the code, with a<b>c.\n\n"
             "```\nif a <b> c\n```\n"
+    def test_emphasis_never_crosses_a_quotation_mark(self) -> None:
+        for text in (
+            "Replace “the price p_t^*” with “the price p_t^*” in both places.",
+            "Replace “the markup of m*” with “the optimal markup m*” in both places.",
+            "Replace “the _pre period” with “the pre_ period” in both places.",
+            'Replace "the markup of m*" with "the optimal markup m*" in both places.',
+        ):
+            with self.subTest(text=text):
+                tokens = MODULE.inline_tokens(text)
+                self.assertEqual({token.kind for token in tokens} - {"text"}, set())
+                words = "".join(token.text for token in tokens)
+                self.assertEqual(
+                    words.replace("“", '"').replace("”", '"'),
+                    text.replace("“", '"').replace("”", '"'),
+                )
+        self.assertEqual(
+            MODULE.render_inline("*the “x*” price* and “the _post_ period”"),
+            r"\emph{the “x*” price} and “the \emph{post} period”",
+        )
+
+    def test_the_reviewers_quotation_marks_are_curly_and_the_papers_are_not_changed(self) -> None:
+        for text, expected in (
+            ('The paper\'s "main" claim', "The paper’s “main” claim"),
+            ('The firms\' "don\'t" is said', "The firms’ “don't” is said"),
+            ('It says “the "main" claim”', 'It says “the "main" claim”'),
+            ("X'X and f'(x) and y'", "X'X and f'(x) and y'"),
+            ('Code `a = "x"` and $x\'$', "Code a = \"x\" and x'"),
+        ):
+            with self.subTest(text=text):
+                words = "".join(token.text for token in MODULE.inline_tokens(text))
+                self.assertEqual(words, expected)
+        literal = 'the "main" claim isn\'t'
+        (token,) = [token for token in MODULE.inline_tokens(f"“{literal}”") if token.text.startswith("the")]
+        self.assertTrue(token.quoted)
+        self.assertEqual("".join(token.text for token in MODULE.inline_tokens(literal, quoted=True)), literal)
+
         )
 
         self.assertIn(r"Pairs $\sum_{i<j} w_{ij}$ count once. \textbf{The core sentence.}", rendered)
