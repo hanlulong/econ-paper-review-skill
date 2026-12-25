@@ -30,6 +30,7 @@ from latex_pdf_renderer import (  # noqa: E402
     RenderProfile,
     ReviewDocument,
     SUPPORTED_RENDERERS as LATEX_RENDERERS,
+    inline_tokens,
     render_review_pdf,
     select_healthy_renderer,
 )
@@ -408,41 +409,39 @@ def document_entries(review_dir: Path) -> list[DocumentEntry]:
 
 
 def _clean_text(value: str) -> str:
-    return (
-        value.replace("\u2011", "-")
-        .replace("\u2012", "-")
-        .replace("\u2013", "-")
-        .replace("\u2014", "-")
-        .replace("\u2212", "-")
-        .replace("\u00a0", " ")
-    )
+    """Write a hyphen for any dash or minus sign that the font cannot print."""
+    face = getattr(pdfmetrics.getFont(FONT_STATE.body), "face", None)
+    glyphs = getattr(face, "charToGlyph", {})
+    for character in "\u2011\u2012\u2013\u2014\u2212":
+        if ord(character) not in glyphs:
+            value = value.replace(character, "-")
+    return value.replace("\u00a0", " ")
 
 
-def inline_markup(value: str, fonts: FontSet) -> str:
+def inline_markup(
+    value: str, fonts: FontSet, *, quoted: bool = False, linked: bool = False
+) -> str:
     """Convert a deliberately small, safe Markdown inline subset."""
-    value = _clean_text(value).strip()
-    escaped = html.escape(value, quote=True)
-    escaped = re.sub(
-        r"\[([^\]]+)\]\((https?://[^\s)]+)\)",
-        r'<link href="\2" color="#2457A6">\1</link>',
-        escaped,
-    )
-    # Relative report links cannot be opened reliably from a standalone PDF.
-    # Show a clean label; the same documents remain reachable through the TOC
-    # and outline instead of leaking raw Markdown syntax.
-    escaped = re.sub(
-        r"(?<!!)\[([^\]]+)\]\((?!https?://)[^)]+\)",
-        r"\1",
-        escaped,
-    )
-    escaped = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
-    escaped = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<i>\1</i>", escaped)
-    escaped = re.sub(
-        r"`([^`\n]+)`",
-        lambda match: f'<font name="{fonts.mono}">{match.group(1)}</font>',
-        escaped,
-    )
-    return escaped
+    output: list[str] = []
+    for token in inline_tokens(_clean_text(value).strip(), quoted=quoted):
+        if token.kind in {"strong", "emphasis", "link"}:
+            content = inline_markup(
+                token.text, fonts, quoted=token.quoted, linked=linked or token.kind == "link"
+            )
+        else:
+            content = html.escape(token.source if token.kind == "math" else token.text, quote=True)
+        # Relative report links cannot be opened from a standalone PDF, so they
+        # carry no address and print as a plain label.
+        if token.url and not linked:
+            content = f'<link href="{html.escape(token.url, quote=True)}" color="#2457A6">{content}</link>'
+        elif token.kind == "strong":
+            content = f"<b>{content}</b>"
+        elif token.kind in {"emphasis", "image"}:
+            content = f"<i>{content}</i>"
+        elif token.kind == "code":
+            content = f'<font name="{fonts.mono}">{content}</font>'
+        output.append(content)
+    return "".join(output)
 
 
 def styles(fonts: FontSet) -> dict[str, ParagraphStyle]:
@@ -524,7 +523,7 @@ def heading_paragraph(
 
 def _table_row(line: str) -> list[str]:
     stripped = line.strip().strip("|")
-    return [cell.strip() for cell in re.split(r"(?<!\\)\|", stripped)]
+    return [cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", stripped)]
 
 
 def _is_table_divider(line: str) -> bool:
@@ -580,7 +579,9 @@ def markdown_table(
 
 
 def quote_block(text: str, style_map: dict[str, ParagraphStyle], width: float) -> Table:
-    quote = Paragraph(inline_markup(text, FONT_STATE).replace("\n", "<br/>"), style_map["quote"])
+    quote = Paragraph(
+        inline_markup(text, FONT_STATE, quoted=True).replace("\n", "<br/>"), style_map["quote"]
+    )
     table = Table([[quote]], colWidths=[width - 18], hAlign="LEFT")
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F2F6FA")),
@@ -735,10 +736,11 @@ def markdown_flowables(
             math_lines = [stripped]
             index += 1
             terminator = "$$" if stripped.startswith("$$") else "\\]"
-            while index < len(lines) and not lines[index].strip().endswith(terminator):
+            closed = len(stripped) > 2 and stripped.endswith(terminator)
+            while not closed and index < len(lines) and not lines[index].strip().endswith(terminator):
                 math_lines.append(_clean_text(lines[index]))
                 index += 1
-            if index < len(lines):
+            if not closed and index < len(lines):
                 math_lines.append(_clean_text(lines[index]))
                 index += 1
             flowables.append(Preformatted("\n".join(math_lines), style_map["code"], maxLineLength=100))

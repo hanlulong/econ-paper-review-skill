@@ -82,7 +82,7 @@ Editing-channel comments use this compact correction form by default. If an appa
 - Do not begin with generic boilerplate such as `As written`, `There seems to be an issue`, or `The document would benefit from`.
 - Avoid courtroom phrases such as `the strongest author-side defense` and `supports that defense only to this extent`.
 - Preserve uppercase acronyms, proper names, exhibit labels, and mathematical symbols. Never create prose by lowercasing a title.
-- Delimit reviewer-authored mathematics explicitly, for example `$R_b$` and `$b_j$`. Do not alter a verified source span merely to add delimiters; keep its evidence representation and let the renderer handle unambiguous legacy notation.
+- Delimit reviewer-authored mathematics explicitly, for example `$R_b$` and `$b_j$`. Do not alter a verified source span merely to add delimiters: the PDF prints a quotation as written and typesets only the math that the source delimits.
 - Reserve venue-tier language for posture calibration and an explicitly requested `editing-comments.md` journal-fit addendum; do not insert it into detailed comments.
 - Vary length and cadence by severity; do not force every comment through one paragraph mold.
 - Prefer collegial, direct sentences over audit narration. The report should sound like advice from an engaged referee, not output from a validation engine.

@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, time as datetime_time, timezone
 from pathlib import Path
 from typing import Mapping, Sequence
-from urllib.parse import urlsplit
+from urllib.parse import quote as percent_encode, urlsplit
 
 
 DEFAULT_TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "review-report-template.tex"
@@ -35,7 +35,16 @@ NAVIGATION_BLOCK = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-HTML_TAG = re.compile(r"</?[A-Za-z][^>]*>")
+# Only real element names with quoted attributes, on one line.  Anything looser
+# reads ``i<j`` or ``p<c`` as a tag and deletes the text up to the next ``>``.
+HTML_TAG = re.compile(
+    r"</?(?P<name>a|b|big|blockquote|br|center|code|col|colgroup|dd|del|details|div|dl|dt|em|figcaption|"
+    r"figure|font|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|pre|s|section|small|span|strong|sub|summary|sup|"
+    r"table|tbody|td|tfoot|th|thead|tr|tt|u|ul)"
+    r"(?:[ \t]+[A-Za-z][A-Za-z0-9-]*=(?:\"[^\"\n]*\"|'[^'\n]*'))*[ \t]*/?>",
+    re.IGNORECASE,
+)
+HTML_ONLY_LINE = re.compile(rf"(?:{HTML_TAG.pattern.replace('?P<name>', '?:')}\s*)+", re.IGNORECASE)
 HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 LIST_ITEM = re.compile(r"^(?P<indent>[ \t]*)(?P<marker>[-+*]|\d+[.)])[ \t]+(?P<body>.+)$")
 TASK_ITEM = re.compile(r"^\[(?P<state>[ xX])\][ \t]+(?P<body>.+)$")
@@ -270,17 +279,359 @@ def _tex_escape(text: str) -> str:
     return "".join(replacements.get(character, character) for character in text)
 
 
+# Where a web address or a long unspaced formula may continue on the next line:
+# after an operator or punctuation, or inside a run of more than 16 letters.
+# Without these the line runs into the margin and the PDF is refused.
+BREAK_POINT = re.compile(
+    r"(?<=[=+*/,;:&?.-])(?=[^\s=+*/,;:&?.-])|(?<=_)(?=[A-Za-z]{2})|(?<=[^\W_]{16})(?=[^\W_])"
+)
+LONG_WORD = re.compile(r"\S{40,}")
+# A justified line without spaces cannot stretch, so a break there also lets
+# the line end short.  The two glues cancel when no break is taken.
+SOFT_BREAK = r"\nobreak\hskip0pt plus5em\allowbreak\hskip0pt plus-5em{}"
+
+
+def _tex_breakable(word: str) -> str:
+    """Escape one long literal word and let it break across lines."""
+    return SOFT_BREAK.join(_tex_text(piece, literal=True) for piece in BREAK_POINT.split(word))
+
+
+def _tex_quoted(text: str) -> str:
+    """Escape quoted text exactly as written."""
+    output: list[str] = []
+    position = 0
+    for match in LONG_WORD.finditer(text):
+        output.append(_tex_text(text[position:match.start()], literal=True))
+        output.append(_tex_breakable(match.group(0)))
+        position = match.end()
+    output.append(_tex_text(text[position:], literal=True))
+    return "".join(output)
+
+
+def _tex_text(text: str, *, literal: bool = False) -> str:
+    """Escape visible text and stop font ligatures from changing characters.
+
+    The text fonts turn ``"`` into a closing quotation mark and ``<<`` into a
+    guillemet.  *literal* text, a quotation, also keeps its typed dashes and
+    quotation marks, so a correction to one of them stays visible.
+    """
+    pairs = "-`'<>," if literal else "<>,"
+    escaped = re.sub(rf"([{pairs}])(?=\1)", r"\1{\\kern0pt}", _tex_escape(text))
+    return escaped.replace('"', r"\textquotedbl{}")
+
+
+def _tex_url(url: str) -> str:
+    """Escape an encoded link target so that the PDF opens exactly this address."""
+    return re.sub(r"[%#&_]", r"\\\g<0>", url).replace("~", r"\string~")
+
+
+@dataclass(frozen=True)
+class InlineToken:
+    """One piece of inline Markdown, as both PDF renderers read it.
+
+    ``kind`` is text, math, code, strong, emphasis, link, url, or image.  The
+    ``text`` of a strong, emphasis, or link token is Markdown to parse again.
+    ``quoted`` marks words quoted from the manuscript.  ``url`` is percent
+    encoded, because a PDF link holds ASCII only.
+    """
+
+    kind: str
+    text: str
+    url: str = ""
+    source: str = ""
+    quoted: bool = False
+
+
+AMOUNT = re.compile(r"\.?\d[^\\^_=]*")
+# Old journal addresses contain ``<`` and ``>`` themselves (``14:5<563::AID-JAE>``).
+ANGLE_TARGET = re.compile(r"[ \t]*<([^<>\n]*|\S*?)>(?=(?:\s+\"[^\"]*\")?\s*\))")
+TARGET_END = re.compile(r"(?:\s+\"[^\"]*\")?\s*\)")
+RELATIVE_TARGET = re.compile(r"#\S+|\.{0,2}/\S+|[^\s#]+\.[A-Za-z][A-Za-z0-9]{0,4}(?:#\S*)?")
+ANGLE_URL = re.compile(r"<((?:https?://|mailto:)[^\s<>]+)>", re.IGNORECASE)
+ENTITY = re.compile(r"&(lt|gt|amp|quot|nbsp);")
+ENTITY_TEXT = {"lt": "<", "gt": ">", "amp": "&", "quot": '"', "nbsp": " "}
+BARE_URL = re.compile(r"https?://[!-;=?-_a-~]+", re.IGNORECASE)
+
+
+def _math_span(text: str, index: int) -> tuple[str, int] | None:
+    """Return the content and end of explicit math that opens at *index*."""
+    opener = next((mark for mark in ("\\(", "$$", "$") if text.startswith(mark, index)), None)
+    if opener is None:
+        return None
+    closer = "\\)" if opener == "\\(" else opener
+    start = index + len(opener)
+    end = _find_closing(text, closer, start)
+    if end <= start:
+        return None
+    content = text[start:end]
+    after = end + len(closer)
+    if closer == "$" and text[after:after + 1].isdigit() and AMOUNT.fullmatch(content):
+        # ``$20,000-$30,000`` is money, but ``$-$0.8`` and ``$<$0.05`` are math.
+        return None
+    if closer == "$" and (content[0].isspace() or content[-1].isspace() or content[-1] in "([“"):
+        return None
+    return content, after
+
+
+def _code_span(text: str, index: int) -> tuple[str, int] | None:
+    """Return the content and end of a code span that opens at *index*."""
+    if text[index] != "`" or text[index - 1:index] == "`":
+        return None
+    size = len(text) - index - len(text[index:].lstrip("`"))
+    closing = re.compile(rf"(?<!`)`{{{size}}}(?!`)").search(text, index + size)
+    return (text[index + size:closing.start()], closing.end()) if closing else None
+
+
+def _strip_html_tags(text: str) -> str:
+    """Drop HTML tags from prose; math, code, and every other ``<`` survive."""
+    if "<" not in text:
+        return text
+    output: list[str] = []
+    index = 0
+    while index < len(text):
+        tag = HTML_TAG.match(text, index)
+        # ``a<b>c`` without a closing ``</b>`` is a pair of inequalities.
+        if tag and (len(tag.group("name")) > 1 or f"</{tag.group('name')}>" in text):
+            output.append(" " if tag.group("name").lower() == "br" else "")
+            index = tag.end()
+            continue
+        span = _math_span(text, index) or _code_span(text, index)
+        end = span[1] if span else index + (2 if text[index] == "\\" else 1)
+        output.append(text[index:end])
+        index = end
+    return "".join(output)
+
+
+def _is_word(character: str) -> bool:
+    # Chinese and Japanese put no spaces around emphasis, so their characters
+    # do not count as the inside of a word.
+    return character.isalnum() and ord(character) < 0x2E80
+
+
+def _after_number(text: str, index: int) -> bool:
+    """Whether the mark at *index* follows a number, as a significance star does."""
+    before = text[index - 1:index]
+    # A Greek letter names a coefficient: ``β** for men``.
+    return before.isdigit() or "\u0370" <= before <= "\u03ff" or (before != "" and before in ")]}%$")
+
+
+def _emphasis_opens(text: str, start: int, end: int) -> bool:
+    """Whether the ``*`` or ``_`` run at start:end can open emphasis.
+
+    A star attached to a number or word (``0.031***``), or one that stands
+    alone as in a table note (``** p<0.05``), is part of the text.
+    """
+    before, after = text[start - 1:start], text[end:end + 1]
+    if not after or after.isspace() or after in "),.;:]!?":
+        return False
+    if text[start] == "_":
+        return not before.isalnum()
+    return not before or not (_is_word(before) or _after_number(text, start))
+
+
+def _emphasis_closes(text: str, start: int, end: int) -> bool:
+    before, after = text[start - 1:start], text[end:end + 1]
+    if before.isspace():
+        return False
+    if text[start] == "_":
+        return not after.isalnum()
+    return before.isalnum() or not after or not _is_word(after)
+
+
+def _emphasis_end(text: str, index: int, size: int, *, quoted: bool) -> int:
+    """Return the start of the marks that close a run of *size*, or -1.
+
+    Bold titles can contain starred estimates.  A run right after a number
+    therefore closes bold only when no clearer one follows.  In a quotation it
+    leaves every mark in place, because the stars may be the author's estimate.
+    """
+    marker = text[index]
+    fallback = -1
+    position = index + size
+    while position < len(text):
+        if text[position] != marker:
+            span = _math_span(text, position) or _code_span(text, position)
+            position = span[1] if span else position + (2 if text[position] == "\\" else 1)
+            continue
+        end = position
+        while end < len(text) and text[end] == marker:
+            end += 1
+        length = end - position
+        after_number = marker == "*" and _after_number(text, position)
+        if _emphasis_closes(text, position, end):
+            if after_number and quoted:
+                return -1
+            if length == size and (size != 2 or not after_number):
+                return position
+            if fallback < 0 and length >= size and (size == 2 or not after_number):
+                fallback = end - size
+        elif length == size and _emphasis_opens(text, position, end):
+            break
+        position = end
+    return fallback
+
+
+def _label_end(text: str, start: int) -> int:
+    """Return the ``]`` that closes a link label, or -1; brackets may nest."""
+    depth = 0
+    index = start
+    while index < len(text):
+        span = _math_span(text, index) or _code_span(text, index)
+        if span:
+            index = span[1]
+            continue
+        if text[index] == "]":
+            if depth == 0:
+                return index
+            depth -= 1
+        elif text[index] == "[":
+            depth += 1
+        index += 2 if text[index] == "\\" else 1
+    return -1
+
+
+def _link_target(text: str, start: int) -> tuple[str, int] | None:
+    """Parse ``<url>)`` or ``url)`` at *start*; return the address and the end."""
+    angled = ANGLE_TARGET.match(text, start)
+    if angled:
+        url, index = angled.group(1), angled.end()
+    else:
+        index = start
+        depth = 0
+        while index < len(text) and not text[index].isspace():
+            if text[index] == "(":
+                depth += 1
+            elif text[index] == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+            index += 2 if text[index] == "\\" else 1
+        if depth:
+            return None
+        url = text[start:index]
+    closing = TARGET_END.match(text, index)
+    return (re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", url), closing.end()) if closing else None
+
+
+def _bare_url(text: str, index: int) -> str:
+    match = BARE_URL.match(text, index)
+    if not match or text[index - 1:index].isalnum():
+        return ""
+    url = match.group(0)
+    while url[-1] in ".,;:!?'\"*])}" and not (url[-1] == ")" and url.count("(") >= url.count(")")):
+        url = url[:-1]
+    return url if _valid_external_url(url) else ""
+
+
+def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
+    """Split inline Markdown into the pieces that both PDF renderers print.
+
+    Text inside quotation marks is treated as quoted.
+    """
+    text = _strip_html_tags(text)
+    tokens: list[InlineToken] = []
+    plain: list[str] = []
+    curly = 0
+    straight = False
+
+    def add(kind: str, content: str, *, url: str = "", source: str = "") -> None:
+        if plain:
+            tokens.append(InlineToken("text", "".join(plain), quoted=in_quote))
+            plain.clear()
+        if content:
+            url = percent_encode(url, safe="!#%&'()*+,/:;=?@[]~")
+            tokens.append(InlineToken(kind, content, url=url, source=source, quoted=in_quote))
+
+    index = 0
+    while index < len(text):
+        in_quote = quoted or curly > 0 or straight
+        character = text[index]
+        math = _math_span(text, index)
+        if math:
+            add("math", math[0], source=text[index:math[1]])
+            index = math[1]
+            continue
+        code = _code_span(text, index)
+        if code and not (in_quote and "'" in code[0]):
+            # In a quotation from a TeX source, `this' is a pair of quotation marks.
+            add("code", code[0])
+            index = code[1]
+            continue
+        if character in "*_":
+            end = index
+            while end < len(text) and text[end] == character:
+                end += 1
+            size = end - index
+            closing = -1
+            if size <= (3 if character == "*" else 2) and _emphasis_opens(text, index, end):
+                closing = _emphasis_end(text, index, size, quoted=in_quote)
+            if closing >= 0:
+                content = text[end:closing]
+                add("emphasis" if size == 1 else "strong", f"*{content}*" if size == 3 else content)
+                index = closing + size
+            else:
+                plain.append(text[index:end])
+                index = end
+            continue
+        if character == "[" or text.startswith("![", index):
+            opening = index + (2 if character == "!" else 1)
+            label_end = _label_end(text, opening)
+            followed = label_end >= 0 and text.startswith("](", label_end)
+            target = _link_target(text, label_end + 2) if followed else None
+            if target:
+                label = text[opening:label_end]
+                external = _valid_external_url(target[0])
+                if character == "!":
+                    add("image", label.strip() or "Figure")
+                    index = target[1]
+                    continue
+                # ``[0.01, 0.05](see Table 3)`` is an interval, not a link.
+                if external or RELATIVE_TARGET.fullmatch(target[0]):
+                    add("link", label, url=target[0] if external else "")
+                    index = target[1]
+                    continue
+        angled = ANGLE_URL.match(text, index)
+        url = angled.group(1) if angled else _bare_url(text, index)
+        if url:
+            add("url", url, url=url)
+            index = angled.end() if angled else index + len(url)
+            continue
+        if character == "\\" and index + 1 < len(text) and text[index + 1] in r"\`*_{}[]()#+-.!$|<>%&":
+            plain.append(text[index + 1])
+            index += 2
+            continue
+        entity = ENTITY.match(text, index)
+        if entity:
+            plain.append(ENTITY_TEXT[entity.group(1)])
+            index = entity.end()
+            continue
+        if character == "“" or (
+            character == '"' and not straight and '"' in text[index + 1:]
+            and text[index + 1] != " " and (index == 0 or text[index - 1] in " ([—–-/")
+        ):
+            plain.append(character)
+            add("text", "")
+            curly += character == "“"
+            straight = straight or character == '"'
+        elif character == "”" or (character == '"' and straight):
+            add("text", "")
+            curly = max(0, curly - (character == "”"))
+            straight = straight and character != '"'
+            plain.append(character)
+        else:
+            plain.append(character)
+        index += 1
+    in_quote = quoted or curly > 0 or straight
+    add("text", "")
+    return tokens
+
+
 def _plain_markdown(text: str) -> str:
-    text = re.sub(r"!\[([^]]*)\]\([^)]+\)", r"\1", text)
-    text = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", text)
-    text = re.sub(r"`([^`]*)`", r"\1", text)
-    text = re.sub(r"(\*\*|__)(.*?)\1", r"\2", text)
-    text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"\1", text)
-    text = re.sub(r"(?<![\w_])_([^_\n]+?)_(?![\w_])", r"\1", text)
-    text = re.sub(r"\$+([^$]+)\$+", r"\1", text)
-    text = text.replace(r"\(", "").replace(r"\)", "")
-    text = text.replace(r"\[", "").replace(r"\]", "")
-    return " ".join(text.split())
+    pieces = [
+        _plain_markdown(token.text) if token.kind in {"strong", "emphasis", "link"} else token.text
+        for token in inline_tokens(text)
+    ]
+    return " ".join("".join(pieces).split())
 
 
 def _safe_math(content: str) -> str:
@@ -339,18 +690,26 @@ def _safe_math(content: str) -> str:
     return content
 
 
+def _can_typeset(content: str) -> bool:
+    try:
+        _safe_math(content)
+    except LatexRenderError:
+        return False
+    return True
+
+
 def _render_plain_text(text: str) -> str:
     """Escape prose while typesetting unmistakable bare math from legacy text."""
     output: list[str] = []
     position = 0
     for match in BARE_MATH_TOKEN.finditer(text):
-        output.append(_tex_escape(text[position:match.start()]))
+        output.append(_tex_text(text[position:match.start()]))
         math = match.group("math")
         math = re.sub(r"^(Var|Cov|Corr)\(", r"\\operatorname{\1}(", math)
         math = re.sub(r"_([A-Za-z]{2,})(?![A-Za-z])", r"_{\\mathrm{\1}}", math)
         output.append("$" + _safe_math(math) + "$")
         position = match.end()
-    output.append(_tex_escape(text[position:]))
+    output.append(_tex_text(text[position:]))
     return "".join(output)
 
 
@@ -373,99 +732,53 @@ def _find_closing(text: str, delimiter: str, start: int) -> int:
         index += len(delimiter)
 
 
-def render_inline(text: str) -> str:
-    """Render the controlled inline Markdown grammar with strict TeX escaping."""
+def render_inline(text: str, *, quoted: bool = False, linked: bool = False) -> str:
+    """Render the controlled inline Markdown grammar with strict TeX escaping.
+
+    In a quotation only math that the source marks as math is typeset, so a
+    correction such as ``B_t`` to ``$B_t$`` shows what the manuscript says.
+    """
     output: list[str] = []
-    plain: list[str] = []
-
-    def flush_plain() -> None:
-        if plain:
-            output.append(_render_plain_text("".join(plain)))
-            plain.clear()
-
-    index = 0
-    while index < len(text):
-        if text.startswith("\\(", index):
-            end = _find_closing(text, "\\)", index + 2)
-            if end >= 0:
-                flush_plain()
-                output.append(r"\(" + _safe_math(text[index + 2:end]) + r"\)")
-                index = end + 2
-                continue
-        if text[index] == "$" and not text.startswith("$$", index):
-            end = _find_closing(text, "$", index + 1)
-            if end > index + 1 and not text[index + 1].isspace() and not text[end - 1].isspace():
-                flush_plain()
-                output.append("$" + _safe_math(text[index + 1:end]) + "$")
-                index = end + 1
-                continue
-        if text[index] == "`":
-            end = _find_closing(text, "`", index + 1)
-            if end >= 0:
-                flush_plain()
-                output.append(r"\texttt{" + _tex_escape(text[index + 1:end]) + "}")
-                index = end + 1
-                continue
-        if text.startswith("**", index) or text.startswith("__", index):
-            marker = text[index:index + 2]
-            end = _find_closing(text, marker, index + 2)
-            if end > index + 2:
-                flush_plain()
-                output.append(r"\textbf{" + render_inline(text[index + 2:end]) + "}")
-                index = end + 2
-                continue
-        if text[index] in "*_":
-            marker = text[index]
-            end = _find_closing(text, marker, index + 1)
-            valid_underscore = marker != "_" or (
-                (index == 0 or not text[index - 1].isalnum())
-                and (end + 1 == len(text) or not text[end + 1].isalnum())
+    for token in inline_tokens(text, quoted=quoted):
+        if token.kind == "text":
+            output.append(
+                _tex_quoted(token.text) if token.quoted else _render_plain_text(token.text)
             )
-            if end > index + 1 and not text[index + 1].isspace() and valid_underscore:
-                flush_plain()
-                output.append(r"\emph{" + render_inline(text[index + 1:end]) + "}")
-                index = end + 1
-                continue
-        if text[index] == "[":
-            label_end = _find_closing(text, "]", index + 1)
-            if label_end >= 0 and label_end + 1 < len(text) and text[label_end + 1] == "(":
-                url_end = _find_closing(text, ")", label_end + 2)
-                if url_end >= 0:
-                    flush_plain()
-                    label = render_inline(text[index + 1:label_end])
-                    url = text[label_end + 2:url_end].strip()
-                    if _valid_external_url(url):
-                        output.append(r"\href{" + _tex_escape(url) + "}{" + label + "}")
-                    else:
-                        output.append(label)
-                    index = url_end + 1
-                    continue
-        if text[index] == "!" and index + 1 < len(text) and text[index + 1] == "[":
-            label_end = _find_closing(text, "]", index + 2)
-            if label_end >= 0 and label_end + 1 < len(text) and text[label_end + 1] == "(":
-                url_end = _find_closing(text, ")", label_end + 2)
-                if url_end >= 0:
-                    flush_plain()
-                    alt = text[index + 2:label_end].strip()
-                    output.append(r"\emph{" + _tex_escape(alt or "Figure") + "}")
-                    index = url_end + 1
-                    continue
-        if text[index] == "\\" and index + 1 < len(text) and text[index + 1] in r"\`*_{}[]()#+-.!$":
-            plain.append(text[index + 1])
-            index += 2
-            continue
-        plain.append(text[index])
-        index += 1
-    flush_plain()
+        elif token.kind == "math":
+            if token.quoted and not _can_typeset(token.text):
+                # The reviewer may not reword a quotation, so the paper's own
+                # macros print as source instead of stopping the report.
+                output.append(_tex_quoted(token.source))
+            elif token.source.startswith("$$"):
+                output.append(r"$\displaystyle " + _safe_math(token.text.strip()) + "$")
+            else:
+                delimiter = 1 if token.source.startswith("$") else 2
+                output.append(
+                    token.source[:delimiter] + _safe_math(token.text) + token.source[-delimiter:]
+                )
+        elif token.kind == "code":
+            output.append(r"\texttt{" + _tex_escape(token.text) + "}")
+        elif token.kind == "image":
+            output.append(r"\emph{" + _tex_text(token.text) + "}")
+        elif token.kind == "url":
+            visible = _tex_breakable(token.text)
+            output.append(visible if linked else r"\href{" + _tex_url(token.url) + "}{" + visible + "}")
+        else:
+            content = render_inline(
+                token.text, quoted=token.quoted, linked=linked or token.kind == "link"
+            )
+            if token.kind == "link":
+                output.append(r"\href{" + _tex_url(token.url) + "}{" + content + "}" if token.url else content)
+            else:
+                output.append((r"\textbf{" if token.kind == "strong" else r"\emph{") + content + "}")
     return "".join(output)
 
 
 def sanitize_markdown(markdown: str) -> str:
-    """Remove navigation, hidden bindings, raw HTML, and legacy display labels."""
+    """Remove navigation, hidden bindings, and legacy display labels."""
     text = markdown.replace("\r\n", "\n").replace("\r", "\n")
     text = NAVIGATION_BLOCK.sub("\n", text)
     text = HTML_COMMENT.sub("", text)
-    text = HTML_TAG.sub("", text)
     text = LEGACY_DETAILED_WRITING.sub("Detailed Editing Comments", text)
     lines = []
     for line in text.splitlines():
@@ -498,19 +811,20 @@ def _split_table_row(line: str) -> list[str]:
         stripped = stripped[:-1]
     cells: list[str] = []
     current: list[str] = []
-    escaped = False
     code = False
     for character in stripped:
+        escaped = current[-1:] == ["\\"]
         if character == "`" and not escaped:
             code = not code
-        if character == "|" and not escaped and not code:
+        if character == "|" and escaped:
+            # ``\|`` is how a table row writes a plain ``|``.  The generators
+            # write the norm bars ``\|`` as ``\\|``, which this restores.
+            current[-1] = "|"
+        elif character == "|" and not code:
             cells.append("".join(current).strip())
             current = []
         else:
             current.append(character)
-        escaped = character == "\\" and not escaped
-        if character != "\\":
-            escaped = False
     cells.append("".join(current).strip())
     return cells
 
@@ -559,12 +873,14 @@ def _table_tex(rows: Sequence[Sequence[str]]) -> str:
             for header, value in zip(headers[1:], row[1:]):
                 if not value:
                     continue
+                # This column lists the manuscript's own wordings side by side.
+                quoted = header.strip().casefold() == "variants checked"
                 output.append(
                     r"\textbf{" + render_inline(header) + r".} "
-                    + render_inline(value)
+                    + render_inline(value, quoted=quoted)
                     + r"\par"
                 )
-            output.append(r"{\color{ReviewRule}\hrule height 0.5pt}\medskip")
+            output.append(r"\medskip{\color{ReviewRule}\hrule height 0.5pt}\medskip")
         output.extend([r"\endgroup"])
         return "\n".join(output)
     header = " & ".join(
@@ -646,6 +962,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
     lines = clean.splitlines()
     output: list[str] = []
     index = 0
+    after_heading = -1
     first_heading_skipped = False
     revision_action_open = False
     revision_priority_waiting = False
@@ -657,6 +974,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
         stripped = line.strip()
         return (
             not stripped
+            or HTML_ONLY_LINE.fullmatch(stripped) is not None
             or bool(HEADING.match(line))
             or bool(FENCE.match(line))
             or stripped.startswith(">")
@@ -670,7 +988,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
     while index < len(lines):
         line = lines[index]
         stripped = line.strip()
-        if not stripped:
+        if not stripped or HTML_ONLY_LINE.fullmatch(stripped):
             index += 1
             continue
 
@@ -743,6 +1061,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                         reserve_lines=28 if priority_heading else None,
                     )
                 )
+                after_heading = len(output)
             index += 1
             continue
 
@@ -787,11 +1106,18 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                 content = re.sub(r"^\s*>\s?", "", lines[index])
                 quote_lines.append(PREFIX.sub("", content))
                 index += 1
+            quotation = " ".join(quote_lines).strip()
+            if (
+                quotation.startswith(r"\[")
+                and quotation.endswith(r"\]")
+                and _can_typeset(quotation[2:-2])
+            ):
+                quotation = "$$" + quotation[2:-2] + "$$"
             output.extend(
                 (
                     r"\Needspace{5\baselineskip}",
                     r"\begin{reviewquote}",
-                    render_inline(" ".join(quote_lines)),
+                    render_inline(quotation, quoted=True),
                     r"\end{reviewquote}",
                 )
             )
@@ -878,10 +1204,13 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                 "relevant text": 8,
                 "concern": 6,
                 "concern and suggestions": 9,
-                "suggestions": 9,
+                "suggestions": 3,
                 "status": 3,
             }[field.group(1).casefold()]
-            output.append(rf"\Needspace{{{need}\baselineskip}}")
+            if len(output) != after_heading:
+                # The heading already reserved this space.  Reserving it again
+                # here would let the page break between the two.
+                output.append(rf"\Needspace{{{need}\baselineskip}}")
         output.append(render_inline(paragraph_text) + r"\par")
 
     if revision_action_open:
