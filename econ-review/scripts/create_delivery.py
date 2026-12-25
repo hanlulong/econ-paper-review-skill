@@ -24,7 +24,7 @@ from safe_io import (  # noqa: E402
     strict_json_load,
 )
 from generate_pdf_report import build_professional_pdf, paper_identity  # noqa: E402
-from generate_reports import technical_verdict  # noqa: E402
+from generate_reports import recommendation, technical_verdict  # noqa: E402
 from latex_pdf_renderer import LatexRenderError  # noqa: E402
 from validate_review import validate_review  # noqa: E402
 
@@ -86,20 +86,11 @@ def delivery_readme(review_dir: Path) -> str:
     substance = sum(row.get("report_channel", "substance") == "substance" for row in active)
     writing = sum(row.get("report_channel", "substance") == "writing" for row in active)
     posture_key = str(synthesis.get("review_posture") or "not_assessed")
-    posture = {
-        "reject": "Reject",
-        "weak_r_and_r": "Weak R&R",
-        "strong_r_and_r": "Strong R&R",
-        "accept": "Accept",
-        "not_assessed": "Not assessed",
-    }.get(posture_key, posture_key.replace("_", " ").title())
+    posture = recommendation(posture_key, run)
     mode = str(run.get("mode") or "review").title()
-    target = run.get("target") if isinstance(run.get("target"), dict) else {}
     if posture_key == "not_assessed":
         verdict = " ".join(technical_verdict(findings, synthesis)).strip()
         verdict_line = f"**{verdict}**\n\n" if verdict else ""
-        if not str(target.get("venue") or "").strip() and target.get("tier") in {None, "unspecified"}:
-            posture += ", because no target journal was named"
     else:
         verdict_line = ""
     paper_title, _, assessment_date = paper_identity(review_dir, run)

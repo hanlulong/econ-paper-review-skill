@@ -30,7 +30,9 @@ class GenerateReportsTests(unittest.TestCase):
         ledger = MODULE.load(FIXTURE / "findings.json")
         synthesis = MODULE.load(FIXTURE / "synthesis.json")
         run = MODULE.load(FIXTURE / "run.json")
-        self.assertEqual(MODULE.render_report(ledger, synthesis), (FIXTURE / "report.md").read_text(encoding="utf-8"))
+        self.assertEqual(
+            MODULE.render_report(ledger, synthesis, run=run), (FIXTURE / "report.md").read_text(encoding="utf-8"),
+        )
         self.assertEqual(MODULE.render_writing_report(FIXTURE, ledger), (FIXTURE / "editing-comments.md").read_text(encoding="utf-8"))
         self.assertEqual(
             MODULE.render_landing_page(FIXTURE, ledger, synthesis, run, include_writing=True),
@@ -388,7 +390,7 @@ class GenerateReportsTests(unittest.TestCase):
         for audit_label in ("Linked findings", "verified render", "**Result:**", "**Checked:**"):
             self.assertNotIn(audit_label, visible_writing)
             self.assertNotIn(audit_label, visible_report)
-        self.assertIn("The paper can fix this within its present design.", visible_report)
+        self.assertIn("The paper can fix the main concern within its present design.", visible_report)
         self.assertIn("The proposition characterizes the model's comparative static.", visible_writing)
 
     def test_landing_page_is_viewer_optional_and_maps_manifest_documents(self) -> None:
@@ -1492,6 +1494,50 @@ class GenerateReportsTests(unittest.TestCase):
             FIXTURE, ledger, synthesis, MODULE.load(FIXTURE / "run.json"), include_writing=True,
         )
         self.assertIn("The referee report also lists 1 other major issue.", landing)
+
+    def test_repairs_of_the_principal_concerns_are_summed_up_once(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        concern = synthesis["principal_concerns"][0]
+
+        def variant(posture: str, *repairs: str) -> dict:
+            return {**synthesis, "review_posture": posture, "principal_concerns": [
+                {**concern, "id": f"PC-0{index}", "repairability": repair, "upgrade_condition": "Publish the score"}
+                for index, repair in enumerate(repairs, start=1)
+            ]}
+
+        draft = variant("not_assessed", "additional_analysis", "claim_narrowing", "additional_analysis")
+        summary = "Issues 1 and 3 need new analysis. Rewording the claim would settle issue 2."
+        report = MODULE.render_report(ledger, draft)
+        self.assertIn(f"## Issues that could prevent publication\n\n{summary}\n\n### 1. ", report)
+        self.assertEqual(report.count("the result may change"), 1)
+        # The repair follows the reasons as an instruction, without a lead-in that does not fit it.
+        self.assertEqual(report.count(f"{concern['rationale']}\n\nPublish the score. See Comment 1."), 3)
+        self.assertNotIn("What would change the assessment", report)
+        landing = MODULE.render_landing_page(FIXTURE, ledger, draft, MODULE.load(FIXTURE / "run.json"), True)
+        self.assertEqual(landing.count(summary), 1)
+        # The verdict has already said what a single concern takes.
+        self.assertEqual(MODULE.repair_summary(variant("not_assessed", "redesign")), "")
+        self.assertEqual(MODULE.repair_summary(variant("reject", "redesign")), "Issue 1 needs a different design.")
+        with self.assertRaisesRegex(ValueError, r"principal_concerns\[0\]\.repairability has unsupported value"):
+            MODULE.repair_summary(variant("reject", "someday"))
+
+    def test_missing_recommendation_says_why_beside_it(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        run = MODULE.load(FIXTURE / "run.json")
+        reason = "Not assessed, because no target journal was named\n"
+        self.assertIn(f"**Recommendation**: {reason}", MODULE.render_report(ledger, synthesis, run=run))
+        self.assertIn(
+            f"**Recommendation:** {reason}", MODULE.render_landing_page(FIXTURE, ledger, synthesis, run, True),
+        )
+        for target, posture, expected in (
+            ({"venue": "Journal of Examples", "tier": None}, "not_assessed", "Not assessed"),
+            ({"venue": None, "tier": "leading-field"}, "not_assessed", "Not assessed"),
+            ({"venue": None, "tier": "unspecified"}, "reject", "Reject"),
+        ):
+            with self.subTest(target=target, posture=posture):
+                self.assertEqual(MODULE.recommendation(posture, {"target": target}), expected)
 
     def test_principal_concern_ends_with_its_comment_numbers(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")

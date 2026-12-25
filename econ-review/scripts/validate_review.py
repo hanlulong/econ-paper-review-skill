@@ -4794,7 +4794,9 @@ def _collect_review_errors(
                 report,
                 re.MULTILINE,
             )
-            if not posture_match or posture_match.group(1).strip() != expected_posture:
+            # A missing recommendation may say beside it why there is none.
+            stated = posture_match.group(1).partition(", because ")[0].strip() if posture_match else None
+            if stated != expected_posture:
                 errors.append(
                     f"report review posture must match synthesis.json: {expected_posture!r}"
                 )

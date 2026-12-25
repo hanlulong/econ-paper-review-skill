@@ -990,13 +990,13 @@ def order_of_work(ledger: dict[str, Any]) -> str:
 
 # What a repair takes, from the lightest to the heaviest.
 REPAIR_SENTENCES = {
-    "claim_narrowing": "Rewording the claim would settle this.",
-    "within_current_design": "The paper can fix this within its present design.",
-    "additional_analysis": "This needs new analysis, and the result may change.",
-    "unclear": "It is not yet clear how this can be fixed.",
-    "new_evidence": "This needs evidence that the paper does not have.",
-    "redesign": "This needs a different design.",
-    "no_clear_fix": "There is no clear way to fix this in the present paper.",
+    "claim_narrowing": "Rewording the claim would settle {issues}.",
+    "within_current_design": "The paper can fix {issues} within its present design.",
+    "additional_analysis": "{issues} need{s} new analysis.",
+    "unclear": "It is not yet clear how {issues} can be fixed.",
+    "new_evidence": "{issues} need{s} evidence that the paper does not have.",
+    "redesign": "{issues} need{s} a different design.",
+    "no_clear_fix": "There is no clear way to fix {issues} in the present paper.",
 }
 _NEW_SOLUTION = re.compile(
     r"\bnew solution\b|\bre-solv(?:e|ed|ing)\b|\bsolv(?:e|ed|ing) (?:it )?again\b"
@@ -1005,11 +1005,40 @@ _NEW_SOLUTION = re.compile(
 )
 
 
-def repair_sentence(concern: dict[str, Any], context: str) -> str:
-    repairability = required_text(concern, "repairability", context)
-    if repairability not in REPAIR_SENTENCES:
-        raise ValueError(f"{context}.repairability has unsupported value {repairability!r}")
-    return REPAIR_SENTENCES[repairability]
+def recommendation(posture_key: str, run: dict[str, Any] | None) -> str:
+    """Name the recommendation, and say beside a missing one why there is none."""
+    target = (run or {}).get("target")
+    if (
+        posture_key == "not_assessed" and isinstance(target, dict)
+        and not str(target.get("venue") or "").strip() and target.get("tier") in {None, "unspecified"}
+    ):
+        return f"{POSTURE[posture_key]}, because no target journal was named"
+    return POSTURE[posture_key]
+
+
+def repair_summary(synthesis: dict[str, Any]) -> str:
+    """Say once for all principal concerns what their repairs take.
+
+    A single concern of a review without a recommendation needs no such line:
+    the technical verdict has just said it.
+    """
+    concerns = [row for row in synthesis.get("principal_concerns") or [] if isinstance(row, dict)]
+    grouped: dict[str, list[int]] = {}
+    for index, concern in enumerate(concerns, start=1):
+        context = f"synthesis.json.principal_concerns[{index - 1}]"
+        repairability = required_text(concern, "repairability", context)
+        if repairability not in REPAIR_SENTENCES:
+            raise ValueError(f"{context}.repairability has unsupported value {repairability!r}")
+        grouped.setdefault(repairability, []).append(index)
+    if len(concerns) == 1 and synthesis.get("review_posture") == "not_assessed":
+        return ""
+    sentences = [
+        REPAIR_SENTENCES[repairability].format(
+            issues=numbered("issue", numbers), s="s" if len(numbers) == 1 else "",
+        )
+        for repairability, numbers in grouped.items()
+    ]
+    return " ".join(sentence[:1].upper() + sentence[1:] for sentence in sentences)
 
 
 def unlisted_major_rows(ledger: dict[str, Any], synthesis: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1285,7 +1314,7 @@ def render_landing_page(
             [" ".join(technical_verdict(ledger, synthesis)).strip(), ""]
             if posture_key == "not_assessed" else []
         ),
-        f"**Recommendation:** {POSTURE[posture_key]}",
+        f"**Recommendation:** {recommendation(posture_key, run)}",
         "",
         "The Markdown reports and revision plan contain the full review; the local Review Desk is optional.",
         "",
@@ -1306,8 +1335,10 @@ def render_landing_page(
         required_text(concern, "rationale", context)
         string_list(concern, "finding_ids", context)
         lines.append(
-            f"{index}. [{title}](report.md#{markdown_anchor(index, title)}). {repair_sentence(concern, context)}"
+            f"{index}. [{title}](report.md#{markdown_anchor(index, title)})"
         )
+    if summary := repair_summary(synthesis):
+        lines.extend(["", summary])
     other_major = (
         len(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
         + len(unlisted_major_rows(ledger, synthesis))
@@ -1820,6 +1851,7 @@ def render_report(
     include_writing: bool = True,
     round_reconciliation: dict[str, Any] | None = None,
     external_sources: dict[str, Any] | None = None,
+    run: dict[str, Any] | None = None,
 ) -> str:
     all_rows = finding_rows(ledger)
     by_id: dict[str, dict[str, Any]] = {}
@@ -1903,7 +1935,7 @@ def render_report(
             [" ".join(technical_verdict(ledger, synthesis)).strip(), ""]
             if posture_key == "not_assessed" else []
         ),
-        f"**Recommendation**: {POSTURE[posture_key]}",
+        f"**Recommendation**: {recommendation(posture_key, run)}",
         "",
         posture_rationale,
     ])
@@ -1919,6 +1951,8 @@ def render_report(
         raise ValueError("synthesis.json.principal_concerns must be an array")
     if not concerns:
         lines.extend(["No issue found in this review would prevent publication by itself.", ""])
+    elif summary := repair_summary(synthesis):
+        lines.extend([summary, ""])
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
         if not isinstance(concern, dict):
@@ -1931,10 +1965,7 @@ def render_report(
             if finding_id not in by_id:
                 raise ValueError(f"{context}.finding_ids references unknown finding {finding_id}")
         upgrade_condition = required_text(concern, "upgrade_condition", context)
-        closing = [
-            repair_sentence(concern, context),
-            f"What would change the assessment: {_sentence(upgrade_condition)}",
-        ]
+        closing = [_sentence(upgrade_condition)]
         if linked := [numbers[finding_id] for finding_id in finding_ids if finding_id in numbers]:
             closing.append(f"See {comment_list(linked)}.")
         lines.extend([
@@ -2531,6 +2562,7 @@ def main() -> int:
                 include_writing,
                 round_reconciliation,
                 external_sources,
+                run,
             ),
             args.review_dir / "README.md": render_landing_page(
                 args.review_dir,

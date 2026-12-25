@@ -224,15 +224,17 @@ Use this structure:
 ## Recommendation and main grounds
 [Only when the recommendation is Not assessed: two generated sentences that say whether the main claim is supported and whether the paper needs rewording, new analysis, a new solution, or more.]
 
-**Recommendation**: [Reject / Weak R&R / Strong R&R / Accept / Not assessed]
+**Recommendation**: [Reject / Weak R&R / Strong R&R / Accept / Not assessed, because no target journal was named]
 
 [Explain why the assessment follows, what is repairable, and what observable revision would change it.]
 
 ## Issues that could prevent publication
+[Generated: one line that says which issues need rewording, new analysis, new evidence, or another design.]
+
 ### 1. [Principal concern title]
 <!-- principal_concern_id: PC-01 -->
 <!-- linked_finding_ids: LOGIC-01 -->
-[State the claim, evidence delivered, exact gap, and decision consequence. The generator closes with what the repair takes, the upgrade condition, and "See Comments 1, 2 and 9." Keep stable links in hidden metadata.]
+[State the claim, evidence delivered, exact gap, and decision consequence. The generator closes with the upgrade condition, so write it as an instruction to the author, and "See Comments 1, 2 and 9." Keep stable links in hidden metadata.]
 
 ## Other major issues
 - **Comment 7: [title].** [What the repair would achieve: `fix.publishability`, not the Issue or the Concern.]
