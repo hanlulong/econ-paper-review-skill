@@ -374,6 +374,72 @@ class LaterRoundTests(unittest.TestCase):
             " ".join(REPORTS.technical_verdict(ledger, synthesis, [{"severity": "major"}, {"severity": "critical"}])),
         )
 
+    def test_a_reject_can_rest_on_a_comment_that_was_set_aside(self) -> None:
+        refusal = "synthesis recommends Reject but names no principal concern as its ground"
+        rationale = "The proposition is false when the two payoffs are equal, and the authors will not change it."
+        title = "The uniqueness claim fails when the two payoffs are equal"
+        for number, cited, accepted in ((2, [], False), (2, ["LOGIC-99"], False), (2, ["LOGIC-01"], True), (3, ["LOGIC-01"], True)):
+            with self.subTest(round=number, cited=cited):
+                package = self.copy(number)
+                run, synthesis = read(package / "run.json"), read(package / "synthesis.json")
+                run.update(status="draft", target={"venue": "Journal of Examples", "tier": "leading-field"})
+                synthesis.update(review_posture="reject", posture_rationale=rationale)
+                next(
+                    row for row in synthesis["support_mappings"] if row["target_type"] == "posture_rationale"
+                ).update(statement=rationale, finding_ids=cited)
+                write(package / "run.json", run)
+                write(package / "synthesis.json", synthesis)
+                (package / "finalization.json").unlink()
+                result = finalize(package)
+                output = result.stdout + result.stderr
+                self.assertEqual(accepted, result.returncode == 0, output)
+                if not accepted:
+                    self.assertIn(f"{refusal}; if the ground is a comment that the author set aside, cite it", output)
+                    continue
+                self.assertEqual(FINALIZER.check(package), [])
+                report = (package.parent / "reports/referee-report.md").read_text(encoding="utf-8")
+                self.assertIn(
+                    f"**Recommendation**: Reject\n\n{rationale}\n\n"
+                    f"The recommendation rests on 1 major comment that the author set aside: {title}.\n",
+                    report,
+                )
+                self.assertIn("Apart from 1 major comment that the author set aside, no issue", report)
+                for readme in (package / "README.md", package.parent / "README.md"):
+                    self.assertIn(
+                        "This review leaves out 1 major comment that the author set aside, "
+                        "and the recommendation rests on it.",
+                        readme.read_text(encoding="utf-8"),
+                    )
+
+    def test_a_reject_says_which_of_several_set_aside_comments_it_rests_on(self) -> None:
+        ledger = read(self.rounds[0] / "supporting/findings.json")
+        rows = [
+            {"id": "DATA-01", "severity": "critical", "title": "The sample drops firms that exit"},
+            {"finding_id": "DATA-02", "severity": "major", "title": "Is the price index chained?"},
+            {"id": "DATA-03", "severity": "minor", "title": "A note is missing"},
+        ]
+
+        def opening(posture: str, cited: list[str], concerns: list[dict]) -> tuple[str, str]:
+            synthesis = {"review_posture": posture, "principal_concerns": concerns, "support_mappings": [
+                {"target_type": "posture_rationale", "finding_ids": cited},
+                {"target_type": "overall_assessment", "finding_ids": ["DATA-01", "DATA-02"]},
+            ]}
+            return REPORTS.opening_verdict(ledger, synthesis, rows), REPORTS.set_aside_ground(synthesis, rows)
+
+        left_out = "This review leaves out 2 critical or major comments that the author set aside"
+        self.assertEqual(opening("weak_r_and_r", ["DATA-01"], []), (f"{left_out}.", ""))
+        self.assertEqual(opening("reject", ["DATA-03"], []), (f"{left_out}.", ""))
+        self.assertEqual(opening("reject", ["DATA-01"], [{}]), (
+            f"{left_out}, and the recommendation also rests on 1 of them.",
+            "The recommendation also rests on 1 critical comment that the author set aside: "
+            "The sample drops firms that exit.",
+        ))
+        self.assertEqual(opening("reject", ["DATA-01", "DATA-02"], []), (
+            f"{left_out}, and the recommendation rests on them.",
+            "The recommendation rests on 2 critical or major comments that the author set aside: "
+            "The sample drops firms that exit; Is the price index chained?",
+        ))
+
     def test_the_progress_report_shows_the_decision_of_the_author(self) -> None:
         second, third = (
             (review / "reports/round-progress.md").read_text(encoding="utf-8") for review in self.rounds[1:]

@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from round_reconciliation import (  # noqa: E402
     printed_literature,
     printed_writing_audit,
+    rejection_grounds,
     set_aside_comments,
 )
 from safe_io import atomic_write_text, canonical_portable_path, strict_json_load  # noqa: E402
@@ -1146,6 +1147,16 @@ def set_aside_phrase(set_aside: Iterable[dict[str, Any]]) -> str:
     return f"{counted(len(severities), kind + ' comment')} that the author set aside"
 
 
+def set_aside_ground(synthesis: dict[str, Any], set_aside: Iterable[dict[str, Any]]) -> str:
+    """Name the comments set aside by the author on which a Reject rests."""
+    grounds = rejection_grounds(synthesis, set_aside)
+    if not grounds:
+        return ""
+    also = "also " if synthesis.get("principal_concerns") else ""
+    titles = "; ".join(required_text(row, "title", "comment set aside by the author") for row in grounds)
+    return _sentence(f"The recommendation {also}rests on {set_aside_phrase(grounds)}: {titles}")
+
+
 def no_blocking_issue(left_out: str) -> str:
     start = f"Apart from {left_out}, no issue" if left_out else "No issue"
     return f"{start} found in this review would prevent publication by itself."
@@ -1215,8 +1226,17 @@ def opening_verdict(
     """Return the first lines of both READMEs. A recommendation already gives the verdict."""
     if synthesis.get("review_posture") == "not_assessed":
         return " ".join(technical_verdict(ledger, synthesis, set_aside)).strip()
+    set_aside = list(set_aside)
     left_out = set_aside_phrase(set_aside)
-    return f"This review leaves out {left_out}." if left_out else ""
+    if not left_out:
+        return ""
+    total = sum(row.get("severity") in {"critical", "major"} for row in set_aside)
+    ground = len(rejection_grounds(synthesis, set_aside))
+    which = "it" if total == 1 else "them" if ground == total else f"{ground} of them"
+    also = "also " if synthesis.get("principal_concerns") else ""
+    return f"This review leaves out {left_out}" + (
+        f", and the recommendation {also}rests on {which}." if ground else "."
+    )
 
 
 def canonical_manifest(
@@ -2185,6 +2205,8 @@ def render_report(
         "",
         posture_rationale,
     ])
+    if ground := set_aside_ground(synthesis, set_aside):
+        lines.extend(["", ground])
     if upgrade_conditions:
         lines.extend(["", "The assessment would improve with these revisions:", ""])
         lines.extend(f"- {value}" for value in upgrade_conditions)
