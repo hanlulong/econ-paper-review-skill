@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the readable verification audit from verification.json."""
+"""Render the readable verification audit from verification.json and findings.json."""
 
 from __future__ import annotations
 
@@ -24,7 +24,48 @@ def cell(value: Any) -> str:
     return " ".join(str(value or "").split()).replace("|", "\\|") or "—"
 
 
-def render(payload: dict[str, Any]) -> str:
+def absence_searches(ledger: dict[str, Any]) -> list[str]:
+    """Show the search behind each finding that says the paper leaves something out."""
+
+    def rows(value: Any) -> list[dict[str, Any]]:
+        return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+    def join(values: Any) -> str:
+        return "; ".join(str(value) for value in values or [] if value)
+
+    lines: list[str] = []
+    for finding in rows(ledger.get("findings")):
+        probe = finding.get("absence_probe")
+        if not isinstance(probe, dict):
+            continue
+        evidence = [
+            row for row in rows(finding.get("evidence"))
+            if row.get("type") == "absence_scope" or row.get("representation") == "checked_absence"
+        ]
+        lines.append("| " + " | ".join([
+            cell(finding.get("id")),
+            cell(join(row.get("content") for row in evidence)),
+            cell(join(row.get("scope_checked") for row in evidence)),
+            cell(join(probe.get("terms"))),
+            cell(join(
+                f"{', '.join(str(place) for place in row.get('locations') or [])}: {row.get('reason')}"
+                for row in rows(probe.get("explained"))
+            )),
+            cell(join(f"{row.get('exhibit')}: {row.get('note')}" for row in rows(probe.get("image_checks")))),
+        ]) + " |")
+    if not lines:
+        return []
+    return [
+        "",
+        "## Searches for omitted material",
+        "",
+        "| Finding | What the paper leaves out | Parts read | Words searched for | Places that mention them | Page images read |",
+        "|---|---|---|---|---|---|",
+        *lines,
+    ]
+
+
+def render(payload: dict[str, Any], ledger: dict[str, Any]) -> str:
     records = payload.get("records")
     if not isinstance(records, list):
         raise ValueError("verification.json.records must be an array")
@@ -54,6 +95,7 @@ def render(payload: dict[str, Any]) -> str:
                     cell(check.get("check_type")), cell(check.get("result")), cell(reference), cell(check.get("notes")),
                 ]) + " |"
             )
+    lines.extend(absence_searches(ledger))
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -63,11 +105,14 @@ def main() -> int:
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     try:
-        output = render(load(args.review_dir / "evidence" / "verification.json"))
+        output = render(
+            load(args.review_dir / "evidence" / "verification.json"),
+            load(args.review_dir / "findings.json"),
+        )
         destination = args.review_dir / "evidence" / "verification.md"
         if args.check:
             if not destination.exists() or destination.read_text(encoding="utf-8") != output:
-                raise ValueError(f"{destination} is not synchronized with verification.json")
+                raise ValueError(f"{destination} is not synchronized with verification.json and findings.json")
         else:
             atomic_write_text(args.review_dir, "evidence/verification.md", output)
     except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:

@@ -91,7 +91,7 @@ For “the paper does not…” or “the authors fail to…” claims:
 1. Search synonyms and notation variants.
 2. Inspect the main methods/results sections, footnotes, table and figure notes, and relevant appendix sections.
 3. Inspect supplied code or documentation when the claim concerns implementation and permission allows.
-4. Record what you read in the `scope_checked` field of an `absence_scope` evidence item: sections, notes, exhibits, and appendix parts. The report prints it.
+4. Record what you read in the `scope_checked` field of an `absence_scope` evidence item: sections, notes, exhibits, and appendix parts. In its `content`, say in one plain sentence what the paper leaves out: the report prints that sentence.
 5. Run `scripts/query_source.py REVIEW_DIR absence TERM TERM ...` with at least two terms, including a synonym or a notation variant. It searches every supplied source, and for a PDF also the stored text of each page, and lists the pages or sections that mention a term.
 6. Read each place listed. If one answers the point, drop or narrow the finding. If not, record the search on the finding itself, beside `evidence`. One reason may cover several places:
 
@@ -105,7 +105,7 @@ For “the paper does not…” or “the authors fail to…” claims:
 }
 ```
 
-The completion preflight repeats the search and stops on a place that has no reason. The report prints the terms, so choose words the author would recognize. Text search cannot reach a table or figure that exists only as an image: read the page image and record `"image_checks": [{"exhibit": "Table 3", "note": "what the image shows"}]`, instead of the terms when the claim is only about that exhibit.
+The completion preflight repeats the search and stops on a place that has no reason. The finalizer lists the search in `evidence/verification.md`; the reports for the author do not show it. Text search cannot reach a table or figure that exists only as an image: read the page image and record `"image_checks": [{"exhibit": "Table 3", "note": "what the image shows"}]`, instead of the terms when the claim is only about that exhibit.
 
 If the search is incomplete, replace the claim with a bounded disclosure question or remove it.
 

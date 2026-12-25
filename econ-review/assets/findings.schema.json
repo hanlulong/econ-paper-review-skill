@@ -128,7 +128,7 @@
           "maxItems": 30,
           "uniqueItems": true,
           "items": {"type": "string", "minLength": 1, "maxLength": 120},
-          "description": "Words searched for, including a synonym or a notation variant. The report prints them."
+          "description": "Words searched for, including a synonym or a notation variant. evidence/verification.md lists them; the reports do not."
         },
         "explained": {
           "type": "array",

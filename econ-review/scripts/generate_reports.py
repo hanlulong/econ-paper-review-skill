@@ -536,40 +536,6 @@ def _is_absence(evidence: Any) -> bool:
     )
 
 
-def absence_search_note(row: dict[str, Any]) -> str:
-    """Say where the reviewer looked and for what, so an author can check an omission."""
-    probe = row.get("absence_probe")
-    if not isinstance(probe, dict):
-        return ""
-    terms, checks = (
-        value if isinstance(value, list) else []
-        for value in (probe.get("terms"), probe.get("image_checks"))
-    )
-    displayed = display_evidence(row)
-    scopes = list(dict.fromkeys(
-        " ".join(str(evidence["scope_checked"]).split())
-        for evidence in row.get("evidence", [])
-        if _is_absence(evidence)
-        and isinstance(evidence.get("scope_checked"), str)
-        and evidence["scope_checked"].strip()
-        # An absence without its own wording already prints its scope.
-        and not (evidence is displayed and not str(evidence.get("content") or "").strip())
-    ))
-    sentences = [_sentence("Checked: " + "; ".join(scopes))] if scopes else []
-    terms = [str(term).strip() for term in terms]
-    named = " ".join(scopes).casefold()
-    if any(term.casefold() not in named for term in terms):
-        sentences.append("Searched for: " + ", ".join(f"“{term}”" for term in terms) + ".")
-    images = [
-        str(check.get("exhibit")).strip() for check in checks if isinstance(check, dict)
-    ]
-    if images:
-        sentences.append("Read on the page image: " + ", ".join(images) + ".")
-    note = " ".join(sentences)
-    assert_author_facing_markdown_safe(note, f"{finding_context(row)} search note")
-    return note
-
-
 def quote(value: str) -> str:
     return "\n".join("> " + line if line else ">" for line in value.splitlines())
 
@@ -585,7 +551,35 @@ AUTHOR_EVIDENCE_PREFIXES = (
 )
 
 
+def _without_prefix(content: str) -> str:
+    for prefix in AUTHOR_EVIDENCE_PREFIXES:
+        if content.startswith(prefix):
+            return content[len(prefix):].lstrip()
+    return content
+
+
+def absence_statement(row: dict[str, Any], shown: str) -> str:
+    """Say in plain words what the paper leaves out, unless *shown* says it already.
+
+    The search behind the statement is in evidence/verification.md.
+    """
+    displayed = display_evidence(row)
+    sentences = [
+        sentence
+        for evidence in row.get("evidence", [])
+        if _is_absence(evidence) and evidence is not displayed
+        for sentence in split_sentences(_without_prefix(str(evidence.get("content") or "").strip()))
+    ]
+    return " ".join(merge_sentences(sentences, said=split_sentences(shown)))
+
+
 def relevant_evidence(row: dict[str, Any]) -> str:
+    """Print the displayed evidence, then what the paper leaves out, if the comment says so."""
+    shown = displayed_passage(row)
+    return "\n\n".join(part for part in (shown, absence_statement(row, shown)) if part)
+
+
+def displayed_passage(row: dict[str, Any]) -> str:
     """Render evidence without exposing internal provenance tokens.
 
     Canonical ``representation`` metadata—not bracketed prose—carries the
@@ -595,11 +589,7 @@ def relevant_evidence(row: dict[str, Any]) -> str:
     manuscript quotations.
     """
     displayed = display_evidence(row)
-    content = drop_pdf_markers(evidence_text(row))
-    for prefix in AUTHOR_EVIDENCE_PREFIXES:
-        if content.startswith(prefix):
-            content = content[len(prefix):].lstrip()
-            break
+    content = _without_prefix(drop_pdf_markers(evidence_text(row)))
     representation = displayed.get("representation")
     if representation in {
         "reviewer_observation",
@@ -903,7 +893,6 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
             f"{context} evidence {displayed.get('id')} content has a line that looks like a heading "
             f"or field of the report: {layout.group(0)[:60]!r}; write it as part of a sentence"
         )
-    search_note = absence_search_note(row)
     lines = [
         f"### {number}. {comment_heading(row, title)}",
         f"<!-- finding_id: {finding_id} -->",
@@ -912,7 +901,6 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
         "",
         "**Relevant text**:",
         evidence,
-        *(["", search_note] if search_note else []),
         "",
         f"**Concern**: {concern}",
         "",

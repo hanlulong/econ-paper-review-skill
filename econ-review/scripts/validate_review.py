@@ -30,7 +30,6 @@ from generate_verification import render as render_verification  # noqa: E402
 from generate_coverage import render as render_coverage  # noqa: E402
 from generate_sources import render as render_sources  # noqa: E402
 from generate_reports import (  # noqa: E402
-    absence_search_note,
     contribution_comparison_lines,
     markdown_cell,
     reader_facing_locator,
@@ -2057,7 +2056,12 @@ def validate_absence_probes(
         if any(len(str(row.get("scope_checked") or "").split()) < 2 for row in rows):
             errors.append(
                 f"finding {finding_id} says the paper leaves something out; scope_checked must name "
-                "the sections, notes, exhibits, and appendix parts read, because the report prints it"
+                "the sections, notes, exhibits, and appendix parts read"
+            )
+        if any(not str(row.get("content") or "").strip() for row in rows):
+            errors.append(
+                f"finding {finding_id} says the paper leaves something out; content must say what, in one "
+                "plain sentence, because the report prints it"
             )
         if not isinstance(probe, dict) or not (probe.get("terms") or probe.get("image_checks")):
             errors.append(
@@ -3233,17 +3237,6 @@ def validate_comment_section_v3(
             (evidence for evidence in evidence_rows if evidence.get("id") == display_id),
             evidence_rows[0] if evidence_rows else {},
         )
-        try:
-            search_note = absence_search_note(finding) if finding else ""
-        except ValueError as exc:
-            errors.append(str(exc))
-            search_note = ""
-        if search_note:
-            if not evidence_block.endswith(search_note):
-                errors.append(
-                    f"detailed comment {block_index} omits where {finding_id} was searched for"
-                )
-            evidence_block = evidence_block.removesuffix(search_note).rstrip()
         representation = displayed.get("representation")
         derived_note = representation in {
             "reviewer_observation",
@@ -5339,9 +5332,11 @@ def _collect_review_errors(
                 and readable_verification.exists()
             ):
                 try:
-                    expected_verification = render_verification(structured_verification)
+                    expected_verification = render_verification(structured_verification, ledger)
                     if readable_verification.read_text(encoding="utf-8") != expected_verification:
-                        errors.append("evidence/verification.md is not synchronized with verification.json")
+                        errors.append(
+                            "evidence/verification.md is not synchronized with verification.json and findings.json"
+                        )
                 except (OSError, UnicodeError, TypeError, ValueError) as exc:
                     errors.append(f"cannot render canonical verification audit: {exc}")
             if not strict_complete:

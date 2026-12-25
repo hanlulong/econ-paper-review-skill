@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_DIR = ROOT / "econ-review" / "scripts"
 sys.path.insert(0, str(SCRIPT_DIR))
 import generate_reports as REPORTS  # noqa: E402
+import generate_verification as VERIFICATION  # noqa: E402
 import validate_review as VALIDATOR  # noqa: E402
 
 
@@ -182,21 +184,28 @@ class AbsenceProbeTests(unittest.TestCase):
             save(target / "findings.json", ledger)
             self.assertTrue(any("does not explain" in error for error in self.complaints(target)))
 
-    def test_report_tells_the_author_where_and_for_what_the_paper_was_searched(self) -> None:
+    def test_report_states_the_absence_and_the_audit_shows_the_search(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             target = self.review(temporary)
             self.set_probe(target, {
                 "terms": ["survey", "questionnaire"],
+                "explained": [{"locations": ["p. 3"], "reason": "This page names a survey of another country."}],
                 "image_checks": [{"exhibit": "Table 3", "note": "The page image was read in full."}],
             }, scope="the main text, table notes, and Appendix B")
-            finding = load(target / "findings.json")["findings"][0]
-            note = (
-                "Checked: the main text, table notes, and Appendix B. "
-                "Searched for: “survey”, “questionnaire”. Read on the page image: Table 3."
-            )
-            self.assertEqual(REPORTS.absence_search_note(finding), note)
+            ledger = load(target / "findings.json")
+            finding = ledger["findings"][0]
             block = REPORTS.detail_block(1, finding)
-            self.assertIn(f"\n\n{note}\n\n**Concern**:", block)
+            # The sentence stands outside the quotation, since the paper does not say it.
+            self.assertRegex(block, rf"\n> .+\n\n{re.escape(CLAIM)}\n\n\*\*Concern\*\*:")
+            for text in ("Checked:", "Searched for", "questionnaire", "Appendix B", "page image"):
+                self.assertNotIn(text, block)
+            audit = VERIFICATION.render(load(target / "evidence" / "verification.json"), ledger)
+            self.assertIn(
+                f"| LOGIC-01 | {CLAIM} | the main text, table notes, and Appendix B | survey; questionnaire "
+                "| p. 3: This page names a survey of another country. "
+                "| Table 3: The page image was read in full. |",
+                audit,
+            )
 
             # The generated comment passes the same contract as before.
             report = f"## Detailed Comments (1)\n\n{block}\n"
@@ -206,19 +215,36 @@ class AbsenceProbeTests(unittest.TestCase):
             )
             self.assertEqual(errors, [])
 
-            finding["evidence"][-1]["scope_checked"] = "SRC-01 in full"
-            with self.assertRaisesRegex(ValueError, "LOGIC-01.*internal source"):
-                REPORTS.absence_search_note(finding)
-
-    def test_search_note_does_not_repeat_terms_named_in_the_scope(self) -> None:
-        row = {"id": "LOGIC-01", "absence_probe": {"terms": ["cost", "price"]}, "evidence": [{
-            "type": "absence_scope", "content": "No cost is reported.",
-            "scope_checked": "the full paper, searched for “cost” and “price.”",
-        }]}
+    def test_absence_is_stated_once(self) -> None:
+        absence = {
+            "id": "EVD-B", "type": "absence_scope", "representation": "checked_absence",
+            "content": "[Checked absence] No cost is reported.", "scope_checked": "the full paper",
+        }
+        table = {
+            "id": "EVD-A", "type": "table_cell", "representation": "composite_comparison",
+            "content": "[Reviewer comparison] Table 2 lists wages. No cost is reported.",
+        }
+        self.assertEqual(REPORTS.relevant_evidence({"evidence": [absence]}), "No cost is reported.")
         self.assertEqual(
-            REPORTS.absence_search_note(row),
-            "Checked: the full paper, searched for “cost” and “price.”",
+            REPORTS.relevant_evidence({"evidence": [table, absence]}), "Table 2 lists wages. No cost is reported.",
         )
+
+    def test_absence_without_a_statement_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.review(temporary)
+            self.set_probe(target, {"terms": ["survey", "questionnaire"]}, scope="the main text and notes")
+            self.assertFalse(any("content must say what" in error for error in self.complaints(target)))
+            ledger = load(target / "findings.json")
+            ledger["findings"][0]["evidence"][-1]["content"] = None
+            save(target / "findings.json", ledger)
+            self.assertTrue(any("content must say what" in error for error in self.complaints(target)))
+
+    def test_verification_audit_without_an_absence_search_is_unchanged(self) -> None:
+        audit = VERIFICATION.render(
+            load(FIXTURE / "evidence" / "verification.json"), load(FIXTURE / "findings.json"),
+        )
+        self.assertNotIn("Searches for omitted material", audit)
+        self.assertEqual(audit, (FIXTURE / "evidence" / "verification.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
