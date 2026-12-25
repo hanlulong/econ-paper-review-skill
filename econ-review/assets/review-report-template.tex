@@ -51,7 +51,8 @@
 \setstretch{1.075}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0.62em plus 0.12em minus 0.08em}
-\emergencystretch=2.5em
+% Enough for a line that ends before an unbreakable word of 16 characters.
+\emergencystretch=5em
 \raggedbottom
 
 \usepackage{titlesec}
@@ -109,6 +110,11 @@
   skipabove=0.72em,
   skipbelow=0.72em
 ]{reviewquote}
+% The issue of a comment and its quotation, which stay on one page with the
+% start of the Concern.  mdframed would allow a page break before the frame.
+\makeatletter
+\newenvironment{reviewopening}{\samepage\let\needspace\@gobble}{\par}
+\makeatother
 \newenvironment{reviewcode}{%
   \begin{mdframed}[
     linewidth=0.6pt,

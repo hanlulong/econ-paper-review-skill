@@ -466,6 +466,45 @@ class GeneratePdfReportTests(unittest.TestCase):
         }
         self.assertEqual(addresses, {doi})
 
+    def test_reportlab_keeps_the_quotation_with_the_issue_and_the_concern(self) -> None:
+        comments = "".join(
+            f"## PART{number:02}\n\n### {number}. Section {number}: A title\n"
+            f"<!-- finding_id: EMP-{number:02} -->\n\n"
+            f"**Issue**: OPEN{number:02} The point is stated in this sentence.\n\n**Relevant text**:\n\n"
+            f"> {'The manuscript says so. ' * 9}\n\n**Concern**: START{number:02} "
+            f"{'The reason follows here. ' * (18 + 5 * number)}\n\n**Suggestions**: Repair it.\n\n"
+            for number in range(1, 13)
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.copy_fixture(temporary)
+            (target / "report.md").write_text(
+                f"# Referee report\n\n{comments}", encoding="utf-8",
+            )
+            output = Path(temporary) / "portable.pdf"
+            output.write_bytes(MODULE.build_pdf(target, output, page_size="letter", font_dir=None))
+            pages = [page.extract_text() or "" for page in PdfReader(output).pages]
+        for number in range(1, 13):
+            with self.subTest(comment=number):
+                (page,) = [text for text in pages if f"OPEN{number:02}" in text]
+                self.assertIn(f"PART{number:02}", page)
+                self.assertIn(f"START{number:02}", page)
+
+    def test_characters_that_the_portable_fonts_lack_are_named(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.copy_fixture(temporary)
+            report = target / "report.md"
+            finding = re.search(r"finding_id: (\S+)", report.read_text(encoding="utf-8")).group(1)
+            report.write_text(
+                report.read_text(encoding="utf-8").replace("**Issue**: ", "**Issue**: 户 ", 1),
+                encoding="utf-8",
+            )
+            command = [
+                sys.executable, str(SCRIPT), str(target),
+                "--renderer", "reportlab", "--output", str(Path(temporary) / "out.pdf"),
+            ]
+            result = subprocess.run(command, capture_output=True, encoding="utf-8", check=True)
+        self.assertRegex(result.stdout, rf"note: report\.md: .*户 \(U\+6237, first in {finding}\)")
+
     def test_text_after_a_one_line_equation_keeps_its_format_in_the_reportlab_pdf(self) -> None:
         for equation in ("$$Y_t = C_t$$", "\\[Y_t = C_t\\]", "$$\nY_t = C_t\n$$"):
             with self.subTest(equation=equation), tempfile.TemporaryDirectory() as temporary:

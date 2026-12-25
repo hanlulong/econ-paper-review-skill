@@ -30,6 +30,8 @@ from latex_pdf_renderer import (  # noqa: E402
     RenderProfile,
     ReviewDocument,
     SUPPORTED_RENDERERS as LATEX_RENDERERS,
+    comment_opening,
+    document_sections,
     inline_tokens,
     render_review_pdf,
     select_healthy_renderer,
@@ -47,6 +49,7 @@ try:
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.platypus import (
         BaseDocTemplate,
+        CondPageBreak,
         Flowable,
         Frame,
         KeepTogether,
@@ -609,6 +612,7 @@ def markdown_flowables(
     flowables: list[Flowable] = []
     index = 0
     first_heading = True
+    opening_at = concern_at = -1
 
     def paragraph_from(parts: Iterable[str]) -> None:
         text = " ".join(part.strip() for part in parts if part.strip())
@@ -625,6 +629,13 @@ def markdown_flowables(
         if not stripped:
             index += 1
             continue
+        if index == concern_at:
+            # The issue, its quotation, and three lines of the Concern share a page.
+            height = 3 * style_map["body"].leading + sum(
+                part.wrap(width, 10**6)[1] + part.getSpaceBefore() + part.getSpaceAfter()
+                for part in flowables[opening_at:]
+            )
+            flowables.insert(opening_at, CondPageBreak(height))
         if stripped.startswith("```"):
             fence = stripped[:3]
             code: list[str] = []
@@ -661,6 +672,10 @@ def markdown_flowables(
                         and level == 2
                     ),
                 ))
+                if level == 3:
+                    opening_at, concern_at = len(flowables) - 1, comment_opening(lines, index + 1)
+                    while opening_at and hasattr(flowables[opening_at - 1], "_toc_level"):
+                        opening_at -= 1  # A section heading stays with its first comment.
             index += 1
             continue
         first_heading = False
@@ -971,6 +986,33 @@ def build_pdf(review_dir: Path, output: Path, *, page_size: str, font_dir: Path 
     return data
 
 
+def missing_glyph_notes(review_dir: Path) -> list[str]:
+    """Name the characters that the portable renderer's fonts print as empty boxes."""
+    try:
+        glyphs = pdfmetrics.getFont(FONT_STATE.body).face.charToGlyph
+    except (AttributeError, KeyError):
+        return []  # A built-in PDF font does not list its characters.
+    notes: list[str] = []
+    for entry in document_entries(review_dir):
+        markdown = _portable_document_path(review_dir, entry.path).read_text(encoding="utf-8")
+        places: dict[str, str] = {}
+        for place, section in document_sections(markdown):
+            for character in _clean_text(section):
+                if character.isprintable() and ord(character) not in glyphs:
+                    places.setdefault(character, place)
+        if places:
+            shown = ", ".join(
+                f"{character} (U+{ord(character):04X}, first in {place})"
+                for character, place in list(places.items())[:5]
+            )
+            more = f", and {len(places) - 5} more" if len(places) > 5 else ""
+            notes.append(
+                f"{entry.path}: the fonts of the portable PDF renderer print these characters as "
+                f"empty boxes: {shown}{more}; install LuaLaTeX for this report, or write them in words"
+            )
+    return notes
+
+
 def _review_date(raw: str | None, override: date | None) -> date:
     if override is not None:
         return override
@@ -1147,6 +1189,9 @@ def main() -> int:
         ValueError,
     ) as exc:
         parser.exit(1, f"PDF report generation failed: {exc}\n")
+    if profile is None:
+        for note in missing_glyph_notes(review_dir):
+            print(f"note: {note}")
     print(f"PDF report ready: {output}")
     return 0
 

@@ -58,6 +58,11 @@ PREFIX = re.compile(
 )
 LEGACY_WRITING = re.compile(r"\bWriting report\b", re.IGNORECASE)
 LEGACY_DETAILED_WRITING = re.compile(r"\bDetailed Writing Comments\b", re.IGNORECASE)
+FINDING_ID = re.compile(r"<!--\s*finding_id:\s*(\S+)\s*-->")
+# Comment lines in the TeX source that say which document and which comment the
+# next lines come from, so that a layout problem can name them.
+DOCUMENT_MARK = "% review document: "
+PLACE_MARK = "% review place: "
 REVISION_ID = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+:\s*(.+)$")
 PRIORITY_HEADING = re.compile(r"^P([0-9]+)\s*[\u2012\u2013\u2014-]\s*(.+)$", re.IGNORECASE)
 
@@ -173,6 +178,8 @@ MATH_ENVIRONMENT_ARGUMENT = re.compile(r"\s*\{([^{}]+)\}")
 SAFE_MATH_ENVIRONMENTS = frozenset(
     {"aligned", "alignedat", "cases", "matrix", "pmatrix", "bmatrix", "smallmatrix", "split", "gathered"}
 )
+MISSING_CHARACTER = re.compile(r"Missing character: There is no (\S+)(?: \(U\+[0-9A-F]+\))? in font")
+TEX_ERROR = re.compile(r"^(?:\./)?review\.tex:(?P<line>\d+): (?P<message>.+)$", re.MULTILINE)
 MISSING_GLYPH_PATTERNS = (
     re.compile(r"Missing character: There is no .+ in font", re.IGNORECASE),
     re.compile(r"missing glyph", re.IGNORECASE),
@@ -186,7 +193,8 @@ UNDEFINED_PATTERNS = (
     re.compile(r"There were undefined citations", re.IGNORECASE),
 )
 OVERFULL = re.compile(
-    r"Overfull \\(?P<kind>[hv])box \((?P<points>[0-9]+(?:\.[0-9]+)?)pt too (?:wide|high)\)",
+    r"Overfull \\(?P<kind>[hv])box \((?P<points>[0-9]+(?:\.[0-9]+)?)pt too (?:wide|high)\)"
+    r"(?:[^\n]*? at lines? (?P<line>\d+))?",
     re.IGNORECASE,
 )
 
@@ -279,16 +287,23 @@ def _tex_escape(text: str) -> str:
     return "".join(replacements.get(character, character) for character in text)
 
 
-# Where a web address or a long unspaced formula may continue on the next line:
-# after an operator or punctuation, or inside a run of more than 16 letters.
-# Without these the line runs into the margin and the PDF is refused.
+# Where a web address, a variable name, or a long unspaced formula may continue
+# on the next line: after an operator or punctuation, though never inside a
+# number, or inside a run of more than 16 letters.  Without these the line runs
+# into the margin and the PDF is refused.
 BREAK_POINT = re.compile(
-    r"(?<=[=+*/,;:&?.-])(?=[^\s=+*/,;:&?.-])|(?<=_)(?=[A-Za-z]{2})|(?<=[^\W_]{16})(?=[^\W_])"
+    r"(?<=[=+*/,;:&?.-])(?<!\d[.,](?=\d))(?=[^\s=+*/,;:&?.-])"
+    r"|(?<=_)(?=[A-Za-z]{2})|(?<=[^\W_]{16})(?=[^\W_])"
 )
-LONG_WORD = re.compile(r"\S{40,}")
+CODE_BREAK_POINT = re.compile(rf"(?=\s)|{BREAK_POINT.pattern}")
+# TeX hyphenates a long word made of letters.  It cannot break a variable name.
+LONG_WORD = re.compile(
+    r"\S{40,}|(?<!\S)(?=\S{16,})\S*?(?:[\d_=+*/]|\w[,;:&?.]\w)\S*"
+)
 # A justified line without spaces cannot stretch, so a break there also lets
-# the line end short.  The two glues cancel when no break is taken.
-SOFT_BREAK = r"\nobreak\hskip0pt plus5em\allowbreak\hskip0pt plus-5em{}"
+# the line end short.  The two glues cancel when no break is taken.  The
+# penalty makes a break between words the first choice.
+SOFT_BREAK = r"\nobreak\hskip0pt plus5em\penalty100\hskip0pt plus-5em{}"
 
 
 def _tex_breakable(word: str) -> str:
@@ -296,15 +311,20 @@ def _tex_breakable(word: str) -> str:
     return SOFT_BREAK.join(_tex_text(piece, literal=True) for piece in BREAK_POINT.split(word))
 
 
-def _tex_quoted(text: str) -> str:
-    """Escape quoted text exactly as written."""
+def _tex_code(code: str) -> str:
+    """Escape code, which may continue on the next line at a space or an operator."""
+    return SOFT_BREAK.join(_tex_escape(piece) for piece in CODE_BREAK_POINT.split(code))
+
+
+def _tex_words(text: str, *, literal: bool = False) -> str:
+    """Escape text and let its long names and formulas break across lines."""
     output: list[str] = []
     position = 0
     for match in LONG_WORD.finditer(text):
-        output.append(_tex_text(text[position:match.start()], literal=True))
+        output.append(_tex_text(text[position:match.start()], literal=literal))
         output.append(_tex_breakable(match.group(0)))
         position = match.end()
-    output.append(_tex_text(text[position:], literal=True))
+    output.append(_tex_text(text[position:], literal=literal))
     return "".join(output)
 
 
@@ -342,6 +362,8 @@ class InlineToken:
     quoted: bool = False
 
 
+# After two letters: ``X'X`` is a matrix product and ``f'`` a derivative.
+APOSTROPHE = re.compile(r"(?<=[^\W\d_]{2})'(?=[^\W\d_])|^'(?=s\b)|(?<=[^\W\d_]s)'(?!\w)")
 AMOUNT = re.compile(r"\.?\d[^\\^_=]*")
 # Old journal addresses contain ``<`` and ``>`` themselves (``14:5<563::AID-JAE>``).
 ANGLE_TARGET = re.compile(r"[ \t]*<([^<>\n]*|\S*?)>(?=(?:\s+\"[^\"]*\")?\s*\))")
@@ -362,8 +384,6 @@ def _math_span(text: str, index: int) -> tuple[str, int] | None:
     start = index + len(opener)
     end = _find_closing(text, closer, start)
     if end <= start:
-# After two letters: ``X'X`` is a matrix product and ``f'`` a derivative.
-APOSTROPHE = re.compile(r"(?<=[^\W\d_]{2})'(?=[^\W\d_])|^'(?=s\b)|(?<=[^\W\d_]s)'(?!\w)")
         return None
     content = text[start:end]
     after = end + len(closer)
@@ -460,10 +480,16 @@ def _emphasis_end(
     Bold titles can contain starred estimates.  A run right after a number
     therefore closes bold only when no clearer one follows.  In a quotation it
     leaves every mark in place, because the stars may be the author's estimate.
+
+    Emphasis never crosses the edge of a quotation, of which *curly* and
+    *straight* say whether one is open.  In “x^*” and “y^*” the two stars
+    belong to two quotations, so they cannot be a pair.
     """
     marker = text[index]
     fallback = -1
+    depth = curly + straight
     position = index + size
+    inner = 0
     while position < len(text):
         character = text[position]
         if _quotation_opens(text, position, straight):
@@ -481,6 +507,9 @@ def _emphasis_end(
         end = position
         while end < len(text) and text[end] == marker:
             end += 1
+        if inner:
+            position = end
+            continue
         length = end - position
         after_number = marker == "*" and _after_number(text, position)
         if _emphasis_closes(text, position, end):
@@ -489,16 +518,10 @@ def _emphasis_end(
             if length == size and (size != 2 or not after_number):
                 return position
             if fallback < 0 and length >= size and (size == 2 or not after_number):
-
-    Emphasis never crosses the edge of a quotation, of which *curly* and
-    *straight* say whether one is open.  In “x^*” and “y^*” the two stars
-    belong to two quotations, so they cannot be a pair.
                 fallback = end - size
         elif length == size and _emphasis_opens(text, position, end):
             break
-    depth = curly + straight
         position = end
-    inner = 0
     return fallback
 
 
@@ -507,9 +530,6 @@ def _label_end(text: str, start: int) -> int:
     depth = 0
     index = start
     while index < len(text):
-        if inner:
-            position = end
-            continue
         span = _math_span(text, index) or _code_span(text, index)
         if span:
             index = span[1]
@@ -655,9 +675,9 @@ def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
             add("text", "")
             curly = max(0, curly - (character == "”"))
             straight = straight and character != '"'
-            plain.append(character)
-        else:
             plain.append(character if quoted or curly or straight else "”")
+        else:
+            plain.append(character)
         index += 1
     in_quote = quoted or curly > 0 or straight
     add("text", "")
@@ -741,13 +761,13 @@ def _render_plain_text(text: str) -> str:
     output: list[str] = []
     position = 0
     for match in BARE_MATH_TOKEN.finditer(text):
-        output.append(_tex_text(text[position:match.start()]))
+        output.append(_tex_words(text[position:match.start()]))
         math = match.group("math")
         math = re.sub(r"^(Var|Cov|Corr)\(", r"\\operatorname{\1}(", math)
         math = re.sub(r"_([A-Za-z]{2,})(?![A-Za-z])", r"_{\\mathrm{\1}}", math)
         output.append("$" + _safe_math(math) + "$")
         position = match.end()
-    output.append(_tex_text(text[position:]))
+    output.append(_tex_words(text[position:]))
     return "".join(output)
 
 
@@ -780,13 +800,13 @@ def render_inline(text: str, *, quoted: bool = False, linked: bool = False) -> s
     for token in inline_tokens(text, quoted=quoted):
         if token.kind == "text":
             output.append(
-                _tex_quoted(token.text) if token.quoted else _render_plain_text(token.text)
+                _tex_words(token.text, literal=True) if token.quoted else _render_plain_text(token.text)
             )
         elif token.kind == "math":
             if token.quoted and not _can_typeset(token.text):
                 # The reviewer may not reword a quotation, so the paper's own
                 # macros print as source instead of stopping the report.
-                output.append(_tex_quoted(token.source))
+                output.append(_tex_words(token.source, literal=True))
             elif token.source.startswith("$$"):
                 output.append(r"$\displaystyle " + _safe_math(token.text.strip()) + "$")
             else:
@@ -795,7 +815,7 @@ def render_inline(text: str, *, quoted: bool = False, linked: bool = False) -> s
                     token.source[:delimiter] + _safe_math(token.text) + token.source[-delimiter:]
                 )
         elif token.kind == "code":
-            output.append(r"\texttt{" + _tex_escape(token.text) + "}")
+            output.append(r"\texttt{" + _tex_code(token.text) + "}")
         elif token.kind == "image":
             output.append(r"\emph{" + _tex_text(token.text) + "}")
         elif token.kind == "url":
@@ -992,8 +1012,54 @@ def _heading_tex(
     return heading
 
 
+def document_sections(markdown: str) -> list[tuple[str, str]]:
+    """Split a document at its second- and third-level headings, and name each part.
+
+    A comment is named by its finding ID, any other part by its heading.
+    """
+    sections: list[tuple[str, str]] = []
+    for section in re.split(r"(?=^#{2,3} )", markdown, flags=re.MULTILINE):
+        finding = FINDING_ID.search(section)
+        heading = section.partition("\n")[0].strip("# ")
+        sections.append((finding.group(1) if finding else heading, section))
+    return sections
+
+
+COMMENT_FIELD = re.compile(
+    r"^\*\*(Issue|Relevant text|Concern(?: and suggestions)?|Suggestions|Status):?\*\*", re.IGNORECASE,
+)
+# About half a page.  A longer opening may break, or it could leave a page
+# almost empty, and one longer than a page could not be printed at all.
+KEEP_CHARACTERS = 1500
+
+
+def comment_opening(lines: Sequence[str], start: int) -> int:
+    """Return the line of the Concern that ends a comment's opening, or -1.
+
+    The opening is what a reader needs in one view: the issue, the quotation
+    or note it rests on, and the start of the Concern.
+    """
+    size = 0
+    for index in range(start, len(lines)):
+        line = lines[index].strip()
+        field = COMMENT_FIELD.match(line)
+        if field and field.group(1).casefold().startswith("concern"):
+            return index if size <= KEEP_CHARACTERS else -1
+        if (field and field.group(1).casefold() in {"suggestions", "status"}) or (
+            HEADING.match(line) or FENCE.match(line) or LIST_ITEM.match(line)
+            or _is_table_start(lines, index)
+        ):
+            return -1
+        size += len(line)
+    return -1
+
+
 def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
     """Convert the report's controlled Markdown grammar into safe LaTeX."""
+    places = {
+        section.partition("\n")[0].lstrip("# ").strip(): place
+        for place, section in document_sections(markdown)
+    }
     clean = sanitize_markdown(markdown)
     if role == "revision_plan":
         clean = _strip_revision_workflow_paragraphs(clean)
@@ -1002,8 +1068,8 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
     index = 0
     after_heading = -1
     first_heading_skipped = False
-    revision_action_open = False
-    revision_priority_waiting = False
+    group_heading = False
+    concern_at = -1
 
     def block_start(at: int) -> bool:
         if at >= len(lines):
@@ -1029,6 +1095,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
         if not stripped or HTML_ONLY_LINE.fullmatch(stripped):
             index += 1
             continue
+        kept = index < concern_at
 
         fence = FENCE.match(line)
         if fence:
@@ -1042,7 +1109,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                 index += 1
             output.append(r"\begin{reviewcode}")
             for code_line in code_lines:
-                output.append(_tex_escape(code_line) + r"\par")
+                output.append(_tex_code(code_line) + r"\par")
             output.append(r"\end{reviewcode}")
             continue
 
@@ -1050,56 +1117,31 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
         if heading:
             level = len(heading.group(1))
             title = heading.group(2).strip()
-            next_nonblank = index + 1
-            while next_nonblank < len(lines) and not lines[next_nonblank].strip():
-                next_nonblank += 1
-            next_heading = (
-                HEADING.match(lines[next_nonblank])
-                if next_nonblank < len(lines)
-                else None
-            )
-            priority_heading = (
-                role == "revision_plan"
-                and level == 2
-                and next_heading is not None
-                and len(next_heading.group(1)) == 3
-            )
-            first_priority_action = (
-                revision_action_open
-                and revision_priority_waiting
-                and role == "revision_plan"
-                and level == 3
-            )
-            if revision_action_open and not first_priority_action:
-                output.append(r"\end{samepage}")
-                revision_action_open = False
-                revision_priority_waiting = False
             if level == 1 and not first_heading_skipped:
                 first_heading_skipped = True
             else:
-                if priority_heading:
-                    output.append(r"\begin{samepage}")
-                    revision_action_open = True
-                    revision_priority_waiting = True
-                elif role == "revision_plan" and level == 3:
-                    if first_priority_action:
-                        revision_priority_waiting = False
-                    else:
-                        output.append(r"\begin{samepage}")
-                        revision_action_open = True
-                # The surrounding samepage block already protects the first
-                # action after a priority heading.  A nested Needspace here
-                # could force a break between that heading and its action.
-                output.append(
-                    _heading_tex(
-                        level,
-                        title,
-                        role,
-                        reserve_space=not first_priority_action,
-                        reserve_lines=28 if priority_heading else None,
-                    )
+                following = next(
+                    (at for at in range(index + 1, len(lines)) if lines[at].strip()), index
                 )
+                reserve = 10 if role == "revision_plan" and level == 3 else None
+                # A section heading reserves the space for the first comment or
+                # plan item too.  A second reservation could part the two.
+                in_group, group_heading = group_heading, (
+                    level == 2 and lines[following].startswith("### ")
+                )
+                if group_heading and (end := comment_opening(lines, following + 1)) >= 0:
+                    # Two headings, the frame, and three lines of the Concern
+                    # take 16 lines, and a printed line holds 80 characters.
+                    reserve = 16 + sum(map(len, lines[following:end])) // 80
+                output.append(PLACE_MARK + places.get(title, title) + "\n" + _heading_tex(
+                    level, title, role, reserve_space=not in_group, reserve_lines=reserve,
+                ))
                 after_heading = len(output)
+                if level == 3 and role != "revision_plan":
+                    concern_at = comment_opening(lines, index + 1)
+                    if concern_at >= 0:
+                        output.append(r"\begin{reviewopening}")
+                        after_heading = len(output)
             index += 1
             continue
 
@@ -1153,10 +1195,10 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                 quotation = "$$" + quotation[2:-2] + "$$"
             output.extend(
                 (
-                    r"\Needspace{5\baselineskip}",
-                    r"\begin{reviewquote}",
+                    r"\begin{reviewquote}[nobreak=true]" if kept
+                    else r"\Needspace{5\baselineskip}" "\n\n" r"\begin{reviewquote}",
                     render_inline(quotation, quoted=True),
-                    r"\end{reviewquote}",
+                    r"\end{reviewquote}" + (r"\nobreak" if kept else ""),
                 )
             )
             continue
@@ -1177,23 +1219,12 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                     break
                 body = item.group("body").strip()
                 task = TASK_ITEM.match(body)
-                # Keep the short closing fields of revision-plan items
-                # together.  Reserving space at the start of the tail lets a
-                # break occur between actions instead of before ``Done when``,
-                # ``Effort``, or ``Dependencies``.
-                field_body = task.group("body") if task else body
-                tail_field = re.match(
-                    r"^\*\*(Payoff|Done when|Effort|Feasibility):?\*\*",
-                    field_body,
-                    re.IGNORECASE,
-                )
-                if tail_field and not revision_action_open:
-                    reserved = {
-                        "payoff": 15,
-                        "done when": 10,
-                        "effort": 5,
-                        "feasibility": 6,
-                    }[tail_field.group(1).casefold()]
+                # A revision-plan item may run over a page, but its short
+                # closing fields stay together, so that no page starts with a
+                # lone ``Dependencies`` line.
+                tail_field = re.match(r"^\*\*(Done when|Effort):?\*\*", body, re.IGNORECASE)
+                if tail_field:
+                    reserved = {"done when": 6, "effort": 3}[tail_field.group(1).casefold()]
                     output.append(rf"\Needspace{{{reserved}\baselineskip}}")
                 if task:
                     checked = task.group("state").lower() == "x"
@@ -1209,10 +1240,6 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                 if continuation:
                     output.append(" " + render_inline(" ".join(continuation)))
             output.append(r"\end{" + environment + "}")
-            if revision_action_open:
-                output.append(r"\end{samepage}")
-                revision_action_open = False
-                revision_priority_waiting = False
             continue
 
         if THEMATIC_BREAK.match(line):
@@ -1220,17 +1247,24 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
             index += 1
             continue
 
+        opening_ends = index == concern_at
         paragraph = [stripped]
         index += 1
         while index < len(lines) and not block_start(index):
             paragraph.append(lines[index].strip())
             index += 1
         paragraph_text = " ".join(paragraph)
-        field = re.match(
-            r"^\*\*(Issue|Relevant text|Concern(?: and suggestions)?|Suggestions|Status):?\*\*",
-            paragraph_text,
-            re.IGNORECASE,
-        )
+        if kept:
+            output.append(render_inline(paragraph_text) + r"\par\nobreak")
+            continue
+        if opening_ends:
+            # The first three lines of the Concern stay with the opening.
+            output.append(r"\end{reviewopening}")
+            output.append(
+                r"{\clubpenalties=3 10000 10000 0 " + render_inline(paragraph_text) + r"\par}"
+            )
+            continue
+        field = COMMENT_FIELD.match(paragraph_text)
         if field:
             if field.group(1).casefold() == "status":
                 # Status is interactive workflow state in Markdown and Review
@@ -1251,8 +1285,6 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                 output.append(rf"\Needspace{{{need}\baselineskip}}")
         output.append(render_inline(paragraph_text) + r"\par")
 
-    if revision_action_open:
-        output.append(r"\end{samepage}")
     return "\n\n".join(output).strip()
 
 
@@ -1307,7 +1339,7 @@ def build_latex_source(
             body.append(r"\clearpage")
         title = _normalized_document_title(document)
         heading = rf"\texorpdfstring{{{render_inline(title)}}}{{{_tex_escape(_plain_markdown(title))}}}"
-        body.append(rf"\section{{{heading}}}")
+        body.append(DOCUMENT_MARK + (document.source_name or title) + "\n" + rf"\section{{{heading}}}")
         body.append(markdown_to_latex(document.markdown, role=document.role))
     display_date = f"{assessment_date.strftime('%B')} {assessment_date.day}, {assessment_date.year}"
     header_title = running_header_title(paper_title)
@@ -1548,25 +1580,56 @@ def _run_toolchain(
     return return_code, "\n".join(combined), elapsed_ms
 
 
-def _log_diagnostics(log_text: str, *, material_overfull_pt: float) -> tuple[str, ...]:
+def _place(source_lines: Sequence[str], number: int | str | None) -> str:
+    """Name the document and the comment that a line of the TeX source belongs to."""
+    place = ""
+    for line in reversed(source_lines[:int(number or 0)]):
+        if line.startswith(PLACE_MARK) and not place:
+            place = ", " + line[len(PLACE_MARK):]
+        elif line.startswith(DOCUMENT_MARK):
+            return line[len(DOCUMENT_MARK):] + place + ": "
+    return ""
+
+
+def _log_diagnostics(
+    log_text: str, *, material_overfull_pt: float, source: str = "",
+) -> tuple[str, ...]:
+    """List what makes the PDF unacceptable, with the place and what to change."""
     diagnostics: list[str] = []
-    for pattern in MISSING_GLYPH_PATTERNS:
-        match = pattern.search(log_text)
+    lines = source.split("\n")
+    absent = list(dict.fromkeys(MISSING_CHARACTER.findall(log_text)))
+    for character in absent:
+        advice = (
+            f"missing glyph: the report fonts have no {character} "
+            f"({', '.join(f'U+{ord(item):04X}' for item in character)}); write it in Latin letters, "
+            "or quote a passage without it"
+        )
+        places = [
+            _place(lines, number) for number, line in enumerate(lines, start=1)
+            if character in line and not line.startswith("%")
+        ]
+        diagnostics.extend(place + advice for place in dict.fromkeys(places) or [""])
+    for name, patterns in (
+        ("missing glyph", () if absent else MISSING_GLYPH_PATTERNS),
+        ("undefined TeX object", UNDEFINED_PATTERNS),
+    ):
+        match = next(filter(None, (pattern.search(log_text) for pattern in patterns)), None)
         if match:
-            diagnostics.append("missing glyph: " + " ".join(match.group(0).split())[:220])
-            break
-    for pattern in UNDEFINED_PATTERNS:
-        match = pattern.search(log_text)
-        if match:
-            diagnostics.append("undefined TeX object: " + " ".join(match.group(0).split())[:220])
-            break
-    material_boxes: list[str] = []
+            diagnostics.append(f"{name}: " + " ".join(match.group(0).split())[:220])
+    widest: dict[str, float] = {}
     for match in OVERFULL.finditer(log_text):
         points = float(match.group("points"))
         if points >= material_overfull_pt:
-            material_boxes.append(f"{match.group('kind')}box {points:.2f}pt")
-    if material_boxes:
-        diagnostics.append("material overfull boxes: " + ", ".join(material_boxes[:8]))
+            place = _place(lines, match.group("line"))
+            what = (
+                "a line runs {:.2f}pt into the margin; shorten or split the longest formula, "
+                "name, or code in it" if match.group("kind") == "h"
+                else "a block is {:.2f}pt taller than the page; split it"
+            )
+            widest[place + what] = max(points, widest.get(place + what, 0.0))
+    diagnostics.extend(
+        text.replace("{:.2f}", f"{points:.2f}") for text, points in widest.items()
+    )
     return tuple(diagnostics)
 
 
@@ -1634,14 +1697,19 @@ def render_review_pdf(
                 if log_path.exists()
                 else command_log
             )
-            diagnostics = _log_diagnostics(final_log, material_overfull_pt=material_overfull_pt)
+            diagnostics = _log_diagnostics(
+                final_log, material_overfull_pt=material_overfull_pt, source=source,
+            )
             pdf_path = build_dir / "review.pdf"
             if return_code != 0:
                 outcome = f"compile failed ({return_code})"
+                if error := TEX_ERROR.search(final_log):
+                    place = _place(source.split("\n"), error.group("line"))
+                    outcome += f"\n- {place}{error.group('message').strip()[:220]}"
             elif not pdf_path.is_file():
                 outcome = "compiler returned no PDF"
             elif diagnostics:
-                outcome = "; ".join(diagnostics)
+                outcome = "the PDF layout failed\n- " + "\n- ".join(diagnostics)
             else:
                 pdf_bytes = pdf_path.read_bytes()
                 if not pdf_bytes.startswith(b"%PDF-"):

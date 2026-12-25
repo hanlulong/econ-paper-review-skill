@@ -43,6 +43,12 @@ def document(
     return MODULE.ReviewDocument(title=title, markdown=markdown, role=role)
 
 
+def printed(source: str) -> str:
+    """Return the TeX source without its notes and its marks for a possible line break."""
+    source = re.sub(r"(?m)^% review .*\n", "", source)
+    return source.replace(MODULE.SOFT_BREAK, "")
+
+
 def one_page_pdf() -> bytes:
     """Return stable, valid compiler output for unit tests that mock TeX."""
     stream = io.BytesIO()
@@ -210,12 +216,6 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         note = "**p<0.05; the estimate is 0.03** (0.01)"
         self.assertEqual(MODULE.render_inline(note, quoted=True), note)
 
-    def test_text_after_a_less_than_sign_survives(self) -> None:
-        rendered = MODULE.markdown_to_latex(
-            "Pairs $\\sum_{i<j} w_{ij}$ count once. **The core sentence.**\n\n"
-            "> The treatment is assigned at the cutoff.\n\n"
-            "It sets p<c in the text and p>c in the code, with a<b>c.\n\n"
-            "```\nif a <b> c\n```\n"
     def test_emphasis_never_crosses_a_quotation_mark(self) -> None:
         for text in (
             "Replace “the price p_t^*” with “the price p_t^*” in both places.",
@@ -252,12 +252,18 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         self.assertTrue(token.quoted)
         self.assertEqual("".join(token.text for token in MODULE.inline_tokens(literal, quoted=True)), literal)
 
+    def test_text_after_a_less_than_sign_survives(self) -> None:
+        rendered = MODULE.markdown_to_latex(
+            "Pairs $\\sum_{i<j} w_{ij}$ count once. **The core sentence.**\n\n"
+            "> The treatment is assigned at the cutoff.\n\n"
+            "It sets p<c in the text and p>c in the code, with a<b>c.\n\n"
+            "```\nif a <b> c\n```\n"
         )
 
         self.assertIn(r"Pairs $\sum_{i<j} w_{ij}$ count once. \textbf{The core sentence.}", rendered)
         self.assertIn("The treatment is assigned at the cutoff.", rendered)
         self.assertIn("It sets p<c in the text and p>c in the code, with a<b>c.", rendered)
-        self.assertIn("if a <b> c", rendered)
+        self.assertIn("if a <b> c", printed(rendered))
         self.assertEqual(MODULE.render_inline("p &lt; 0.05 for R&amp;D, AT&T"), r"p < 0.05 for R\&D, AT\&T")
 
     def test_only_real_html_tags_are_removed_from_prose(self) -> None:
@@ -273,7 +279,7 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
 
     def test_money_is_not_math(self) -> None:
         self.assertEqual(
-            MODULE.render_inline("between $20,000-$30,000, or $5 million ($x$ percent)"),
+            printed(MODULE.render_inline("between $20,000-$30,000, or $5 million ($x$ percent)")),
             r"between \$20,000-\$30,000, or \$5 million ($x$ percent)",
         )
         # A lone sign set as math before a number is not a price.
@@ -311,14 +317,14 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
 
     def test_quotations_print_plain_text_math_as_written(self) -> None:
         literal = r"B\_\{t+1\}=B\_t+G\_t-T\_t"
-        block = MODULE.markdown_to_latex("> B_{t+1}=B_t+G_t-T_t, where $r_t$ is a rate\n")
+        block = printed(MODULE.markdown_to_latex("> B_{t+1}=B_t+G_t-T_t, where $r_t$ is a rate\n"))
         self.assertIn(literal + ", where $r_t$ is a rate", block)
-        copyedit = MODULE.render_inline(
+        copyedit = printed(MODULE.render_inline(
             "Replace “B_{t+1}=B_t+G_t-T_t” with “$B_{t+1}=B_t$”, as B_{t+1} is a stock"
-        )
+        ))
         self.assertIn(f"Replace “{literal}” with “$B_{{t+1}}=B_t$”", copyedit)
         self.assertIn("as $B_{t+1}$ is a stock", copyedit)
-        self.assertIn(literal, MODULE.render_inline('The text says "B_{t+1}=B_t+G_t-T_t" here'))
+        self.assertIn(literal, printed(MODULE.render_inline('The text says "B_{t+1}=B_t+G_t-T_t" here')))
         self.assertIn(
             r"$\displaystyle Y_t=C_t$", MODULE.markdown_to_latex("> \\[Y_t=C_t\\]\n")
         )
@@ -445,11 +451,9 @@ class LatexSourceContractTests(unittest.TestCase):
         self.assertNotIn("Writing report", editing)
         self.assertNotIn("Detailed Writing Comments", editing)
         self.assertIn("Reconcile the equilibrium claim", revision)
-        self.assertNotIn("LOGIC-01", revision)
+        self.assertNotIn("LOGIC-01", printed(revision))
         self.assertNotIn("Review Desk", revision)
         self.assertNotIn("review-actions.json", revision)
-        self.assertIn(r"\begin{samepage}", revision)
-        self.assertIn(r"\end{samepage}", revision)
 
     def test_comment_fields_and_closing_plan_fields_have_page_break_protection(self) -> None:
         comment = MODULE.markdown_to_latex(
@@ -465,21 +469,19 @@ class LatexSourceContractTests(unittest.TestCase):
 
         self.assertIn(r"\Needspace{8\baselineskip}", comment)
         self.assertIn(r"\Needspace{3\baselineskip}", comment)
-        self.assertIn(r"\Needspace{15\baselineskip}", plan)
-        self.assertIn(r"\Needspace{10\baselineskip}", plan)
-        self.assertIn(r"\Needspace{5\baselineskip}", plan)
+        self.assertLess(plan.index(r"\Needspace{6\baselineskip}"), plan.index("Done when"))
+        self.assertLess(plan.index(r"\Needspace{3\baselineskip}"), plan.index("Effort"))
         self.assertNotIn("Pending", comment)
 
     def test_issue_does_not_reserve_space_again_after_its_heading(self) -> None:
         # A second reservation lets the page break between the two.
         comment = MODULE.markdown_to_latex(
-            "### 1. Section 3: A title\n<!-- finding_id: EMP-01 -->\n\n"
+            "## Detailed Comments (1)\n\n### 1. Section 3: A title\n<!-- finding_id: EMP-01 -->\n\n"
             "**Issue**: The point.\n\n**Concern**: The reason.\n"
         )
 
-        after_heading = comment[comment.index(r"\subsubsection"):]
-        self.assertNotIn(r"\Needspace", after_heading[:after_heading.index("The point.")])
-        self.assertIn(r"\Needspace{6\baselineskip}", after_heading)
+        after_heading = comment[comment.index(r"\subsection"):]
+        self.assertNotIn(r"\Needspace", after_heading)
 
     def test_each_revision_priority_heading_stays_with_its_first_action(self) -> None:
         priorities = (
@@ -506,17 +508,18 @@ class LatexSourceContractTests(unittest.TestCase):
                     role="revision_plan",
                 )
 
+                rendered = printed(rendered)
                 priority_at = rendered.index(rendered_priority)
                 first_action_at = rendered.index("First action title")
-                first_action_end = rendered.index(r"\end{samepage}", first_action_at)
-                group_start = rendered.rfind(r"\begin{samepage}", 0, priority_at)
-
-                self.assertGreaterEqual(group_start, 0)
-                self.assertIn(r"\Needspace{28\baselineskip}", rendered[group_start:priority_at])
-                self.assertNotIn(r"\end{samepage}", rendered[priority_at:first_action_at])
+                self.assertIn(r"\Needspace{14\baselineskip}", rendered[:priority_at])
                 self.assertNotIn(r"\Needspace", rendered[priority_at:first_action_at])
-                self.assertLess(rendered.index("Dependencies", first_action_at), first_action_end)
-                self.assertIn(r"\begin{samepage}", rendered[first_action_end:])
+                # An item may continue on the next page.
+                self.assertNotIn("samepage", rendered)
+                second_action_at = rendered.index("Second action title")
+                self.assertIn(
+                    r"\Needspace{10\baselineskip}",
+                    rendered[rendered.index("Dependencies"):second_action_at],
+                )
 
     def test_wide_prose_table_uses_readable_stacked_projection(self) -> None:
         rendered = MODULE.markdown_to_latex(
@@ -858,10 +861,82 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
         self.assertEqual(text.count(equation), 2)
         self.assertIn(address, text)
 
-    def test_priority_heading_and_complete_first_action_share_a_page(self) -> None:
+    def render(self, *documents: object) -> list[str]:
+        """Compile the documents and return the text of each page."""
+        result = MODULE.render_review_pdf(
+            paper_title=PAPER_TITLE,
+            assessment_date=ASSESSMENT_DATE,
+            documents=list(documents),
+            renderer="lualatex",
+            page_size="letter",
+            timeout=90,
+        )
+        return [page.extract_text() or "" for page in PdfReader(io.BytesIO(result.pdf_bytes)).pages]
+
+    def test_long_code_and_unquoted_names_fit_the_page(self) -> None:
+        command = "reghdfe ln_wage treated##post c.age##c.age i.education, absorb(firm_id year) vce(cluster state_id)"
+        variable = "log_real_hourly_wage_winsorized_at_the_99th_percentile_2008_2019"
+        text = "".join("".join(self.render(document(
+            f"# Referee report\n\n## The column `{variable}`\n\nThe replication file runs `{command}`, "
+            f"where the outcome {variable} has no definition.\n\n```\n{command} {command}\n```\n"
+        ))).split())
+        self.assertEqual(text.count("".join(command.split())), 3)
+        self.assertGreaterEqual(text.count(variable), 2)
+
+    def test_layout_problems_name_the_place_and_the_repair(self) -> None:
+        report = MODULE.ReviewDocument(
+            "Referee report",
+            "# Referee report\n\n## Detailed Comments (2)\n\n"
+            "### 1. Section 2: Names\n<!-- finding_id: LOGIC-01 -->\n\n**Issue**: The name 户 appears.\n\n"
+            "### 2. Section 3: Formula\n<!-- finding_id: LOGIC-02 -->\n\n"
+            "**Issue**: " + r"$\mathrm{" + "a" * 90 + "}$ is long.\n",
+            "referee_report",
+            "report.md",
+        )
+        with self.assertRaises(MODULE.LatexRenderError) as caught:
+            self.render(report)
+        problems = [line for line in str(caught.exception).splitlines() if line.startswith("- ")]
+        self.assertEqual(len(problems), 2, problems)
+        self.assertRegex(problems[0], r"^- report\.md, LOGIC-01: missing glyph: .*户.*Latin letters")
+        self.assertRegex(problems[1], r"^- report\.md, LOGIC-02: a line runs .* into the margin; shorten or split")
+
+    def test_an_issue_its_quotation_and_the_concern_start_on_one_page(self) -> None:
+        comments = "".join(
+            f"## PART{number:02}\n\n### {number}. Section {number}: A title\n"
+            f"<!-- finding_id: EMP-{number:02} -->\n\n"
+            f"**Issue**: OPEN{number:02} The point is stated in this sentence.\n\n**Relevant text**:\n\n"
+            f"> {'The manuscript says so. ' * 9}\n\n**Concern**: START{number:02} "
+            f"{'The reason follows here. ' * (18 + 5 * number)}\n\n**Suggestions**: Repair it.\n\n"
+            for number in range(1, 13)
+        )
+        pages = self.render(document(f"# Referee report\n\n{comments}"))
+        for number in range(1, 13):
+            with self.subTest(comment=number):
+                (page,) = [text for text in pages if f"OPEN{number:02}" in text]
+                self.assertIn(f"PART{number:02}", page)
+                self.assertIn(f"START{number:02}", page)
+
+    def test_a_long_plan_item_continues_on_the_next_page(self) -> None:
+        items = "".join(
+            f"### Comment {number}: A title\n\n- **Severity:** major\n- [ ] **Action:** BEGIN{number:02} "
+            f"{'Repair this part of the paper. ' * 75}\n- **Payoff:** It helps.\n"
+            f"- **Done when:** DONE{number:02} it is verified.\n- **Effort:** hours\n"
+            f"- **Dependencies:** END{number:02}\n\n"
+            for number in range(1, 7)
+        )
+        pages = self.render(document(
+            f"# Revision plan\n\n## P1 - substantive revision\n\n{items}",
+            title="Revision plan", role="revision_plan",
+        ))
+        # Six items of 60 percent of a page each.  Kept whole, each takes a page.
+        self.assertLessEqual(len([page for page in pages if re.search(r"BEGIN|DONE|END", page)]), 5)
+        for number in range(1, 7):
+            (page,) = [text for text in pages if f"DONE{number:02}" in text]
+            self.assertIn(f"END{number:02}", page)
+
+    def test_priority_heading_and_first_action_share_a_page(self) -> None:
         priority_sentinel = "PRIORITYSENTINEL"
         action_sentinel = "ACTIONSENTINEL"
-        end_sentinel = "ENDSENTINEL"
         revision = document(
             "# Revision plan\n\n"
             "## How to use this plan\n\n"
@@ -870,11 +945,11 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
             f"## P1 - {priority_sentinel}\n\n"
             f"### PLAN-01: {action_sentinel}\n\n"
             "- **Severity:** major\n"
-            "- [ ] **Action:** Repair the complete priority item.\n"
+            "- [ ] **Action:** Repair the priority item.\n"
             "- **Payoff:** Keeps the revision workflow readable.\n"
-            "- **Done when:** The full item remains together.\n"
+            "- **Done when:** The item is complete.\n"
             "- **Effort:** hours\n"
-            f"- **Dependencies:** {end_sentinel}\n",
+            "- **Dependencies:** None\n",
             title="Revision plan",
             role="revision_plan",
         )
@@ -898,12 +973,9 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
             self.assertTrue(matches, f"missing PDF sentinel: {sentinel}")
             return matches[-1]
 
-        pages = {
-            last_page_containing(priority_sentinel),
-            last_page_containing(action_sentinel),
-            last_page_containing(end_sentinel),
-        }
-        self.assertEqual(len(pages), 1)
+        self.assertEqual(
+            last_page_containing(priority_sentinel), last_page_containing(action_sentinel)
+        )
 
     def test_real_compile_is_professional_letter_pdf_and_reproducible(self) -> None:
         comment_sentinel = "Individual concern excluded from contents"
