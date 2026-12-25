@@ -395,11 +395,22 @@ class LatexSourceContractTests(unittest.TestCase):
         )
 
         self.assertIn(r"\Needspace{8\baselineskip}", comment)
-        self.assertIn(r"\Needspace{9\baselineskip}", comment)
+        self.assertIn(r"\Needspace{3\baselineskip}", comment)
         self.assertIn(r"\Needspace{15\baselineskip}", plan)
         self.assertIn(r"\Needspace{10\baselineskip}", plan)
         self.assertIn(r"\Needspace{5\baselineskip}", plan)
         self.assertNotIn("Pending", comment)
+
+    def test_issue_does_not_reserve_space_again_after_its_heading(self) -> None:
+        # A second reservation lets the page break between the two.
+        comment = MODULE.markdown_to_latex(
+            "### 1. Section 3: A title\n<!-- finding_id: EMP-01 -->\n\n"
+            "**Issue**: The point.\n\n**Concern**: The reason.\n"
+        )
+
+        after_heading = comment[comment.index(r"\subsubsection"):]
+        self.assertNotIn(r"\Needspace", after_heading[:after_heading.index("The point.")])
+        self.assertIn(r"\Needspace{6\baselineskip}", after_heading)
 
     def test_each_revision_priority_heading_stays_with_its_first_action(self) -> None:
         priorities = (
@@ -448,6 +459,8 @@ class LatexSourceContractTests(unittest.TestCase):
         self.assertNotIn(r"\begin{longtable}", rendered)
         self.assertIn(r"{\sffamily\bfseries\color{ReviewInk} Abstract}", rendered)
         self.assertIn(r"\textbf{Direction.} Add benchmark", rendered)
+        # Without this space the rule touches the last line of the row.
+        self.assertIn("\\par\n\\medskip{\\color{ReviewRule}\\hrule", rendered)
 
     def test_variants_column_prints_each_wording_as_written(self) -> None:
         rendered = MODULE.markdown_to_latex(

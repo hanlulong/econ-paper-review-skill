@@ -812,7 +812,7 @@ def _table_tex(rows: Sequence[Sequence[str]]) -> str:
                     + render_inline(value, quoted=quoted)
                     + r"\par"
                 )
-            output.append(r"{\color{ReviewRule}\hrule height 0.5pt}\medskip")
+            output.append(r"\medskip{\color{ReviewRule}\hrule height 0.5pt}\medskip")
         output.extend([r"\endgroup"])
         return "\n".join(output)
     header = " & ".join(
@@ -894,6 +894,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
     lines = clean.splitlines()
     output: list[str] = []
     index = 0
+    after_heading = -1
     first_heading_skipped = False
     revision_action_open = False
     revision_priority_waiting = False
@@ -992,6 +993,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                         reserve_lines=28 if priority_heading else None,
                     )
                 )
+                after_heading = len(output)
             index += 1
             continue
 
@@ -1130,10 +1132,13 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                 "relevant text": 8,
                 "concern": 6,
                 "concern and suggestions": 9,
-                "suggestions": 9,
+                "suggestions": 3,
                 "status": 3,
             }[field.group(1).casefold()]
-            output.append(rf"\Needspace{{{need}\baselineskip}}")
+            if len(output) != after_heading:
+                # The heading already reserved this space.  Reserving it again
+                # here would let the page break between the two.
+                output.append(rf"\Needspace{{{need}\baselineskip}}")
         output.append(render_inline(paragraph_text) + r"\par")
 
     if revision_action_open:
