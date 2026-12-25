@@ -87,7 +87,6 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - Working papers dated only to a month or year can count as earlier work.
 - A citation that does not support its sentence now leads to a comment, or is
   named as one that could not be checked.
-
 - Ranges and derived numbers in a comment come from one stated case and carry
   their assumptions. When one comment changes the sample or finds that two
   policies move together, later tests and comparisons depend on it. When two
