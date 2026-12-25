@@ -60,7 +60,7 @@ test("ships the evidence-first interaction model", async () => {
 
   assert.match(workspace, /localStorage/);
   assert.match(actionStorage, /review-desk:v\$\{REVIEW_ACTION_STORAGE_VERSION\}:\$\{encodeURIComponent\(reviewId\)\}:/);
-  assert.match(actionStorage, /complete prior payload remains archived/i);
+  assert.match(actionStorage, /Nothing saved with the other rounds was deleted/);
   assert.match(workspace, /source_review_fingerprint: ledgerFingerprint/);
   assert.match(workspace, /sha256Hex\(findingsText\)/);
   assert.match(workspace, /Reviewed by decision/);
@@ -77,6 +77,11 @@ test("ships the evidence-first interaction model", async () => {
   const sessionStorageControl = workspace.slice(workspace.indexOf('aria-pressed={persistenceMode === "session"}'), workspace.indexOf('className="danger-text"'));
   assert.doesNotMatch(sessionStorageControl, /clearBrowserReviewActions|localStorage\.removeItem/);
   assert.match(sessionStorageControl, /Existing browser snapshots are unchanged/);
+  // Every read and write of saved actions survives a browser that blocks storage.
+  assert.doesNotMatch(workspace, /(?:Actions|ActionSnapshot|ActionCopies)\(window\.localStorage/);
+  // Clearing one review stops saving for that review only, not for the next one opened in the tab.
+  const adoptSavedActions = workspace.slice(workspace.indexOf("const adoptSavedActions"), workspace.indexOf("const hasUnsavedActions"));
+  assert.match(adoptSavedActions, /savingStoppedByClear\.current\) \{[\s\S]*persistenceModeRef\.current = "local";[\s\S]*openBrowserReviewActions/);
   assert.match(workspace, /missing-exhibit/);
   assert.match(workspace, /source-manifest\.json/);
   assert.match(workspace, /exactAnchorExcerpt\(manuscript, activeSourceAnchor, sha256Hex\)/);
@@ -113,7 +118,7 @@ test("ships the evidence-first interaction model", async () => {
   assert.match(workspace, /reconcileReviewActions/);
   assert.match(workspace, /mergeReviewActionEntries/);
   assert.match(workspace, /conflicts kept local/);
-  assert.match(actionStorage, /Older legacy actions exist/);
+  assert.match(actionStorage, /An older version of Review Desk saved decisions on another round/);
   assert.doesNotMatch(workspace, /Ready for recheck requires a response or changed location|A challenge requires an explanation|returned to open because the evidence required/);
   assert.doesNotMatch(workspace, /setLocalState\(\(current\) => \(\{ \.\.\.current, \.\.\.result\.entries \}\)\)/);
   assert.match(workspace, /review-actions\.json/);
@@ -158,7 +163,8 @@ test("ships the evidence-first interaction model", async () => {
   assert.match(markdownRenderer, /remarkMath/);
   assert.match(markdownRenderer, /rehypeKatex/);
   assert.match(markdownRenderer, /skipHtml/);
-  assert.match(workspace, /blocked-report-image/);
+  // Every Markdown surface, not only reports, gets the safe link and image handlers.
+  assert.match(markdownRenderer, /a: \(\{ href, children \}\) => <SafeMarkdownLink[\s\S]*img: [\s\S]*\.\.\.components/);
   assert.doesNotMatch(workspace, /<span>Possible fix<\/span>/);
   assert.match(workspace, /report\.md/);
   assert.match(workspace, /editing-comments\.md/);
@@ -205,12 +211,15 @@ test("ships the evidence-first interaction model", async () => {
   assert.match(workspace, /response_only/);
   assert.match(workspace, /commitRevisionNoteDrafts/);
   assert.match(workspace, /handoff_ready/);
-  assert.match(workspace, /Comment #\$\{index \+ 1\}/);
+  // Comments are named by the report's own numbers, not by their place in the ledger file.
+  assert.match(workspace, /reviewCommentNumbers\(findings\)\.get\(findingId\)/);
+  assert.doesNotMatch(workspace, /Comment #\$\{|\{finding\.importance_rank\}/);
   assert.doesNotMatch(workspace, /<h1 className="visually-hidden">Review Desk for \{run\.review_id\}/);
   assert.doesNotMatch(workspace, /Publication role:|Repairability:|Author disposition:/);
-  assert.match(workspace, /This is not a complete review folder/);
-  assert.match(workspace, /unsupported older or newer version/);
-  assert.match(workspace, /Some files changed after the review was generated/);
+  // The wording of load failures is tested in local-review-package.test.mjs.
+  assert.match(workspace, /reviewLoadError\(error\)/);
+  assert.match(workspace, /Technical detail/);
+  assert.match(workspace, /Choose the review folder/);
   assert.match(workspace, /event\.key\.toLowerCase\(\) === "j"/);
   assert.match(workspace, /event\.key\.toLowerCase\(\) === "k"/);
   assert.match(workspace, /aria-keyshortcuts="J K R S N"/);
@@ -234,7 +243,7 @@ test("ships the evidence-first interaction model", async () => {
   assert.match(evidenceContract, /typeof field === "string"/);
   assert.match(ledgerContract, /raw\.fix\.resolved_when/);
   assert.match(workspace, /value\.target\.venue/);
-  assert.match(workspace, /setManuscript\(nextManuscript\)/);
+  assert.match(workspace, /setManuscripts\(nextManuscripts\)/);
   assert.match(workspace, /contains invalid JSON/);
   assert.match(localPackage, /Multiple manuscript files were selected/);
   assert.match(workspace, /useMemo\(\(\) => \{/);

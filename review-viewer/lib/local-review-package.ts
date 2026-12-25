@@ -38,6 +38,25 @@ function dirname(path: string) {
   return parts.join("/");
 }
 
+export class UnsafePackagePathError extends Error {
+  readonly path: string;
+
+  constructor(path: string) {
+    super(`Unsafe relative path in the selected package: ${path}`);
+    this.path = path;
+  }
+}
+
+export class MultipleReviewPackagesError extends Error {
+  /** Folder names as the author sees them, without the internal supporting folder. */
+  readonly folders: string[];
+
+  constructor(roots: readonly string[]) {
+    super(`Multiple complete review packages were selected (${roots.map((root) => root || ".").join(", ")}). Open one package at a time.`);
+    this.folders = roots.map((root) => root.replace(/\/supporting$/, "") || "the selected folder").sort();
+  }
+}
+
 export function normalizePackagePath(path: string) {
   if (
     !path
@@ -47,7 +66,7 @@ export function normalizePackagePath(path: string) {
     || path.includes("\\")
     || path.includes(":")
     || /[\u0000-\u001f\u007f]/.test(path)
-  ) throw new Error(`Unsafe relative path in the selected package: ${path}`);
+  ) throw new UnsafePackagePathError(path);
   const parts = path.split("/");
   if (parts.some((part) => (
     !part
@@ -57,7 +76,7 @@ export function normalizePackagePath(path: string) {
     || part.endsWith(".")
     || WINDOWS_DEVICE_BASENAMES.has(part.split(".", 1)[0].toLocaleUpperCase("en-US"))
   ))) {
-    throw new Error(`Unsafe relative path in the selected package: ${path}`);
+    throw new UnsafePackagePathError(path);
   }
   return parts.join("/");
 }
@@ -67,11 +86,13 @@ export function normalizeSelectedPackagePath(path: string) {
   return normalizePackagePath(path.normalize("NFC"));
 }
 
-/** Find the one directory that contains a findings/run pair. Its name is deliberately unrestricted. */
+/**
+ * Find the one directory that contains a findings/run pair. Its name is deliberately unrestricted, and
+ * so are the names of unrelated files: a paper folder may hold anything.
+ */
 export function inferReviewPackageRoot(paths: Iterable<string>) {
   const roots = new Map<string, Set<string>>();
-  for (const rawPath of paths) {
-    const path = normalizePackagePath(rawPath);
+  for (const path of paths) {
     const name = basename(path).toLowerCase();
     if (name !== "findings.json" && name !== "run.json") continue;
     const root = dirname(path);
@@ -83,8 +104,41 @@ export function inferReviewPackageRoot(paths: Iterable<string>) {
     .filter(([, names]) => names.has("findings.json") && names.has("run.json"))
     .map(([root]) => root);
   if (!candidates.length) throw new Error("Select both findings.json and run.json from the same review package.");
-  if (candidates.length > 1) throw new Error("Multiple complete review packages were selected. Open one package at a time.");
+  if (candidates.length > 1) throw new MultipleReviewPackagesError(candidates);
   return candidates[0];
+}
+
+/**
+ * Separate the review package from the rest of a selected folder.
+ *
+ * Files inside the review folder must satisfy the strict path rules, because
+ * the finalization inventory depends on them. Anything else, such as a LaTeX
+ * `aux/` directory, is dropped when its name is unsafe instead of blocking the
+ * review. The result has one entry per input path, null for a dropped file.
+ */
+export function scopeSelectedPackage(rawPaths: readonly string[]): { reviewRoot: string; paths: Array<string | null> } {
+  const selected = rawPaths.map((path) => path.normalize("NFC"));
+  const selectedRoot = inferReviewPackageRoot(selected);
+  if (!selectedRoot) return { reviewRoot: "", paths: selected.map(normalizeSelectedPackagePath) };
+  let reviewRoot = selectedRoot;
+  try {
+    normalizePackagePath(selectedRoot);
+  } catch {
+    // The author's own folder names lie outside the package contract.
+    reviewRoot = "selected-review";
+  }
+  return {
+    reviewRoot,
+    paths: selected.map((path) => {
+      if (path.startsWith(`${selectedRoot}/`)) return `${reviewRoot}/${normalizePackagePath(path.slice(selectedRoot.length + 1))}`;
+      if (path.startsWith(`${reviewRoot}/`)) return null;
+      try {
+        return normalizeSelectedPackagePath(path);
+      } catch {
+        return null;
+      }
+    }),
+  };
 }
 
 export function relativeToReviewRoot(rawPath: string, rawRoot: string) {
@@ -134,8 +188,9 @@ function sourceMatches(candidate: string, source: string) {
 }
 
 /**
- * Select manuscript text conservatively. When run.json names source files, only an exact/suffix/basename
- * match is accepted; otherwise a single unambiguous text candidate is allowed.
+ * Select manuscript text conservatively for a package without a source manifest. When run.json names
+ * source files, only an exact/suffix/basename match is accepted; otherwise a single unambiguous text
+ * candidate is allowed. A copy stored in the package wins over a same-named file beside it.
  */
 export function selectManuscriptPath(options: {
   paths: Iterable<string>;
@@ -156,6 +211,11 @@ export function selectManuscriptPath(options: {
   if (sources.length) {
     const matched = candidates.filter((candidate) => sources.some((source) => sourceMatches(candidate, source)));
     if (matched.length > 1) {
+      const declaredPaths = new Set(sources.map((source) => source.toLowerCase()));
+      const inPackage = matched.filter((candidate) => (
+        declaredPaths.has(relativeToReviewRoot(candidate, options.reviewRoot)?.toLowerCase() || "")
+      ));
+      if (inPackage.length === 1) return inPackage[0];
       throw new Error(`Multiple manuscript files match run.json (${matched.map(basename).join(", ")}). Select one unambiguous source file.`);
     }
     return matched[0] || null;
@@ -170,6 +230,95 @@ export function selectManuscriptPath(options: {
     throw new Error(`Multiple manuscript files were selected (${plausible.map(basename).join(", ")}). Select exactly one manuscript.`);
   }
   return plausible[0] || null;
+}
+
+export type DeclaredReviewSource = {
+  id?: string;
+  role?: string;
+  path: string;
+  media_type?: string;
+  extraction?: { path: string } | null;
+};
+
+export type ManuscriptSelection = {
+  /** Selected text file for each source ID. */
+  paths: Map<string, string>;
+  /** The source to search when evidence carries no anchor of its own. */
+  primaryId: string | null;
+  /** Why some context is missing, in words for the reader; empty when nothing is wrong. */
+  notice: string;
+};
+
+/** Key for the single text of a package that declares no source IDs. */
+export const UNDECLARED_SOURCE_ID = "manuscript";
+export const AMBIGUOUS_MANUSCRIPT_NOTICE = "The paper text was not loaded, because more than one selected file could be it. The comments and their quoted evidence are complete.";
+
+/** The package file that holds a source's text: its extraction, or the source itself when it is text. */
+export function sourceTextPath(source: DeclaredReviewSource): string | null {
+  if (source.extraction?.path) return source.extraction.path;
+  return /\.(?:md|markdown|txt|tex|ltx)$/i.test(source.path) || /^text\/|markdown|tex$/i.test(source.media_type || "")
+    ? source.path
+    : null;
+}
+
+/** Prefer the extracted text of a manuscript source; never stand in an appendix for the paper. */
+export function primaryManuscriptSourceId(
+  sources: readonly DeclaredReviewSource[],
+  loadedIds: { has(id: string): boolean },
+): string | null {
+  const manuscripts = sources.filter((source) => source.role === "manuscript" && source.id && loadedIds.has(source.id));
+  return (manuscripts.find((source) => source.extraction?.path) || manuscripts[0])?.id || null;
+}
+
+/**
+ * Find the text of every declared source, keyed by source ID.
+ *
+ * Source-manifest paths are relative to the review folder, so the exact file
+ * inside the package is always used first and same-named files elsewhere are
+ * ignored. This matters because every PDF extraction is called manuscript.md.
+ * Selection never throws: an unclear choice leaves that source without context.
+ */
+export function selectManuscriptTexts(options: {
+  paths: Iterable<string>;
+  reviewRoot: string;
+  sources?: readonly DeclaredReviewSource[];
+  undeclaredSourcePaths?: Iterable<string>;
+  declaredDocumentPaths?: Iterable<string>;
+}): ManuscriptSelection {
+  const paths = Array.from(options.paths);
+  const sources = (options.sources || []).filter((source) => source.id);
+  if (!sources.length) {
+    try {
+      const path = selectManuscriptPath({ ...options, paths, sourcePaths: options.undeclaredSourcePaths });
+      return path
+        ? { paths: new Map([[UNDECLARED_SOURCE_ID, path]]), primaryId: UNDECLARED_SOURCE_ID, notice: "" }
+        : { paths: new Map(), primaryId: null, notice: "" };
+    } catch {
+      return { paths: new Map(), primaryId: null, notice: AMBIGUOUS_MANUSCRIPT_NOTICE };
+    }
+  }
+
+  const selected = new Map<string, string>();
+  const elsewhere = new Map<string, string>();
+  let notice = "";
+  for (const source of sources) {
+    const textPath = sourceTextPath(source);
+    if (!textPath) continue;
+    const exact = paths.filter((path) => relativeToReviewRoot(path, options.reviewRoot) === textPath);
+    if (exact.length === 1) selected.set(source.id!, exact[0]);
+    else elsewhere.set(source.id!, textPath);
+  }
+  // Loose files (individual-file mode) can only be matched by name. Accept a
+  // name that points to one file and to one source.
+  const taken = new Set(selected.values());
+  for (const [sourceId, textPath] of elsewhere) {
+    const candidates = paths.filter((path) => !taken.has(path) && basename(path).toLowerCase() === basename(textPath).toLowerCase());
+    if (!candidates.length) continue;
+    const rivals = Array.from(elsewhere.values()).filter((other) => basename(other).toLowerCase() === basename(textPath).toLowerCase());
+    if (candidates.length === 1 && rivals.length === 1) selected.set(sourceId, candidates[0]);
+    else notice = AMBIGUOUS_MANUSCRIPT_NOTICE;
+  }
+  return { paths: selected, primaryId: primaryManuscriptSourceId(sources, selected), notice };
 }
 
 export function referencedExhibitPaths(tables: unknown, figures: unknown) {

@@ -7,6 +7,8 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
+import { OmittedMarkdownImage, SafeMarkdownLink } from "../lib/safe-markdown-elements.ts";
+
 
 test("renders report TeX without exposing raw delimiters", () => {
   const html = renderToStaticMarkup(
@@ -92,4 +94,19 @@ test("renders every synthetic detailed comment with one isolated evidence quote"
     ),
   );
   assert.match(fullHtml, /class="katex"/);
+});
+
+test("links in comment text never replace the app", () => {
+  const html = renderToStaticMarkup(React.createElement(
+    ReactMarkdown,
+    {
+      remarkPlugins: [remarkGfm],
+      components: { a: SafeMarkdownLink, img: OmittedMarkdownImage },
+    },
+    "See [the working paper](https://example.com/paper), https://doi.org/10.1000/xyz, [a figure](fig2.png), and ![Plot](plot.png).",
+  ));
+  assert.equal((html.match(/<a /g) || []).length, 2);
+  assert.equal((html.match(/<a href="https:[^"]*" target="_blank" rel="noopener noreferrer">/g) || []).length, 2);
+  assert.match(html, /<span class="blocked-report-link"[^>]*>a figure<\/span>/);
+  assert.doesNotMatch(html, /fig2\.png|<img/);
 });
