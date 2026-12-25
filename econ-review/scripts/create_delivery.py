@@ -25,7 +25,7 @@ from safe_io import (  # noqa: E402
     strict_json_load,
 )
 from generate_pdf_report import build_professional_pdf, paper_identity  # noqa: E402
-from generate_reports import technical_verdict  # noqa: E402
+from generate_reports import set_aside_phrase, technical_verdict  # noqa: E402
 from latex_pdf_renderer import LatexRenderError  # noqa: E402
 from round_reconciliation import PRIOR_ROUND_DIR, set_aside_comments  # noqa: E402
 from validate_review import validate_review  # noqa: E402
@@ -97,15 +97,15 @@ def delivery_readme(review_dir: Path) -> str:
     }.get(posture_key, posture_key.replace("_", " ").title())
     mode = str(run.get("mode") or "review").title()
     target = run.get("target") if isinstance(run.get("target"), dict) else {}
+    set_aside = set_aside_comments(review_dir, run).values()
+    left_out = set_aside_phrase(set_aside)
     if posture_key == "not_assessed":
-        verdict = " ".join(
-            technical_verdict(findings, synthesis, set_aside_comments(review_dir, run).values())
-        ).strip()
-        verdict_line = f"**{verdict}**\n\n" if verdict else ""
+        verdict = " ".join(technical_verdict(findings, synthesis, set_aside)).strip()
         if not str(target.get("venue") or "").strip() and target.get("tier") in {None, "unspecified"}:
             posture += ", because no target journal was named"
     else:
-        verdict_line = ""
+        verdict = f"This review leaves out {left_out}." if left_out else ""
+    verdict_line = f"**{verdict}**\n\n" if verdict else ""
     paper_title, _, assessment_date = paper_identity(review_dir, run)
     writing_line = (
         "- [Editing comments](reports/editing-comments.md) - writing, terminology, mechanics, and presentation.\n"
@@ -318,9 +318,9 @@ def check_delivery_destination(review_dir: Path, delivery_dir: Path) -> None:
     delivery_dir = delivery_dir.expanduser().resolve(strict=False)
     if earlier := earlier_round_files(review_dir, delivery_dir):
         raise ValueError(
-            f"{delivery_dir} still holds files of the earlier round: {', '.join(earlier)}. Every round has its "
-            "own folder: move this round's supporting/ into a new one, such as review-round-2/, and finalize "
-            "it there"
+            f"{delivery_dir} still holds files of the earlier round: {', '.join(earlier)}. Finalizing here could "
+            "overwrite that round's report. Move this round's supporting/ into a new folder, such as "
+            "review-round-2/, and finalize it there; if these files are only copies, remove them instead"
         )
     if review_dir.name == "supporting" and review_dir.parent == delivery_dir:
         validate_in_place_destination(review_dir, delivery_dir)

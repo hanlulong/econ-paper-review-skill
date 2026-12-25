@@ -71,7 +71,7 @@ REVIEWER_CONCLUSIONS = {
     "partly_resolved": "The revision addresses part of the concern, but further work remains.",
     "unchanged": "The concern remains unresolved.",
     "superseded": "The original diagnosis has been reframed as one or more current comments.",
-    "user_excluded": "The comment has been set aside at the author's request after the stated reason was checked.",
+    "user_excluded": "This comment stays out of the current review because the author set it aside.",
 }
 AGENT_STATUS_SENTENCES = {
     "changed": "The implementation agent reports making changes.",
@@ -333,8 +333,11 @@ def _closed_finding_errors(
             )
     for finding_id in sorted(current_ids & set(closed)):
         errors.append(
-            f"{finding_id} was {CLOSED_OUTCOMES[closed[finding_id]]} in an earlier round and cannot return; "
-            "give a different concern a new ID"
+            f"{finding_id} was {CLOSED_OUTCOMES[closed[finding_id]]} in an earlier round, so its ID cannot be used "
+            "again; " + (
+                "give a different concern a new ID" if closed[finding_id] == "user_excluded"
+                else "if the problem is back, report it under a new ID"
+            )
         )
     return errors
 
@@ -503,10 +506,10 @@ def render(
                 f"anchor_ids={','.join(check['anchor_ids'])}; "
                 f"computation_ids={','.join(check['computation_ids'])} -->"
             )
-            lines.append(
-                f"- **{_check_label(check['type'])} — "
-                f"{CHECK_RESULT_LABELS[check['result']]}.** {_paragraph(check['notes'])}"
-            )
+            # For a comment that was set aside, the check compares it with the
+            # earlier one. It does not say that the problem is gone.
+            result = "" if record["outcome"] == "user_excluded" else f" — {CHECK_RESULT_LABELS[check['result']]}"
+            lines.append(f"- **{_check_label(check['type'])}{result}.** {_paragraph(check['notes'])}")
         lines.append("")
     lines.extend(["## New comments in this review", ""])
     if payload["new_finding_ids"]:
@@ -1057,8 +1060,12 @@ def start_round(review_dir: Path, finished_review: Path) -> dict[str, Any]:
     if any((target / name).exists() for name in ("finalization.json", PRIOR_ROUND_DIR, RECONCILIATION_JSON)):
         raise ValueError(f"{review_dir} already holds a round; give the next round a new folder")
 
+    def untouched_template(path: Path) -> bool:
+        # An agent may fill in the template and return it under the same name.
+        return ".template" in path.name and strict_json_load(path).get("responded_at") is None
+
     def export(pattern: str, name: str, *, required: bool = True) -> Path | None:
-        found = sorted(path for path in finished.glob(pattern) if ".template" not in path.name)
+        found = sorted(path for path in finished.glob(pattern) if not untouched_template(path))
         if len(found) > 1:
             raise ValueError(
                 f"{finished} holds more than one {name}; keep only the latest: "
@@ -1078,7 +1085,16 @@ def start_round(review_dir: Path, finished_review: Path) -> dict[str, Any]:
         raise ValueError("the saved decisions do not fit the finished review:\n- " + "\n- ".join(errors))
     plan = strict_json_load(tasks)
     if not plan["handoff_ready"]:
-        raise ValueError("the revision plan is still a draft; every comment needs a decision and a note")
+        raise ValueError(
+            "the revision plan is still a draft; every comment needs a decision and a note, and every task a priority"
+        )
+    known = {row["id"] for row in strict_json_load(package / "findings.json")["findings"]}
+    decided = {row["finding_id"] for row in strict_json_load(actions)["entries"]}
+    if unknown := sorted(decided - known):
+        raise ValueError(
+            f"{actions.name} has decisions on comments that the finished review does not contain "
+            f"({', '.join(unknown)}); ask the author to export it again from Review Desk"
+        )
 
     copies = {
         "findings.json": (package / "findings.json").read_bytes(),

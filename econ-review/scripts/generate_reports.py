@@ -1074,7 +1074,7 @@ def technical_verdict(
         "redesign": "The paper needs a different design or a narrower claim.",
         "no_clear_fix": f"There is no clear way to fix the {concern_words} in the present paper.",
     }.get(needed, "")
-    return verdict, f"{needs} This leaves out {left_out}.".strip() if left_out else needs
+    return verdict, f"{needs} This assessment leaves out {left_out}.".strip() if left_out else needs
 
 
 def canonical_manifest(

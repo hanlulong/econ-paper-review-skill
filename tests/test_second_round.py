@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "econ-review" / "scripts"
 EXAMPLES = ROOT / "econ-review" / "assets" / "examples"
 sys.path[:0] = [str(SCRIPTS), str(ROOT / "tests")]
+import create_delivery as DELIVERY  # noqa: E402
 import finalize_review as FINALIZER  # noqa: E402
 import generate_reports as REPORTS  # noqa: E402
 import round_reconciliation as RECONCILE  # noqa: E402
@@ -338,13 +339,23 @@ class LaterRoundTests(unittest.TestCase):
             )
         self.assertNotIn("set aside", (self.rounds[0] / "README.md").read_text(encoding="utf-8"))
 
+    def test_the_readme_with_a_recommendation_names_it_too(self) -> None:
+        for number, shown in ((1, False), (2, True)):
+            package = self.copy(number)
+            synthesis = read(package / "synthesis.json")
+            synthesis["review_posture"] = "strong_r_and_r"
+            write(package / "synthesis.json", synthesis)
+            text = DELIVERY.delivery_readme(package)
+            self.assertIn("Recommendation: Strong R&R.", text)
+            self.assertEqual(shown, "**This review leaves out 1 major comment that the author set aside.**" in text)
+
     def test_the_verdict_with_an_open_concern_says_what_it_leaves_out(self) -> None:
         package = self.rounds[0] / "supporting"
         ledger, synthesis = read(package / "findings.json"), read(package / "synthesis.json")
         plain = " ".join(REPORTS.technical_verdict(ledger, synthesis))
         self.assertEqual(plain, " ".join(REPORTS.technical_verdict(ledger, synthesis, [{"severity": "minor"}])))
         self.assertEqual(
-            plain + " This leaves out 2 critical or major comments that the author set aside.",
+            plain + " This assessment leaves out 2 critical or major comments that the author set aside.",
             " ".join(REPORTS.technical_verdict(ledger, synthesis, [{"severity": "major"}, {"severity": "critical"}])),
         )
 
@@ -357,8 +368,12 @@ class LaterRoundTests(unittest.TestCase):
             "- Put off by the author to a later round: 1 (also counted above)\n",
             "The author put this comment off to a later round.",
             "The author set this comment aside because this revision cannot address it.",
+            "This comment stays out of the current review because the author set it aside.",
+            "- **Reread.** The proposition was reread",
         ):
             self.assertIn(text, second)
+        # Nothing was satisfied: one comment is unchanged and the other set aside.
+        self.assertNotIn("condition satisfied", second)
         self.assertNotIn("Put off by the author", third)
         self.assertIn("## Comments closed in earlier rounds", third)
         self.assertIn("The uniqueness claim fails when the two payoffs are equal: set aside by the author.", third)
@@ -399,6 +414,11 @@ class LaterRoundTests(unittest.TestCase):
         write(package / LEDGER, reconciliation)
         errors = RECONCILE.validate_round_reconciliation(package, read(package / "run.json"), ledger)
         self.assertTrue(any("LOGIC-01 was set aside by the author in an earlier round" in error for error in errors), errors)
+
+        reconciliation["closed_findings"][0]["outcome"] = "resolved"
+        write(package / LEDGER, reconciliation)
+        errors = RECONCILE.validate_round_reconciliation(package, read(package / "run.json"), ledger)
+        self.assertTrue(any("if the problem is back, report it under a new ID" in error for error in errors), errors)
 
         reconciliation["closed_findings"] = []
         write(package / LEDGER, reconciliation)
@@ -482,6 +502,31 @@ class LaterRoundTests(unittest.TestCase):
         (review / "revision-tasks.json").unlink()
         self.assertIn("has no revision-tasks.json", start(third, review).stderr)
         self.assertFalse(third.exists())
+
+    def test_a_round_does_not_start_from_decisions_that_finalizing_would_refuse(self) -> None:
+        review = self.copy(1).parent
+        path = review / "example-full-001-review-actions.json"
+        actions = read(path)
+        actions["entries"].append(ROUND.action_entry("FIG-02", "deferred", "Later.", None, 9))
+        write(path, actions)
+        second = review.parent / "review-round-2/supporting"
+        self.assertIn("does not contain (FIG-02)", start(second, review).stderr)
+        self.assertFalse(second.exists())
+
+    def test_a_response_saved_under_the_name_of_the_template_is_not_lost(self) -> None:
+        review = self.copy(1).parent
+        plan = read(review / "revision-tasks.json")
+        response = {
+            "schema_version": "0.1", "kind": "econ-review-agent-response",
+            **{field: plan[field] for field in ("plan_id", "source_review_id", "source_review_fingerprint")},
+            "responded_at": "2026-07-13T14:00:00Z", "entries": [],
+        }
+        write(review / "revision-response.template.json", response)
+        second = review.parent / "review-round-2/supporting"
+        result = start(second, review)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('"agent_response_path": "evidence/prior-round/revision-response.json"', result.stdout)
+        self.assertEqual(response, read(second / "evidence/prior-round/revision-response.json"))
 
     def test_the_written_procedure_works_as_written(self) -> None:
         text = (ROOT / "econ-review/references/revision-cycle.md").read_text(encoding="utf-8")

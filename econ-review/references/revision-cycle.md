@@ -60,7 +60,7 @@ Save the returned file as `revision-response.json` in the same review folder and
 
 ## 3. Next-round intake
 
-Every round has its own folder: round 2 goes in `review-round-2/` beside the finished `review/`, round 3 in `review-round-3/`, and so on. Never write, move, or delete anything in the folder of a finished round. It is the author's copy of that report, and the only copy of the manuscript that the report quotes.
+Every round has its own folder: round 2 goes in `review-round-2/` beside the finished `review/`, round 3 in `review-round-3/`, and so on. Never write, move, or delete anything in the folder of a finished round. It is the author's copy of that report, and the only copy of the manuscript that the report quotes. If `review/` is listed in `.gitignore`, list the new folder too.
 
 1. Check that the finished review folder holds the author's exported decisions, `revision-tasks.json`, and, when an agent did the revision, `revision-response.json`. Ask for a missing decisions or task file.
 2. Open the new round:
@@ -87,7 +87,7 @@ Every round has its own folder: round 2 goes in `review-round-2/` beside the fin
 
 The draft of `evidence/round-reconciliation.json` binds the copies by hash and has one row for every comment in the plan. Fill in the outcome, rationale, and checks of each row, then list this round's genuinely new comments in `new_finding_ids`. `assets/examples/round-reconciliation.json` is a finished one. Two lists need care:
 
-- `closed_findings` names every comment closed before the round under review: resolved, superseded, or set aside by the author. The command carries it forward, so a closed comment cannot return as new two rounds later. Leave it as drafted, except that a comment the author set aside and later repaired may be changed to `resolved`. If a closed problem comes back in a different form, report it under a new ID.
+- `closed_findings` names every comment closed before the round under review: resolved, superseded, or set aside by the author. The command carries it forward, so a closed comment cannot return as new two rounds later. Leave it as drafted, except that a comment the author set aside and later repaired may be changed to `resolved`. If a resolved problem comes back, or a different concern appears where a comment was closed, report it under a new ID.
 - `successor_consolidations` stays `[]` when every successor has one prior owner. When one current diagnosis genuinely consolidates two or more superseded prior findings, declare it once, list every contributing prior ID in revision-plan order, and explain why the consolidation is substantive rather than an accidental duplicate mapping.
 
 Do not copy user notes or implementation-agent response prose into the reviewer-authored fields; the hashed copies preserve those statements without making them reviewer conclusions.
