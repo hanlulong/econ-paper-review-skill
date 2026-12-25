@@ -127,7 +127,9 @@ _IDENTIFIER_PREFIXES = {
     "openalex": ("https://openalex.org/", "openalex:"),
     "repec": ("repec:",),
     "arxiv": ("https://arxiv.org/abs/", "http://arxiv.org/abs/", "arxiv:"),
-    "ssrn": ("https://ssrn.com/abstract=", "ssrn:"),
+    "ssrn": (
+        "https://ssrn.com/abstract=", "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=", "ssrn:",
+    ),
     "isbn": ("isbn:",),
 }
 

@@ -181,6 +181,7 @@ class CaptureExternalSourceTests(unittest.TestCase):
             ("repec", "RePEc:nbr:nberwo:25018", "RePEc:nbr:nberwo:25018", "nbr:nberwo:25018"),
             ("doi", "https://doi.org/10.3386/w25018", "doi:10.3386/w25018", "10.3386/w25018"),
             ("arxiv", "arXiv:1804.05785", "https://arxiv.org/abs/1804.05785", "1804.05785"),
+            ("ssrn", "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=123", "ssrn:123", "123"),
         )
         for scheme, value, stable_id, stored in cases:
             with self.subTest(scheme=scheme), tempfile.TemporaryDirectory() as temporary:
