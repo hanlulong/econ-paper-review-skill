@@ -12,7 +12,7 @@ General advice on clustering, multiple tests, attrition, covariates, and randomi
 
 Record:
 
-- how participants were recruited, and whether that was after their group was assigned, which can make arms differ despite full follow-up;
+- how participants were recruited, and whether after their group was assigned, which can make arms differ despite full follow-up;
 - the unit and level of assignment, how the draw was made, any pairs or strata, the assignment probabilities, and any re-randomization. Independent draws rarely give arms of exactly equal size, so equal arms suggest that the numbers were fixed in advance;
 - what each arm received, including the comparison arm;
 - how many were assigned, took up the treatment, and were observed at each follow-up, by arm;
@@ -33,7 +33,7 @@ Look in the appendix, the registry entry if the paper identifies it, and the sur
 **Trigger:** assignment by group, pair, or small stratum, or errors clustered at a level other than that of assignment. Choose the level with the clustering part of [inference-audit.md](../inference-audit.md). If individuals were assigned one by one, correlation within villages or classes is not by itself a reason to cluster there. It matters if the villages were themselves sampled and the claim is about others like them. Experiments add three cases.
 
 - *Errors clustered below the assigned group.* Ask first for clustering on the group, even when households were sampled at the lower level or it gives many more clusters. Count the assigned groups.
-- *Group trials with pairs or strata of fewer than about ten groups, analyzed at the individual level with pair or stratum effects.* With the usual formula, clustering on the group rejects too often; cluster on the pair or stratum. A leverage-corrected version (CR2) that counts those effects is sound. In the source's simulations a 5 percent test rejects about 16 percent of the time with pairs, 9 percent with four groups per stratum, and 6 percent with ten, so this is a main point for pairs and a refinement for larger strata. With fewer than about 20 pairs, clustering on the pair can be unreliable too; ask for a randomization test that repeats the actual assignment. Do not raise this for individually randomized pairs, where the usual robust errors with a degrees-of-freedom correction are adequate.
+- *Group trials with pairs or strata of fewer than about ten groups, analyzed at the individual level with pair or stratum effects.* With the usual formula, clustering on the group rejects too often; cluster on the pair or stratum. Group-level CR2 or jackknife errors that count those effects, or a wild cluster bootstrap, are sound. In the source's simulations a 5 percent test rejects about 16 percent of the time with pairs, 9 with four groups per stratum, and 6 with ten, so this is a main point for pairs, a refinement for larger strata. With fewer than 20 pairs, clustering on the pair can be unreliable too; ask for a randomization test that repeats the actual assignment. Do not raise this for individually randomized pairs, where the usual robust errors with a degrees-of-freedom correction are adequate.
 - *Laboratory subjects who interact or see each other's choices.* Ask how the paper allows for dependence within a session.
 
 ### RCT-03 — Attrition can break the comparison
@@ -42,7 +42,7 @@ Look in the appendix, the registry entry if the paper identifies it, and the sur
 
 ### RCT-04 — Treated shares that differ across strata
 
-**Trigger:** treated shares that differ across strata by design. The raw difference in means then picks up differences between strata; look for stratum effects or weights. Two further points matter only if effects plausibly differ across strata. Stratum effects favor large, evenly split strata, so the result need not be the average for everyone assigned. With several arms, the coefficient on one arm can pick up part of the effect of another. The source finds this in observational studies but in none of the six experiments it re-examines. Repairs: compare each arm with control within strata and average by stratum size, or interact arms with strata.
+**Trigger:** treated shares that differ across strata by design. The raw difference in means then picks up differences between strata; look for stratum effects or weights. Two more points matter only if effects plausibly differ across strata. Stratum effects favor large, evenly split strata, so the result need not be the average for everyone assigned. With several arms, the coefficient on one arm can pick up part of another's effect. The source finds this in observational studies but in none of its six experiments. Repairs: compare each arm with control within strata and average by stratum size, interact arms with strata, or state the weighting.
 
 ### RCT-05 — Factorial designs
 
@@ -50,7 +50,7 @@ Look in the appendix, the registry entry if the paper identifies it, and the sur
 
 ### RCT-06 — Contact between arms
 
-**Trigger:** treated and control units can meet, compete, or share resources, as workers in one factory do. First name the channel, who is exposed, and the direction of the bias, or why it is unclear. Look for distance between units, group assignment, varying treatment shares, or a control group out of reach. Repairs: compare controls with more and less exposure, or describe the estimate as relative to an exposed control group.
+**Trigger:** treated and control units can meet, compete, or share resources, as workers in one factory do. First name the channel, who is exposed, and the direction of bias, or why it is unclear. Look for distance between units, group assignment, varying treatment shares, or a control group out of reach. Repairs: compare controls with more and less exposure, or describe the estimate as relative to an exposed control group.
 
 ### RCT-07 — Information and survey treatments
 
@@ -77,8 +77,8 @@ Look in the appendix, the registry entry if the paper identifies it, and the sur
 
 All verified 2026-12-24 unless a later date is given. Where a working-paper version was read, the link leads to it.
 
-- Susan Athey and Guido Imbens (2017), “The Econometrics of Randomized Experiments,” in *Handbook of Economic Field Experiments*. [arXiv version](https://arxiv.org/pdf/1607.00698). Supports RCT-01 and RCT-06.
-- Clément de Chaisemartin and Jaime Ramirez-Cuellar (2024), “At What Level Should One Cluster Standard Errors in Paired and Small-Strata Experiments?” *American Economic Journal: Applied Economics*. [arXiv version](https://arxiv.org/pdf/1906.00288). Supports RCT-02, including the threshold of ten, which the authors call somewhat arbitrary, the rejection rates (Online Appendix Table E1), and the limit of about 20 pairs (Section III). The CR2 exception is a separate calculation.
+- Susan Athey and Guido Imbens (2017), “The Econometrics of Randomized Experiments,” in *Handbook of Economic Field Experiments*. [arXiv version](https://arxiv.org/pdf/1607.00698). Supports RCT-01, RCT-04, and RCT-06.
+- Clément de Chaisemartin and Jaime Ramirez-Cuellar (2024), “At What Level Should One Cluster Standard Errors in Paired and Small-Strata Experiments?” *American Economic Journal: Applied Economics*. [arXiv version](https://arxiv.org/pdf/1906.00288). Supports RCT-02, including the threshold of ten, which the authors call somewhat arbitrary, the rejection rates (Online Appendix Table E1), and the limit of about 20 pairs (Section III). The exceptions are separate calculations.
 - Guillaume Fréchette (2012), “Session-Effects in the Laboratory,” *Experimental Economics* 15(3): 485–498. [Working paper](https://cirano.qc.ca/files/publications/2006s-21.pdf). Supports the note on laboratory sessions in RCT-02. Verified 2026-12-25.
 - Dalia Ghanem, Sarojini Hirshleifer, and Karen Ortiz-Becerra (2026), “Testing Attrition Bias in Field Experiments,” *Journal of Human Resources* 61(2): 690–731. [Working paper](https://webarchive.ucr.edu/economics.ucr.edu/repec/ucr/wpaper/202218R.pdf). Supports RCT-03.
 - Paul Goldsmith-Pinkham, Peter Hull, and Michal Kolesár (2024), “Contamination Bias in Linear Regressions,” *American Economic Review* 114(12): 4015–4051. [arXiv version](https://arxiv.org/pdf/2106.05024). Supports RCT-04.

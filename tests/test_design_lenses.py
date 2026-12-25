@@ -93,8 +93,8 @@ class DesignLensTests(unittest.TestCase):
             "LP-06": ("A constant threshold does not raise this point",),
             "LP-07": ("Leaving the main outcome unrestricted is not a defect",),
             "LP-08": ("clearly labelled 68 percent band is not a finding", "so do not assume the direction"),
-            # For pairs, group clustering with this correction gives the paired standard error.
-            "RCT-02": ("A leverage-corrected version (CR2) that counts those effects is sound",),
+            # For equal-sized pairs, CR2 gives the paired standard error; the jackknife gives a larger one.
+            "RCT-02": ("CR2 or jackknife errors that count those effects, or a wild cluster bootstrap, are sound",),
             "SC-05": ("ask for that wording, not for another test",),
             "SS-02": ("unless the shocks average zero",),
         }
