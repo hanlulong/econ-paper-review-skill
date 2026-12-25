@@ -157,6 +157,18 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
   libraries that read images and PDFs. Python 3.10 keeps Pillow 12.3, because
   Pillow 13 needs Python 3.11.
 
+### Documentation
+
+- The bundled sample review is new. Version 0.4.0 wrote it on the same
+  demonstration paper, and it no longer suggests never-treated controls, which
+  that paper does not have. Four separate AI checkers compared it with the paper
+  and the cited studies, which led to about 60 corrections before publication.
+  They also named points that the review had missed, such as firms assigned to
+  the municipality of their headquarters. These were not added as comments.
+- The review guidance asks for upgrade conditions that tell the author what to
+  do instead of naming the result to obtain, and for replacement text that also
+  covers a neighboring sentence when the change would make it wrong.
+
 ### Upgrade notes
 
 - Finalizing an old, unfinished or reopened review with 0.4.0 applies the new

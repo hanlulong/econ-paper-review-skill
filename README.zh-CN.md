@@ -15,7 +15,7 @@
 |---|---|
 | ![示例 AI 审稿报告首页：总体评价、处理建议与主要依据](docs/images/sample-referee-report.png) | ![详细意见页：每条意见引用稿件原文、说明问题所在，并给出具体修改建议](docs/images/sample-detailed-comments.png) |
 
-*以上两页选自随仓库附带的[完整示例评审（PDF，25 条意见）](docs/sample-review/paper-review.pdf)——在一篇故意植入错误的[演示稿件](docs/sample-review/demo-paper.pdf)上，以 full 模式、目标设为领域顶级期刊（leading field journal）冷启动生成。该示例生成于 v0.3.0 之前；v0.3.0 起“修改建议”会删去大部分换个说法重复的修改要求，修改计划中的条目也沿用报告中的编号。示例还建议使用从未处理（never-treated）对照组，但演示稿件中的所有市镇到 2018 年均已接入，并不存在从未处理组；v0.3.0 起，双重差分（DiD）检查规则要求在所有单位最终都会被处理时，绝不建议使用从未处理对照组。*
+*以上两页选自随仓库附带的[完整示例评审（PDF，39 条意见）](docs/sample-review/paper-review.pdf)。该示例由 0.4.0 版以 full 模式生成，目标设为领域顶级期刊（leading field journal），所评的[演示稿件](docs/sample-review/demo-paper.pdf)中，国家和数据均为虚构，并故意植入了错误。随后另由四个独立的 AI 核查者将评审与稿件及其引用的文献逐一比对，共带来约 60 处更正，既有对所引文献细节的误述，也有说得过强的结论；现在公布的版本已包含这些更正。对于你自己论文的评审，在据此修改之前也请同样核实。*
 
 `econ-review` 是一个面向 Claude Code 和 Codex 的 Agent Skill（智能体技能）。它像一位严谨的期刊审稿人那样阅读你的论文：先厘清你的核心主张以及证据如何支撑这些主张，再逐项核查一切可以验证的内容——识别策略、表格、证明、数值、参考文献、行文——然后给出一份审稿报告，外加一份逐步修改计划，告诉你如何解决发现的问题。它从不代你改写论文；那一部分始终由你完成。
 
@@ -32,19 +32,19 @@
 
 每条意见都会引用稿件中的相关原文——如果问题出自交叉核对或计算，则直接说明依据——然后解释它为何重要、应当如何处理。示例如下（审稿报告以英文生成）：
 
-> ### 8. Section 4.2: Table 1 reports an employee mean above the employee maximum
+> ### 8. Section 4.2, p. 5: Table 1 reports a mean above the maximum for employment, the denominator of productivity
 >
-> **Issue**: The employee mean is 23.40 even though the employee maximum is 19.00 in the same table and sample.
+> **Issue**: Table 1 gives a mean of 23.40 employees and a maximum of 19.00, which no sample can satisfy.
 >
-> **Relevant text**: Table 1 labels the employee mean as 23.40 and the employee maximum as 19.00.
+> **Relevant text**: Table 1, employees: mean 23.40, standard deviation 7.31, minimum 3.00, maximum 19.00.
 >
-> **Concern**: An impossible mean-max relationship indicates a transcription, column-alignment, sample, or data-generation error that could extend beyond this cell. The sample description and basic data audit are not trustworthy until an impossible summary statistic is reconciled. The rendered table unambiguously displays a mean of 23.40 and a maximum of 19.00 for employees; the review cannot determine which number or column is wrong without the underlying data.
+> **Concern**: Employment is the denominator of the outcome, value added per worker, so an error in the variable itself, and not only in the table, would reach every estimate in the paper. The sample rule admits firms with 3 to 49 employees in 2008, so a maximum of 19 would be surprising in itself. Figure 4 adds a third picture: if panel (a) shows mean employment, all three sectors stand near 12, and no average of them can be 23.40. Section 4.2 repeats the mean in the text (“The average firm has 23 employees”), so this is probably not a slip in one table cell. The data file behind Table 1 decides which number is wrong; the paper alone cannot.
 >
-> **Suggestions**: Reproduce Table 1 from the analysis sample, correct the row or column, and audit all displayed summary statistics against the generating output. Create the table directly from the final analysis sample, compare every cell with the generating output, and update the prose mean and sample description from that same output.
+> **Suggestions**: Recompute the employment row from the estimation file, correct whichever entry is wrong, and confirm that the regressions use the same employment variable. A wrong maximum needs one correction in the table; a wrong mean also changes the text and the description of the sample. If the employment variable itself is at fault, compute productivity again and re-estimate every table. State what panel (a) of Figure 4 measures and reconcile it with Table 1.
 
 *（原文照录随附示例评审中的第 8 条意见。完整评审会保留每一条通过验证的问题——最多 100 条实质性意见和 30 条编辑性意见。）*
 
-**[阅读完整示例评审（PDF）](docs/sample-review/paper-review.pdf)**——全部 25 条意见，而不只是上面的节选。
+**[阅读完整示例评审（PDF）](docs/sample-review/paper-review.pdf)**——全部 39 条意见，而不只是上面的节选。
 
 ## 安装
 

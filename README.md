@@ -14,7 +14,7 @@
 |---|---|
 | ![First page of a sample AI referee report on an economics paper: overall assessment, recommendation, and main grounds](docs/images/sample-referee-report.png) | ![A detailed-comments page: each issue quotes the manuscript, explains the concern, and ends in concrete suggestions](docs/images/sample-detailed-comments.png) |
 
-*Two pages from the bundled [25-comment sample review (PDF)](docs/sample-review/paper-review.pdf), produced cold in full mode for a leading field journal on a [demonstration manuscript](docs/sample-review/demo-paper.pdf) written with intentional errors. The sample was generated before v0.3.0, which drops most restated repairs from Suggestions and gives revision-plan items the same numbers as the report. The sample also suggests never-treated controls, but every municipality in the demonstration is connected by 2018, so there is no never-treated group; since v0.3.0 the DiD gate says never to recommend never-treated controls when every unit is eventually treated.*
+*Two pages from the bundled [39-comment sample review (PDF)](docs/sample-review/paper-review.pdf). Version 0.4.0 wrote it in full mode for a leading field journal, on a [demonstration manuscript](docs/sample-review/demo-paper.pdf) with an invented country, invented data and intentional errors. Four separate AI checkers then compared the review with the manuscript and the studies it cites. They led to about 60 corrections, from wrong details about cited studies to claims stated too strongly, and the published version includes them. Check a review of your own paper in the same way before you act on it.*
 
 `econ-review` is an Agent Skill for Claude Code and Codex. It reads your paper the way a careful journal referee would: first it works out what you are claiming and how your evidence supports it, then it checks everything it can verify — identification, tables, proofs, numbers, references, writing — and gives you a referee report plus a step-by-step plan for fixing what it found. It never rewrites your paper. That part stays yours.
 
@@ -31,19 +31,19 @@ A finished review lands in a clean `review/` folder next to your paper. If that 
 
 Every comment quotes the relevant manuscript text — or, when the issue comes from a checked comparison or calculation, states that basis directly — then explains why it matters and what to do:
 
-> ### 8. Section 4.2: Table 1 reports an employee mean above the employee maximum
+> ### 8. Section 4.2, p. 5: Table 1 reports a mean above the maximum for employment, the denominator of productivity
 >
-> **Issue**: The employee mean is 23.40 even though the employee maximum is 19.00 in the same table and sample.
+> **Issue**: Table 1 gives a mean of 23.40 employees and a maximum of 19.00, which no sample can satisfy.
 >
-> **Relevant text**: Table 1 labels the employee mean as 23.40 and the employee maximum as 19.00.
+> **Relevant text**: Table 1, employees: mean 23.40, standard deviation 7.31, minimum 3.00, maximum 19.00.
 >
-> **Concern**: An impossible mean-max relationship indicates a transcription, column-alignment, sample, or data-generation error that could extend beyond this cell. The sample description and basic data audit are not trustworthy until an impossible summary statistic is reconciled. The rendered table unambiguously displays a mean of 23.40 and a maximum of 19.00 for employees; the review cannot determine which number or column is wrong without the underlying data.
+> **Concern**: Employment is the denominator of the outcome, value added per worker, so an error in the variable itself, and not only in the table, would reach every estimate in the paper. The sample rule admits firms with 3 to 49 employees in 2008, so a maximum of 19 would be surprising in itself. Figure 4 adds a third picture: if panel (a) shows mean employment, all three sectors stand near 12, and no average of them can be 23.40. Section 4.2 repeats the mean in the text (“The average firm has 23 employees”), so this is probably not a slip in one table cell. The data file behind Table 1 decides which number is wrong; the paper alone cannot.
 >
-> **Suggestions**: Reproduce Table 1 from the analysis sample, correct the row or column, and audit all displayed summary statistics against the generating output. Create the table directly from the final analysis sample, compare every cell with the generating output, and update the prose mean and sample description from that same output.
+> **Suggestions**: Recompute the employment row from the estimation file, correct whichever entry is wrong, and confirm that the regressions use the same employment variable. A wrong maximum needs one correction in the table; a wrong mean also changes the text and the description of the sample. If the employment variable itself is at fault, compute productivity again and re-estimate every table. State what panel (a) of Figure 4 measures and reconcile it with Table 1.
 
 *(Comment 8 of the bundled sample review, verbatim. Full reviews keep every issue that survives verification — up to 100 substantive comments and 30 editing comments.)*
 
-**[Read the full sample review (PDF)](docs/sample-review/paper-review.pdf)** — all 25 comments, not just the excerpt above.
+**[Read the full sample review (PDF)](docs/sample-review/paper-review.pdf)** — all 39 comments, not just the excerpt above.
 
 ## Install
 

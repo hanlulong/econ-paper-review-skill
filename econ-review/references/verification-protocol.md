@@ -87,7 +87,7 @@ Then read every sentence you offer for the paper (`fix.patch`, `fix.claim_narrow
 
 - It asserts only what the paper or the cited work shows, and no cause, number, sign, or scope that another comment disputes. If there is no result to restate, offer no sentence (in `fair_restatement`, which may not be empty, one with a marked slot) and say what must be shown first.
 - A sentence on earlier work names the studies that disagree and keeps the qualification that the comparison row carries.
-- The whole sentence, and not only its new half, is true as it would stand in the paper, and it fits the sentences around it.
+- The whole sentence, and not only its new half, is true as it would stand in the paper, and it fits the sentences around it. When `before` leaves a neighboring sentence that the change makes wrong, extend `before` to include it.
 - All sentences offered for one passage, read in sequence as the author would paste them, state the finding with its uncertainty and not only a limitation, and keep the part that is unfavorable to the paper.
 
 Assume that the author has made the earlier repairs, and ask whether the later ones still hold. A repair that uses the result of another lists it in `fix.dependencies`. If that prerequisite has a lower severity or plan level (P0 to P2), raise its severity and decision role to those of the item that needs it, or merge a small correction into that item. The preflight refuses the link otherwise; do not leave the dependency out. When a comment says that two policies or changes move together, every later run, baseline, and welfare measure names what is held fixed and depends on that comment. When a comment changes the sample, the tests, bounds, and percentages computed on that sample depend on it.
