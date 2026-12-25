@@ -147,6 +147,16 @@ class WrittenCommandTests(unittest.TestCase):
         self.assertIn("inference-audit.md", linked)
         self.assertIn("any reference that gate points to", bullet)
 
+    def test_the_rules_that_join_the_files_are_read_in_both_modes(self) -> None:
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        quick = next(row for row in text.splitlines() if row.startswith("  - Write the ten files"))
+        self.assertIn("with the rules and allowed values that follow it", quick)
+        stage = next(row for row in text.splitlines() if row.startswith("| 5. "))
+        self.assertIn("(references/output-contracts.md#rules-that-join-the-files)", stage)
+        headings = re.findall(r"^## (.+)$", CONTRACTS.read_text(encoding="utf-8"), re.MULTILINE)
+        first = headings.index("Files to write by hand")
+        self.assertEqual(["Rules that join the files", "Allowed values"], headings[first + 1:first + 3])
+
     def test_skill_entry_stays_short(self) -> None:
         # Every session loads this file. An addition needs a cut elsewhere.
         self.assertLessEqual(len((SKILL / "SKILL.md").read_bytes()), 25_694)
@@ -194,6 +204,7 @@ class WrittenValueTests(unittest.TestCase):
             "relation_type": (*external, "literatureComparison", "properties", "relation_type"),
             "materiality": (*screening, "materiality"),
             "materiality_effect": (*screening, "materiality_effect"),
+            "temporal_relation": (*screening, "temporal_relation"),
             "citation_status": (*screening, "citation_status"),
             "recommended_actions": (*screening, "recommended_actions", "items"),
         }
@@ -252,21 +263,24 @@ class QualityRuleTests(unittest.TestCase):
                 "name the record that decides",
                 "do not put another stock ending in its place",
                 "about 40 to 60 words",
-                "The plan prints the repair fields without the comment",
+                "without the comment, so each must be clear alone",
             ),
             "editorial-synthesis.md": (
                 "enters the outcome or the treatment is never minor",
                 "conflict of scale or units in the headline number belongs here",
                 "in opposite directions, say which way the balance goes",
+                "Mention every other principal concern there too",
                 "When published studies disagree",
                 "Name the paper's own attempts at the main problem",
             ),
             "verification-protocol.md": (
                 "It asserts no cause, number, sign, or scope that another comment disputes.",
-                "including the part that is unfavorable to the paper",
+                "it keeps the part that is unfavorable to the paper",
                 "Assume that the author has made the earlier repairs",
                 "raise its severity and decision role",
                 "check each place and name only those that do",
+                "supposes a case that the paper rules out",
+                "A sentence on earlier work names the studies that disagree.",
             ),
             "literature-frontier.md": (
                 "open every hit whose title or abstract points to no effect or the opposite one",
@@ -473,6 +487,11 @@ class ExamplePackageTests(unittest.TestCase):
                     for entry in domain["entries"]:
                         entry["finding_ids"] = []
 
+        def consistent_group_without_the_scope_anchor(package: Path) -> None:
+            with edited(package, "evidence/writing.json") as value:
+                row = next(row for row in value["consistency_groups"] if row["status"] == "consistent")
+                row["evidence_refs"] = [ref for ref in row["evidence_refs"] if ref["purpose"] == "direct_support"]
+
         cases = (
             ("never the extracted Markdown", wrong_source, "source does not match anchor"),
             ("A `reviewer_observation` does not count as support there", observation_as_support,
@@ -481,6 +500,8 @@ class ExamplePackageTests(unittest.TestCase):
              "not assigned to the row's coverage units"),
             ("names the same findings as all of those rows together", dimension_without_its_finding,
              "finding links do not match coverage dimension"),
+            ("a `consistent` group cite the `scope` anchor", consistent_group_without_the_scope_anchor,
+             "requires a scope-anchored checked_absence reference"),
         )
         for rule, change, message in cases:
             with self.subTest(rule), example("full") as package:
@@ -522,7 +543,7 @@ class ExamplePackageTests(unittest.TestCase):
         rule = next(row for row in text.splitlines() if row.startswith("When literature is in scope, a quick review"))
         written = backticked(rule)
         self.assertEqual(
-            ["bounded", "frontier_audit", "search_closure", "claim_search_coverage", "boundary"], written
+            ["bounded", "frontier_audit", "search_closure", "claim_search_coverage", "boundary"], written[:5]
         )
         state = {"status": "bounded", "boundary": {
             "reason": "outside_assessment_scope",
@@ -530,6 +551,7 @@ class ExamplePackageTests(unittest.TestCase):
             "impact": "The review does not say that the list of studies is complete.",
             "completion_condition": "Run a full search.",
         }}
+        self.assertEqual({*state["boundary"], state["boundary"]["reason"]}, set(written[5:]))
         with example("full") as package:
             with edited(package, "evidence/external-sources.json") as value:
                 audit = value["frontier_audit"]
@@ -559,13 +581,13 @@ class ExamplePackageTests(unittest.TestCase):
         marks = {
             "Revision plan": ("fix-plan.md", {
                 "minimum_repair": "Limit the proposition to unequal payoffs, mark one.",
-                "fix.how": "Rewrite the sentence after it as well, mark two.",
                 "fix.patch": {"before": "every parameter value", "after": "Mark three."},
                 "fix.claim_narrowing_alternative": "Mark four is the narrower claim.",
                 "fix.resolved_when": "Both sentences cover equal payoffs, mark five.",
                 "fix.publishability": "The main result can be trusted, mark six.",
             }),
             "Report": ("report.md", {
+                "fix.how": "Rewrite the sentence after it as well, mark two.",
                 "rationale": "The proposition fails at one value, mark seven.",
                 "upgrade_condition": "Restate the proposition, mark eight.",
                 "claim_text": "The action is unique, mark nine.",
@@ -576,7 +598,7 @@ class ExamplePackageTests(unittest.TestCase):
         with example("full") as package:
             with edited(package, "findings.json") as value:
                 finding = value["findings"][0]
-                for field, mark in marks["Revision plan"][1].items():
+                for field, mark in {**marks["Revision plan"][1], "fix.how": marks["Report"][1]["fix.how"]}.items():
                     owner = finding["fix"] if field.startswith("fix.") else finding
                     owner[field.removeprefix("fix.")] = mark
                 finding["related_locations"][0] = "Mark twelve"
@@ -599,6 +621,27 @@ class ExamplePackageTests(unittest.TestCase):
                         self.assertIn(re.search(r"[Mm]ark \w+", str(mark))[0], printed)
             self.assertNotIn("Mark three", (package / "report.md").read_text(encoding="utf-8"))
             self.assertIn("Mark twelve", (package / "fix-plan.md").read_text(encoding="utf-8"))
+
+    def test_a_comment_need_not_end_on_a_concession(self) -> None:
+        # The field is required and printed, so a stock limit used to close every comment.
+        self.assertIn(
+            "repeat there the sentence of `why_it_matters` that says what the evidence shows",
+            reference("comment-style.md"),
+        )
+        with example("quick") as package:
+            with edited(package, "findings.json") as value:
+                finding = value["findings"][0]
+                shown = "The proposition therefore contradicts the paper's own calculation"
+                self.assertIn(shown, finding["why_it_matters"])
+                sentences = re.split(r"(?<=\.) ", finding["why_it_matters"])
+                finding["evidence_boundary"] = next(row for row in sentences if row.startswith(shown))
+                last = re.split(r"(?<=\.) ", finding["reader_effect"])[-1]
+            code, output = preflight(package)
+            self.assertEqual(0, code, output)
+            self.assertEqual(0, run_script("generate_reports.py", package)[0])
+            report = (package / "report.md").read_text(encoding="utf-8")
+            self.assertEqual(1, report.count(shown))
+            self.assertIn(f"{last}\n\n**Suggestions**:", report)
 
     def test_the_worked_comment_is_the_example_finding(self) -> None:
         finding = json.loads((EXAMPLES / "full/findings.json").read_text(encoding="utf-8"))["findings"][0]
