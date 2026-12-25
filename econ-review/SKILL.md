@@ -53,8 +53,6 @@ Add journal fit only when the user asks for it. Never put an `Assessment Boundar
 
 ## Load references by stage
 
-Conditional references require a reconstructed trigger.
-
 | Stage | Read now | Read only when triggered |
 |---|---|---|
 | 0. Boundary | [red-lines.md](references/red-lines.md), [workflow.md](references/workflow.md), and only the `run.json` heading of [output-contracts.md](references/output-contracts.md) | PDF: [pdf-ingestion.md](references/pdf-ingestion.md) and [pdf-backends.md](references/pdf-backends.md); prior round or agent response: [review-actions-handoff.md](references/review-actions-handoff.md) and [revision-cycle.md](references/revision-cycle.md), including exact-ID exclusions before candidate presentation; supplied code/data: [replication-audit.md](references/replication-audit.md); economics venue or tier named, or data availability asserted: only the venue-replication heading of [replication-audit.md](references/replication-audit.md#venue-replication-standard-conditional); governance facts: [research-integrity-audit.md](references/research-integrity-audit.md) |
@@ -88,7 +86,7 @@ Tie severity to the verified consequence for this paper, not the general importa
 - report, editing comments, canonical ledger, coverage, synthesis, and fix plan disagree;
 - the applicable finalization receipt and package validation do not pass.
 
-Use the full stop-condition and artifact-consistency checks in [verification-protocol.md](references/verification-protocol.md) and [output-contracts.md](references/output-contracts.md); do not duplicate them from memory.
+Use the full stop-condition and artifact-consistency checks in [verification-protocol.md](references/verification-protocol.md) and [output-contracts.md](references/output-contracts.md).
 
 ## Execute the review
 

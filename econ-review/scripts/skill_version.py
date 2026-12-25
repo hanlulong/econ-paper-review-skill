@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 
-SKILL_VERSION = "0.3.3"
+SKILL_VERSION = "0.4.0"
 PACKAGE_NAME = "econ-review"
 
 
