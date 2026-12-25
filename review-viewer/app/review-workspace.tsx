@@ -108,6 +108,7 @@ import {
   mergeDistinctText,
   renderRevisionAgentBrief,
   revisionDecisionGaps,
+  suggestionText,
   type RevisionDecisionGap,
   type RevisionTask,
 } from "../lib/revision-plan";
@@ -1288,7 +1289,7 @@ export function ReviewWorkspace() {
     return [finding.id, [
       finding.id, finding.title, finding.decision_role, finding.repairability, finding.dimension,
       channelLabel(finding), finding.issue, finding.why_it_matters, finding.reader_effect,
-      finding.fix.what, finding.fix.how, finding.fix.resolved_when, finding.counterargument.author_reply,
+      finding.minimum_repair, finding.fix.what, finding.fix.how, finding.fix.resolved_when, finding.counterargument.author_reply,
       finding.counterargument.search_scope, finding.counterargument.notes, entry.response_note,
       ...entry.changed_locations,
       ...finding.evidence.flatMap((item, index) => [item.type, item.source, item.content, item.scope_checked, locator(finding, index)]),
@@ -2254,7 +2255,7 @@ export function ReviewWorkspace() {
   async function copyRevisionBrief() {
     if (!selected) return;
     const activeEvidence = selected.evidence[activeEvidenceIndex];
-    const text = `${commentLabel(findings, selected.id)}\nCategory: ${channelLabel(selected)}\nReviewer assessment: ${decisionRoleLabel(selected.decision_role)}\nSeverity: ${selected.severity}\nDecision: ${dispositionDetailLabel(selectedEntry.disposition)}\nMy priority: ${selectedEntry.user_priority || "Unassigned"}\nReviewed: ${selectedEntry.reviewed ? "Yes" : "No"}\n\nIssue: ${selected.issue}\n\nRelevant text (${readableState(activeEvidence?.type)}): ${evidenceText(activeEvidence)}\nSource: ${activeEvidence?.source || "not available"}\nLocation: ${locator(selected, activeEvidenceIndex)}\n\nConcern: ${mergeDistinctText(selected.why_it_matters, selected.reader_effect)}\n\nSuggestions: ${mergeDistinctText(selected.fix.what, selected.fix.how)}\n\nReady to close when: ${selected.fix.resolved_when || "Complete the stated revision path."}\n\nOptional author note: ${(noteDrafts[selected.id] ?? selectedEntry.response_note) || "None"}`;
+    const text = `${commentLabel(findings, selected.id)}\nCategory: ${channelLabel(selected)}\nReviewer assessment: ${decisionRoleLabel(selected.decision_role)}\nSeverity: ${selected.severity}\nDecision: ${dispositionDetailLabel(selectedEntry.disposition)}\nMy priority: ${selectedEntry.user_priority || "Unassigned"}\nReviewed: ${selectedEntry.reviewed ? "Yes" : "No"}\n\nIssue: ${selected.issue}\n\nRelevant text (${readableState(activeEvidence?.type)}): ${evidenceText(activeEvidence)}\nSource: ${activeEvidence?.source || "not available"}\nLocation: ${locator(selected, activeEvidenceIndex)}\n\nConcern: ${mergeDistinctText(selected.why_it_matters, selected.reader_effect)}\n\nSuggestions: ${suggestionText(selected)}\n\nReady to close when: ${selected.fix.resolved_when || "Complete the stated revision path."}\n\nOptional author note: ${(noteDrafts[selected.id] ?? selectedEntry.response_note) || "None"}`;
     try {
       await navigator.clipboard.writeText(text);
       setAnnouncement(`Copied revision brief for ${commentLabel(findings, selected.id)}`);
@@ -3010,7 +3011,7 @@ export function ReviewWorkspace() {
           </section>
           <section className="revision-block recommendation-block">
             <div className="revision-heading"><span>Suggestions</span><small>{selected.fix.effort}</small></div>
-            <RenderedMarkdown>{mergeDistinctText(selected.fix.what, selected.fix.how)}</RenderedMarkdown>
+            <RenderedMarkdown>{suggestionText(selected)}</RenderedMarkdown>
             <div className="completion-check"><strong>Ready to close when</strong><div className="completion-content"><RenderedMarkdown>{selected.fix.resolved_when || "Complete the stated revision path and reconcile the linked claims and evidence."}</RenderedMarkdown></div></div>
           </section>
           <section className="author-workspace">

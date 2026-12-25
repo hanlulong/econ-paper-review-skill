@@ -92,6 +92,11 @@ export function mergeDistinctText(first: string | undefined, second: string | un
   return `${left} ${right}`;
 }
 
+/** The repair as the printed plan gives it. `fix.what` stands in for the minimum repair in older ledgers. */
+export function suggestionText(finding: Finding): string {
+  return mergeDistinctText(finding.minimum_repair || finding.fix.what, finding.fix.how);
+}
+
 function selectedEvidence(finding: Finding) {
   return finding.evidence.find((evidence) => evidence.id === finding.display_evidence_id) || finding.evidence[0];
 }
@@ -176,7 +181,7 @@ export function buildRevisionTasks(options: {
       ...common,
       issue: finding.issue,
       relevant_text: relevantText,
-      suggestions: mergeDistinctText(finding.fix.what, finding.fix.how),
+      suggestions: suggestionText(finding),
       done_when: finding.fix.resolved_when || finding.verification,
       source_location: formatUserFacingLocator(evidence?.locator),
     });
