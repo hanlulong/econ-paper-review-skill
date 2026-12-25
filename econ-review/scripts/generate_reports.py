@@ -2060,15 +2060,14 @@ def other_works_cited(
     external_sources: dict[str, Any] | None, comments: list[dict[str, Any]], literature: list[str],
 ) -> list[str]:
     """Reference each work that a comment uses as evidence and the *literature* section does not list."""
-    if not isinstance(external_sources, dict) or external_sources.get("schema_version") != "0.4":
+    audit = external_sources.get("frontier_audit") if isinstance(external_sources, dict) else None
+    if not isinstance(audit, dict) or external_sources.get("schema_version") != "0.4":
         return []
     sources = {
         row["id"]: row for row in external_sources.get("sources") or []
         if isinstance(row, dict) and isinstance(row.get("id"), str)
     }
-    family_by_source, preferred_by_family = _literature_work_maps(
-        external_sources.get("frontier_audit") or {}, sources,
-    )
+    family_by_source, preferred_by_family = _literature_work_maps(audit, sources)
     listed = "\n".join(literature)
     citations: dict[str, str] = {}
     for evidence in (row for comment in comments for row in comment.get("evidence") or []):

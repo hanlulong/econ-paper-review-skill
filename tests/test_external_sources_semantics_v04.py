@@ -788,6 +788,8 @@ class ExternalSourcesSemanticsV04Tests(unittest.TestCase):
         )
         self.assertTrue(report.endswith(f"**Status**: [Pending]\n\n## Other works cited\n\n{works[0]}\n"), report[-400:])
         self.assertNotIn("Other works cited", REPORTS.render_report(ledger, REPORTS.load(FIXTURE / "synthesis.json")))
+        # The schema names a missing literature audit. The generator adds no second error.
+        self.assertEqual(REPORTS.other_works_cited({**payload, "frontier_audit": None}, ledger["findings"], []), [])
 
     def unread_source(self, payload: dict, *, result: str = "Broadband lowers the output of small firms.") -> dict:
         """Add a work of which only the abstract was read, with its result; return its screening."""
