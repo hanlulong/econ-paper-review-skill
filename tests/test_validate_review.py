@@ -3672,6 +3672,54 @@ class ValidateReviewTests(unittest.TestCase):
             errors = MODULE.validate_review(target)
             self.assertTrue(any("table-cell evidence for LOGIC-01 is not mapped back" in error for error in errors))
 
+    def test_table_evidence_may_name_a_column_or_panel(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            shutil.copytree(FIXTURE, target)
+            add_synthetic_table(target, finding_ids=["LOGIC-01"])
+            ledger_path = target / "findings.json"
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+            evidence = ledger["findings"][0]["evidence"][0]
+            evidence["type"] = "table_cell"
+            for exhibit, known in (
+                ("Table 1", True), ("Table 1, column 2", True), ("Table 1, Panel A", True), ("Table 1. Cases", True),
+                ("Table 10", False), ("Appendix Table 1: Synthetic boundary cases", False),
+            ):
+                with self.subTest(exhibit=exhibit):
+                    evidence["locator"]["exhibit"] = exhibit
+                    ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+                    errors = [error for error in MODULE.validate_review(target) if "table-cell evidence" in error]
+                    self.assertEqual(errors, [] if known else [
+                        f"table-cell evidence for LOGIC-01 has no matching table-audit row: {exhibit} "
+                        "(rows in the table audit: Table 1: Synthetic boundary cases)"
+                    ])
+            # Version 0.3.3 ignored the word "Appendix", so its packages still may differ in it.
+            run_path = target / "run.json"
+            run = json.loads(run_path.read_text(encoding="utf-8"))
+            run["provenance"]["package_versions"].pop("econ-review")
+            run_path.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
+            self.assertFalse(any("table-cell evidence" in error for error in MODULE.validate_review(target)))
+
+    def test_exhibit_labels_match_by_number_panel_and_appendix(self) -> None:
+        def found(kind: str, label: str, *labels: str) -> list[str]:
+            rows = [{"label": item} for item in labels]
+            return [row["label"] for row in MODULE.matching_exhibit_rows(kind, label, rows, current=True)]
+
+        for label in ("Fig. 1", "Figure 1(b)", "Figure 1, panel B", "Figure 1: Leads", "figure 1"):
+            for row in ("Figure 1: Leads", "Figure 1. Leads", "Fig. 1"):
+                with self.subTest(label=label, row=row):
+                    self.assertEqual(found("figure", label, row, "Figure 11: Lags"), [row])
+        panels = ("Figure 1a", "Figure 1b", "Figure 2")
+        self.assertEqual(found("figure", "Figure 1(b)", "Figure 1", *panels), ["Figure 1b"])
+        self.assertEqual(found("figure", "Figure 1", *panels), ["Figure 1a", "Figure 1b"])
+        self.assertEqual(found("figure", "Figure 1(c)", *panels), [])
+        tables = ("Table 1: Means", "Appendix Table 1: Means", "Table A1: Balance")
+        self.assertEqual(found("table", "Table 1, column 2", *tables), [tables[0]])
+        self.assertEqual(found("table", "Online Appendix Table 1", *tables), [tables[1]])
+        self.assertEqual(found("table", "Appendix Table A.1", *tables), [tables[2]])
+        self.assertEqual(found("table", "Summary statistics", "Summary statistics", *tables), ["Summary statistics"])
+        self.assertEqual(found("figure", "Event study", "Event study: leads"), ["Event study: leads"])
+
     def test_detailed_comment_boilerplate_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "review"

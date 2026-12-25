@@ -526,6 +526,79 @@ def normalized_exhibit_label(kind: str, label: Any) -> str:
     return value
 
 
+_EXHIBIT_LABEL = {
+    kind: re.compile(
+        r"^(?P<appendix>(?:(?:online|web|internet)\s+)?(?:appendix|supplement(?:ary|al)?)\s+)?"
+        rf"(?:{names})(?:\.?\s+|\.|(?=\d))"
+        r"(?P<number>[a-z]{0,3}[.-]?\d+(?:[.-]\d+)*|[ivxlc]+\b|[a-z]\b)"
+        r"(?P<part>\.?[a-z]\b|\s*\([a-z]\)|,?\s+panel\s+[a-z0-9]+\b)?"
+    )
+    for kind, names in (("table", "table|tab"), ("figure", "figure|fig"))
+}
+
+
+def exhibit_identity(kind: str, label: Any) -> tuple[bool, str, str] | None:
+    """Read "Appendix Table 2, Panel B" as (in the appendix, "2", "b")."""
+    if not isinstance(label, str):
+        return None
+    match = _EXHIBIT_LABEL[kind].match(" ".join(label.translate(_QUOTE_FOLD).casefold().split()))
+    if not match:
+        return None
+    number = re.sub(r"^([a-z]+)[.-]", r"\1", match["number"])
+    part = re.sub(r"panel|\W", "", match["part"] or "")
+    # "Table A1" and "Appendix Table A1" are the same table; "Table 1" and
+    # "Appendix Table 1" are two.
+    return bool(match["appendix"]) and number[0].isdigit(), number, part
+
+
+def matching_exhibit_rows(
+    kind: str, label: Any, rows: list[dict[str, Any]], *, current: bool,
+) -> list[dict[str, Any]]:
+    """Return the audit rows of the exhibit that an evidence locator names.
+
+    "Table 3, column 2" finds "Table 3: Main results", and "Figure 1(b)" finds
+    "Figure 1b" before "Figure 1". Labels without a number, and packages that
+    another skill version finalized, are compared as text.
+    """
+    target = normalized_exhibit_label(kind, label)
+    by_text = [
+        row for row in rows
+        if normalized_exhibit_label(kind, row.get("label")) == target
+        or (kind == "figure" and normalized_exhibit_label(kind, row.get("label")).startswith(target + ":"))
+    ]
+    identity = exhibit_identity(kind, label)
+    if identity is None or (by_text and not current):
+        return by_text
+    named = [
+        (row, found[2]) for row in rows
+        if (found := exhibit_identity(kind, row.get("label"))) and found[:2] == identity[:2]
+    ]
+    exact = [row for row, _ in named if normalized_exhibit_label(kind, row.get("label")) == target]
+    if exact or not identity[2]:
+        return exact or [row for row, _ in named]
+    return [row for row, part in named if part == identity[2]] or [row for row, part in named if not part]
+
+
+def exhibit_evidence_error(
+    kind: str, finding_id: Any, label: Any, rows: list[dict[str, Any]], *, current: bool,
+) -> str | None:
+    """Say what is wrong when figure or table evidence has no audit row that names it."""
+    evidence = "table-cell" if kind == "table" else kind
+    matches = matching_exhibit_rows(kind, label, rows, current=current)
+    if not matches:
+        known = "; ".join(str(row.get("label")) for row in rows) or "none"
+        return (
+            f"{evidence} evidence for {finding_id} has no matching {kind}-audit row: {label} "
+            f"(rows in the {kind} audit: {known})"
+        )
+    if not any(finding_id in row.get("finding_ids", []) for row in matches):
+        return (
+            f"{evidence} evidence for {finding_id} is not mapped back from {kind} audit: {label} "
+            f"(add {finding_id} to finding_ids of {matches[0].get('label')!r})"
+        )
+    return None
+
+
 def validate_schema(instance: Any, schema_name: str, label: str, errors: list[str]) -> None:
     if Draft202012Validator is None:
         errors.append("jsonschema is required to validate econ-review artifacts")
@@ -6977,18 +7050,10 @@ def _collect_review_errors(
                         if not isinstance(item, dict) or item.get("type") != "figure":
                             continue
                         exhibit = item.get("locator", {}).get("exhibit") if isinstance(item.get("locator"), dict) else None
-                        target = normalized_exhibit_label("figure", exhibit)
-                        matches = [
-                            row for row in rows
-                            if (
-                                normalized_exhibit_label("figure", row.get("label")) == target
-                                or normalized_exhibit_label("figure", row.get("label")).startswith(target + ":")
-                            )
-                        ]
-                        if not matches:
-                            errors.append(f"figure evidence for {finding_id} has no matching figure-audit row: {exhibit}")
-                        elif not any(finding_id in row.get("finding_ids", []) for row in matches):
-                            errors.append(f"figure evidence for {finding_id} is not mapped back from figure audit: {exhibit}")
+                        if error := exhibit_evidence_error(
+                            "figure", finding_id, exhibit, rows, current=compare_wording,
+                        ):
+                            errors.append(error)
 
         tables_path = review_dir / "evidence/tables.json"
         if run.get("mode") == "full" and tables_path.exists():
@@ -7349,15 +7414,10 @@ def _collect_review_errors(
                         if not isinstance(item, dict) or item.get("type") != "table_cell":
                             continue
                         exhibit = item.get("locator", {}).get("exhibit") if isinstance(item.get("locator"), dict) else None
-                        target = normalized_exhibit_label("table", exhibit)
-                        matches = [
-                            row for row in rows
-                            if normalized_exhibit_label("table", row.get("label")) == target
-                        ]
-                        if not matches:
-                            errors.append(f"table-cell evidence for {finding_id} has no matching table-audit row: {exhibit}")
-                        elif not any(finding_id in row.get("finding_ids", []) for row in matches):
-                            errors.append(f"table-cell evidence for {finding_id} is not mapped back from table audit: {exhibit}")
+                        if error := exhibit_evidence_error(
+                            "table", finding_id, exhibit, rows, current=compare_wording,
+                        ):
+                            errors.append(error)
                 if completion_requested:
                     for row in rows:
                         if row.get("render_status") != "inspected":
