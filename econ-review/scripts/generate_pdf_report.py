@@ -1043,17 +1043,21 @@ def _latex_is_available(renderer: str) -> bool:
     return False
 
 
+# The reader documents and how each is typeset, in no particular order.
+DOCUMENT_ROLES = {
+    "report.md": "referee_report",
+    "editing-comments.md": "editing_comments",
+    "writing-report.md": "editing_comments",
+    "fix-plan.md": "revision_plan",
+    "evidence/round-reconciliation.md": "round_progress",
+}
+
+
 def _latex_documents(review_dir: Path) -> list[ReviewDocument]:
     """Load exactly the author-facing documents declared by the manifest."""
     documents: list[ReviewDocument] = []
     for entry in document_entries(review_dir):
-        role = {
-            "report.md": "referee_report",
-            "editing-comments.md": "editing_comments",
-            "writing-report.md": "editing_comments",
-            "fix-plan.md": "revision_plan",
-            "evidence/round-reconciliation.md": "round_progress",
-        }.get(entry.path, "supplementary")
+        role = DOCUMENT_ROLES.get(entry.path, "supplementary")
         markdown = _portable_document_path(review_dir, entry.path).read_text(encoding="utf-8")
         assert_author_facing_markdown_safe(markdown, entry.path)
         documents.append(

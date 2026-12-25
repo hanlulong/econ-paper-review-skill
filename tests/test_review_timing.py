@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "econ-review" / "scripts" / "review_timing.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import review_timing  # noqa: E402
 
 
 class ReviewTimingTests(unittest.TestCase):
@@ -108,6 +111,25 @@ class ReviewTimingTests(unittest.TestCase):
                 run_path.write_bytes(good)
                 repeated = self.command(command, str(review), *arguments)
                 self.assertEqual(repeated.returncode, 0, repeated.stderr)
+
+    def test_the_advice_before_finalizing_leaves_only_the_delivery_timer(self) -> None:
+        for running in ((), ("audit",), ("audit", "delivery")):
+            with self.subTest(running=running), tempfile.TemporaryDirectory() as tmp:
+                review = self.make_review(tmp)
+                for stage in ("intake", *running):
+                    review_timing.start(review, stage)
+                review_timing.finish(review, "intake")
+                with self.assertRaisesRegex(ValueError, "; run review_timing.py ") as caught:
+                    review_timing.finish_delivery_for_finalizer(review)
+                advice = str(caught.exception).partition("review_timing.py ")[2]
+                self.assertEqual(self.command(*shlex.split(advice)).returncode, 0)
+                self.assertTrue(review_timing.finish_delivery_for_finalizer(review))
+        with tempfile.TemporaryDirectory() as tmp:
+            review = self.make_review(tmp)
+            for stage in ("audit", "synthesis"):
+                review_timing.start(review, stage)
+            with self.assertRaisesRegex(ValueError, "finish the other stages first"):
+                review_timing.finish_delivery_for_finalizer(review)
 
     def test_start_refuses_a_missing_run_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

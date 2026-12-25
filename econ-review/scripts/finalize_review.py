@@ -347,11 +347,19 @@ def readiness_errors(review_dir: Path, run: dict[str, Any], ledger: dict[str, An
                 errors.append(
                     "v0.4 full finalization with tables requires evidence/tables.json schema_version 0.2"
                 )
-    if run.get("verification_passed") is not True:
-        errors.append("run.json.verification_passed must be true before finalization")
-    stages = run.get("stage_status", {})
-    if not isinstance(stages, dict) or any(value not in {"passed", "bounded", "not_applicable"} for value in stages.values()):
-        errors.append("all workflow stages must be passed, bounded, or not applicable")
+    stages = run.get("stage_status")
+    stages = stages if isinstance(stages, dict) else {}
+    if stages.get("verification") != "passed":
+        errors.append(
+            f"stage_status.verification is {stages.get('verification')!r}; it must read 'passed' in quick "
+            "and full mode. Check the active findings and the opening against the sources, then record it. "
+            "The finalizer sets verification_passed from it"
+        )
+    errors.extend(
+        f"stage_status.{name} is {value!r}; it must read passed, bounded, or not_applicable"
+        for name, value in stages.items()
+        if name != "verification" and value not in {"passed", "bounded", "not_applicable"}
+    )
     for finding in ledger.get("findings", []):
         if not isinstance(finding, dict) or finding.get("status") in {"dismissed", "resolved"}:
             continue
@@ -478,62 +486,74 @@ def posture_notes(run: dict[str, Any], synthesis: dict[str, Any]) -> list[str]:
     return []
 
 
-def tex_errors(review_dir: Path, renderer: str) -> list[str]:
-    """Report text that the TeX backend would refuse, before it compiles anything."""
+def document_errors(review_dir: Path, renderer: str, unwritten: set[str]) -> list[str]:
+    """Name each part of the reader documents that the PDF generator would refuse."""
 
-    if renderer == "reportlab":
-        return []
-    from generate_pdf_report import _latex_documents, _latex_is_available
-    from latex_pdf_renderer import LatexRenderError, markdown_to_latex, select_healthy_renderer
+    from generate_pdf_report import DOCUMENT_ROLES, _latex_is_available
+    from latex_pdf_renderer import (
+        LatexRenderError, document_sections, markdown_to_latex, select_healthy_renderer,
+    )
 
-    if not _latex_is_available(renderer):
-        return []
-
-    def refusal(markdown: str, role: str) -> str | None:
-        try:
-            markdown_to_latex(markdown, role=role)
-        except LatexRenderError as exc:
-            return str(exc)
-        return None
-
-    errors: list[str] = []
-    for document in _latex_documents(review_dir):
-        whole = refusal(document.markdown, document.role)
-        if whole is None:
+    tex = renderer != "reportlab" and _latex_is_available(renderer)
+    exposed: list[str] = []
+    refused: list[str] = []
+    for relative, role in DOCUMENT_ROLES.items():
+        if relative in unwritten or not (review_dir / relative).is_file():
             continue
-        located = []
-        for section in re.split(r"(?=^#{2,3} )", document.markdown, flags=re.MULTILINE):
-            if (reason := refusal(section, document.role)) is None:
-                continue
-            finding = re.search(r"<!-- finding_id: (\S+) -->", section)
-            place = finding.group(1) if finding else section.partition("\n")[0].strip("# ")
-            located.append(f"{document.source_name}, {place}: {reason}")
-        errors.extend(located or [f"{document.source_name}: {whole}"])
-    if errors and renderer == "auto" and select_healthy_renderer()[0] is None:
-        return []  # ReportLab will write the PDF, and it accepts this text.
-    return errors
+        document = (review_dir / relative).read_text(encoding="utf-8")
+        for place, section in document_sections(document):
+            where = f"{relative}, {place}" if place else relative
+            try:
+                assert_author_facing_markdown_safe(section, where)
+            except ValueError as exc:
+                exposed.append(str(exc))
+            if tex:
+                try:
+                    markdown_to_latex(section, role=role)
+                except LatexRenderError as exc:
+                    refused.append(f"{where}: {exc}")
+    if refused and renderer == "auto" and select_healthy_renderer()[0] is None:
+        refused = []  # ReportLab will write the PDF, and it accepts this text.
+    return exposed + refused
 
 
 def generate_for_preflight(
     staged: Path, run: dict[str, Any], ledger: dict[str, Any], renderer: str,
+    *, trial_pdf: bool, notes: list[str],
 ) -> tuple[list[str], set[str]]:
-    """Write every generated file but the PDF; return the errors and unwritten files."""
+    """Write every generated file; return the errors and the files not written.
+
+    A trial PDF, written outside the package, shows layout problems. Its
+    remarks go to *notes*.
+    """
 
     errors: list[str] = []
     unwritten: set[str] = set()
     for script, command in generator_commands(staged, run, check=False, renderer=renderer):
-        if script.name not in GENERATED_FILES:
-            continue
+        writes_pdf = script.name not in GENERATED_FILES
+        if writes_pdf:
+            refused = document_errors(staged, renderer, unwritten)
+            errors.extend(refused)
+            if refused or unwritten or not trial_pdf:
+                continue
+            command = [*command, "--output", str(staged.parent / "trial.pdf")]
         result = subprocess.run(
             command, capture_output=True, encoding="utf-8", errors="replace",
         )
         if not result.returncode:
+            if writes_pdf:
+                notes.extend(
+                    line.removeprefix("note: ") for line in result.stdout.splitlines()
+                    if line.startswith("note: ")
+                )
             continue
-        unwritten.update(GENERATED_FILES[script.name])
+        unwritten.update(GENERATED_FILES.get(script.name, ()))
         detail = result.stderr.strip() or result.stdout.strip()
         if "Traceback (most recent call last)" in detail:
             detail = detail.splitlines()[-1]
-        if script.name == "round_reconciliation.py":
+        if writes_pdf and "\n- " in detail:
+            errors.extend(line[2:] for line in detail.splitlines() if line.startswith("- "))
+        elif script.name == "round_reconciliation.py":
             # It lists its problems one to a line, as the validator does. The
             # reports only need its file to exist.
             errors.extend(line.removeprefix("- ") for line in detail.splitlines()[1:] or [detail])
@@ -545,11 +565,6 @@ def generate_for_preflight(
         errors = located + [
             error for error in errors if not any(comment in error for comment in located)
         ]
-    if not unwritten:
-        try:
-            errors.extend(tex_errors(staged, renderer))
-        except (OSError, UnicodeError, ValueError) as exc:
-            errors.append(f"generate_pdf_report.py failed: {exc}")
     for relative in unwritten:
         (staged / relative).unlink(missing_ok=True)
     return errors, unwritten
@@ -567,15 +582,56 @@ def only_reports_missing(error: str, relative: str) -> bool:
     ))
 
 
+# What tells two reports of one problem apart: an ID, a number, or a name.
+NAME_IN_ERROR = re.compile(
+    r"\w+(?:-\w+)+|(?<![\w.])\d+(?:\.\d+)?(?!\w)|(?<=\.)\d+(?=[.:])"
+    r"|(?<=\breader-map )\S+|(?<=\bcandidate )'[^']+'"
+)
+
+
+def group_errors(errors: list[str]) -> list[str]:
+    """State a problem that recurs three times or more once, with the first places.
+
+    Two lines are the same problem when only the names in them differ.
+    """
+
+    groups: dict[str, list[str]] = {}
+    for error in errors:
+        kind = re.sub(r"\*(?:(?:, |; )\*)+", "*", NAME_IN_ERROR.sub("*", error))
+        groups.setdefault(kind, []).append(error)
+    lines: list[str] = []
+    for group in groups.values():
+        if len(group) < 3:
+            lines.extend(group)
+            continue
+        # The first word whose name differs says where each one is.
+        words = [
+            [
+                (error[:name.start()].rpartition(" ")[2] + error[name.start():].partition(" ")[0]).strip(",;:")
+                for name in NAME_IN_ERROR.finditer(error)
+            ]
+            for error in group
+        ]
+        differing = next((column for column in zip(*words) if len(set(column)) > 1), ())
+        places = list(dict.fromkeys(differing))[1:]
+        shown = ": " + ", ".join(places[:4]) + (", ..." if len(places) > 4 else "") if places else ""
+        lines.append(f"{group[0]}\n  ({len(group) - 1} more of the same kind{shown})")
+    if len(lines) == len(errors):
+        return errors
+    return [f"{len(errors)} problems of {len(groups)} kinds; --all-errors lists each one", *lines]
+
+
 def completion_preflight(
     review_dir: Path, *, renderer: str = "auto", finalizing: bool = False,
+    notes: list[str] | None = None,
 ) -> list[str]:
     """Return every reason why finalization would fail, without changing the package.
 
-    The whole finalization except PDF compilation runs on a temporary copy, so
-    problems in the ledgers, in the prose, and in the files that generators
-    write are reported together. Structured errors come first. The receipt is
-    the one file that may be missing.
+    The whole finalization runs on a temporary copy, so problems in the
+    ledgers, in the prose, in the files that generators write, in the PDF
+    layout, and in the timing record are reported together. Structured errors
+    come first. The receipt is the one file that may be missing. Remarks that
+    stop nothing are added to *notes*.
     """
 
     try:
@@ -598,7 +654,11 @@ def completion_preflight(
             structured = crash_errors(staged, exc)
         generation, unwritten = [], set()
         try:
-            generation, unwritten = generate_for_preflight(staged, run, ledger, renderer)
+            generation, unwritten = generate_for_preflight(
+                staged, run, ledger, renderer,
+                # Finalization writes the real PDF next.
+                trial_pdf=not finalizing, notes=[] if notes is None else notes,
+            )
         except Exception as exc:
             structured.extend(crash_errors(staged, exc))
         ledger_errors = validate_review(staged, strict_complete=True)
@@ -606,25 +666,48 @@ def completion_preflight(
             errors = ledger_errors  # Everything else follows from the unusable file.
         else:
             errors = structured + ledger_errors + generation + validate_review(staged)
-        if finalizing:
-            try:
-                finish_delivery_for_finalizer(staged)
-            except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
-                errors.append(str(exc))
+        try:
+            finish_delivery_for_finalizer(staged)
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+            errors.append(str(exc))
         errors = [error.replace(str(staged), str(review_dir)) for error in errors]
-    receipt_missing = f"missing required file: {review_dir / 'finalization.json'}"
+    # The readiness errors name the open stage or finding behind the second one.
+    implied = {
+        f"missing required file: {review_dir / 'finalization.json'}",
+        "complete run requires verification_passed=true",
+    }
     return [
         error for error in dict.fromkeys(errors)
-        if error != receipt_missing
+        if error not in implied
         and not any(only_reports_missing(error, relative) for relative in unwritten)
     ]
 
 
-def finalize(review_dir: Path, *, renderer: str = "auto") -> None:
+def earlier_release_note(review_dir: Path) -> str | None:
+    """Explain why a review that an earlier release finalized may have new problems."""
+
+    try:
+        run = load_object(review_dir / "run.json")
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+        return None
+    if (
+        not (review_dir / "finalization.json").is_file()
+        or skill_version.recorded_skill_version(run) == skill_version.SKILL_VERSION
+    ):
+        return None
+    return (
+        "another release of econ-review finalized this review, and it stays valid as it was delivered "
+        f"(--check). Finalizing it again with {skill_version.SKILL_VERSION} applies every rule of "
+        f"{skill_version.SKILL_VERSION}"
+    )
+
+
+def finalize(review_dir: Path, *, renderer: str = "auto", all_errors: bool = False) -> None:
     review_dir = review_dir.expanduser().absolute()
     reject_symlinks(review_dir)
     review_dir = review_dir.resolve(strict=True)
     if errors := completion_preflight(review_dir, renderer=renderer, finalizing=True):
+        errors = errors if all_errors else group_errors(errors)
         raise ValueError("completion preflight failed:\n- " + "\n- ".join(errors))
     with tempfile.TemporaryDirectory(prefix="econ-review-finalize-") as temporary:
         staged = Path(temporary) / "review"
@@ -715,6 +798,11 @@ def main() -> int:
         help="Show everything that would stop finalization, without changing the package",
     )
     parser.add_argument(
+        "--all-errors",
+        action="store_true",
+        help="List each problem, also when many differ only in the ID they name",
+    )
+    parser.add_argument(
         "--renderer",
         choices=REPORT_RENDERERS,
         default="auto",
@@ -732,34 +820,43 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
+    review_dir = args.review_dir.expanduser().absolute()
+    delivery_dir = args.delivery_dir
+    if delivery_dir is None and args.review_dir.name == "supporting":
+        delivery_dir = args.review_dir.parent
     try:
         if args.check and args.preflight:
             raise ValueError("--check and --preflight are mutually exclusive")
         if args.check:
             if args.delivery_dir is not None:
                 raise ValueError("--delivery-dir cannot be combined with --check")
-            errors = check(args.review_dir.expanduser().absolute(), renderer=args.renderer)
+            errors = check(review_dir, renderer=args.renderer)
             if errors:
                 raise ValueError("\n- ".join(errors))
         elif args.preflight:
-            if args.delivery_dir is not None:
-                raise ValueError("--delivery-dir cannot be combined with --preflight")
-            errors = completion_preflight(
-                args.review_dir.expanduser().absolute(), renderer=args.renderer,
-            )
-            for note in wording_notes(args.review_dir.expanduser().absolute()):
+            notes: list[str] = []
+            errors = completion_preflight(review_dir, renderer=args.renderer, notes=notes)
+            if delivery_dir is not None and review_dir.is_dir():
+                from create_delivery import check_delivery_destination
+
+                try:
+                    check_delivery_destination(review_dir, delivery_dir)
+                except (OSError, ValueError) as exc:
+                    errors.append(str(exc))
+            for note in filter(None, (
+                earlier_release_note(review_dir), *notes, *wording_notes(review_dir),
+            )):
                 print(f"note: {note}", flush=True)
             if errors:
-                raise ValueError("\n- ".join(errors))
+                raise ValueError("\n- ".join(errors if args.all_errors else group_errors(errors)))
         else:
-            delivery_dir = args.delivery_dir
-            if delivery_dir is None and args.review_dir.name == "supporting":
-                delivery_dir = args.review_dir.parent
+            if note := earlier_release_note(review_dir):
+                print(f"note: {note}", flush=True)
             if delivery_dir is not None:
                 from create_delivery import check_delivery_destination, create_delivery
 
                 check_delivery_destination(args.review_dir, delivery_dir)
-            finalize(args.review_dir, renderer=args.renderer)
+            finalize(args.review_dir, renderer=args.renderer, all_errors=args.all_errors)
             if delivery_dir is not None:
                 create_delivery(
                     args.review_dir,

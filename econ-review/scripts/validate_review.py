@@ -2009,25 +2009,6 @@ def validate_finding(item: Any, index: int, errors: list[str]) -> str | None:
     return finding_id
 
 
-def finalized_before_0_4(review_dir: Path, run: dict[str, Any]) -> bool:
-    """Whether a release before 0.4.0 finalized this package.
-
-    Those packages could not record an absence search or follow the other rules
-    that 0.4.0 added, so they stay valid without them.
-    A working copy of a package may lack the receipt, so the PDF, which only
-    finalization writes, also counts as a sign that it was finalized.
-    """
-    if not any(
-        (review_dir / name).exists() for name in ("finalization.json", "paper-review.pdf")
-    ):
-        return False
-    provenance = run.get("provenance")
-    versions = provenance.get("package_versions") if isinstance(provenance, dict) else None
-    recorded = versions.get("econ-review") if isinstance(versions, dict) else None
-    numbers = re.match(r"(\d+)\.(\d+)", str(recorded or ""))
-    return numbers is None or (int(numbers.group(1)), int(numbers.group(2))) < (0, 4)
-
-
 def validate_absence_probes(
     review_dir: Path, active: list[dict[str, Any]], errors: list[str],
 ) -> None:
@@ -3980,13 +3961,12 @@ def _collect_review_errors(
         required_current=v4 and strict_v4_audits,
     )
     validate_quick_exhibit_boundaries(review_dir, run, errors)
-    # A finalized package passed these checks in its own preflight and its receipt
-    # protects the result, so a later rule never reopens it.
+    # A receipt shows that the package met the rules of its own release, so a
+    # later rule never reopens it. Whoever finalizes it again meets all rules.
     apply_0_4_rules = (
         v4
         and completion_requested
         and (strict_complete or not finalization_path_for_contract.exists())
-        and not finalized_before_0_4(review_dir, run)
     )
     if apply_0_4_rules:
         validate_absence_probes(review_dir, active, errors)
