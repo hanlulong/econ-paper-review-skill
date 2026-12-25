@@ -44,24 +44,28 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
   could vanish after a request to cluster by state. This also happened in 0.3.x,
   although the 0.3.0 notes said it could not.
 - When no journal is named, the report opens with a technical verdict: whether
-  the main claim is supported, and whether the paper needs rewording, new
-  analysis or a new solution. The reason for the missing recommendation stands
-  beside it.
-- The report says which comments to settle first because they can change the
-  results. "Other major issues" gives each comment's number, title and what the
-  repair would achieve instead of repeating the comment.
-- Comments no longer end with a routine "this shows X, not Y" sentence.
+  the main claim is supported, and whether the paper must narrow its claim, needs
+  new analysis or a new solution, or both. The reason for the missing
+  recommendation stands beside it.
+- The report and the revision plan name the comments to settle before you reword
+  a number or a claim, because that work can change the results. "Other major
+  issues" lists comments by number and title instead of repeating them.
+- Comments no longer end with a routine "this shows X, not Y" sentence, and minor
+  and editing comments no longer end by saying what is not affected.
 - The revision plan is shorter. Each item gives the main repair, where to make
-  it, replacement wording if there is any, and how to tell that it is done, and
-  points to the comment for the rest.
+  it, replacement wording if there is any, and how to tell that it is done. The
+  comment holds every step.
 - Suggested wording is checked against the whole review. It may not repeat a
   cause, number, sign or scope that another comment disputes, and it keeps the
   unfavorable part of a result.
 - Cited studies carry the year of the published version. A study that
   contradicts a claim is reported with its result, even if only its abstract
-  could be read.
+  could be read. Other works that a comment uses are listed with a full reference
+  at the end of the report.
 - Comment headings start with the section, table or figure where the package
   knows it.
+- A quick review says so under the report title, and says when the writing was
+  not checked.
 - A new review cannot recommend Accept while a critical or major comment is
   open, or Reject without a principal concern.
 - In the PDF, significance stars, text after "<", dollar ranges, links and
@@ -84,9 +88,13 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - A citation that does not support its sentence now leads to a comment, or is
   named as one that could not be checked.
 
-- Ranges and derived numbers in a comment come from one stated case. When two
+- Ranges and derived numbers in a comment come from one stated case and carry
+  their assumptions. When one comment changes the sample or finds that two
+  policies move together, later tests and comparisons depend on it. When two
   comments push an estimate in opposite directions, the review says which way the
   balance goes or which check would settle it.
+- For model papers, the review checks which agents' problems and equilibrium
+  conditions are displayed and which are only asserted.
 
 ### Research designs
 
