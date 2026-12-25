@@ -44,11 +44,7 @@ The synthetic fixture contains no tables or figures, so no exhibit-writing issue
 <!-- occurrence_source: main_manuscript; render_verification: verified_render -->
 - **Section 3, paragraph 2:** Replace “The proposition characterize the model's comparative static.” with “The proposition characterizes the model's comparative static.”
 
-See editing comment 1: The proposition summary has a subject-verb agreement error for the full explanation and revision request.
-
-**Why it matters:** The sentence states the paper's main proposition, making the agreement error unusually visible.
-
-The singular grammatical subject is visible in the source and rendered fixture.
+See editing comment 1: The proposition summary has a subject-verb agreement error.
 
 ## Style and writing improvements
 

@@ -1,5 +1,7 @@
 # Start here: paper review
 
+The main claim is not yet supported. The paper can fix the main concern within its present design.
+
 **Recommendation:** Not assessed
 
 The Markdown reports and revision plan contain the full review; the local Review Desk is optional.
@@ -14,7 +16,7 @@ The Markdown reports and revision plan contain the full review; the local Review
 
 ## Highest-priority concerns
 
-1. [The headline uniqueness result includes an unresolved boundary case](report.md#1-the-headline-uniqueness-result-includes-an-unresolved-boundary-case) — revision path: within current design.
+1. [The headline uniqueness result includes an unresolved boundary case](report.md#1-the-headline-uniqueness-result-includes-an-unresolved-boundary-case). The paper can fix this within its present design.
 
 ## What was reviewed
 

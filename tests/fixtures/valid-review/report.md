@@ -14,6 +14,8 @@ The main strengths worth preserving are:
 
 ## Recommendation and main grounds
 
+The main claim is not yet supported. The paper can fix the main concern within its present design.
+
 **Recommendation**: Not assessed
 
 Without a specified venue or tier, no publication recommendation is assessed. Independently of fit, the headline proposition requires correction, and the current design can support the repair.
@@ -21,6 +23,8 @@ Without a specified venue or tier, no publication recommendation is assessed. In
 The assessment would improve with these revisions:
 
 - State a tie-breaking rule or weaken the proposition at the equality boundary.
+
+Comment 1 is quick to fix and should be corrected first.
 
 ## Issues that could prevent publication
 
@@ -30,13 +34,11 @@ The assessment would improve with these revisions:
 
 The paper presents a unique prediction on a domain that permits two optimal actions.
 
-This can be corrected within the current design.
-
-What would change the assessment: Revise the proposition, proof, and comparative-static language consistently at the equality boundary.
+The paper can fix this within its present design. What would change the assessment: Revise the proposition, proof, and comparative-static language consistently at the equality boundary. See Comment 1.
 
 ## Other major issues
 
-No other major substantive issues were identified.
+No other issue is likely to change the overall assessment.
 
 ## Is the argument convincing?
 
