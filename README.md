@@ -209,7 +209,7 @@ Refereeing a submission for a journal? Check the journal's reviewer AI policy fi
 | | econ-review (this skill) | Refine.ink |
 |---|---|---|
 | **Cost** | Free for noncommercial use; source-available — you bring your own Claude Code or Codex subscription | First document free, then $49.99 per review ($30–40 each in packs, as of December 2026) |
-| **Iteration** | Built for rounds: review → decide each comment in Review Desk → your agents revise → the next round rechecks every decision | Checks a revised draft against the earlier review, comment by comment; each review uses a paid credit (single, pack, or monthly subscription from $40 for one review) |
+| **Iteration** | Built for rounds: review → decide each comment in Review Desk → your agents revise → the next round rechecks every decision | Checks a revised draft against the earlier review, comment by comment (beta); each review uses a paid credit (single, pack, or monthly subscription from $40 for one review) |
 | **Deliverable** | Referee report + verified detailed comments + editing comments + a revision plan written for your agents | Overall feedback + detailed comments on reasoning, numbers, evidence, and writing, tied to passages and tagged by severity and fix effort + a chat to question them + an API |
 | **Where your paper goes** | Runs inside your own agent; nothing is uploaded to us, and your existing AI-provider terms apply | Uploaded to their service (ISO 27001 certified, SOC 2 Type 2 attested, no training on papers) |
 | **Openness** | Every prompt, check, and rubric is in this repo — read it, fork it, tune it to your field | Closed pipeline |

@@ -15,7 +15,7 @@ The clean traps matter as much as the seeded issues. For example, the descriptiv
 
 The seeded issues also test connective review work that can be missed by method-name checklists: whether a claimed endpoint follows from the paper's economic objects, whether a direct or alternative channel bypasses the preferred explanation, whether promised or collected objects are supported in the results, whether results that are interpreted jointly are coherent, and whether quantitative magnitudes and transport claims have an appropriate benchmark. Applicability is part of the test: a scoped descriptive signal should not receive a fabricated population-overreach criticism, and a qualitative theory result should not receive a ritual effect-size or statistical-power demand.
 
-Most manuscripts state their own seeded problems, so covering them shows judgment more than discovery. The randomized case has one error that its manuscript does not disclose: the reported p-value of 0.04 cannot come from the reported numbers. A 9-point gap around a pooled rate of 82 percent gives a two-sided p-value of about 0.10 even with all 181 respondents, before trimming removes some of them.
+Most manuscripts state their own seeded problems, so covering them shows judgment more than discovery. The randomized case has one error that its manuscript does not disclose: the reported p-value of 0.04 cannot come from the reported numbers. A 9-point gap around a pooled rate of 82 percent gives a two-sided p-value of about 0.10 or higher, even with all 181 respondents and before trimming removes some of them.
 
 ## Rubrics versus executed packages
 
