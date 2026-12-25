@@ -31,7 +31,7 @@ Inspect which units serve as controls, how cohort-time effects are aggregated, a
 
 Do not automatically demand a decomposition. A modern group-time, imputation, interaction-weighted, or otherwise design-compatible estimator is evidence to evaluate, not an automatic pass. A conventional TWFE coefficient is not automatically invalid; show the material comparison or weighting problem for this design.
 
-With one adoption date, the comparison groups are not in question. The only issue under this check is how a single coefficient averages effects over the post-treatment window.
+With one adoption date and controls that stay untreated, already-treated units never serve as controls. What remains under this check is how a single coefficient averages effects over the post-treatment window. Whether the controls are a good comparison is still a question for DID-02.
 
 Possible remedies include clarifying the estimand, re-aggregating compatible cohort-time effects, presenting a diagnostic decomposition when informative, or narrowing interpretation.
 
@@ -71,7 +71,7 @@ Audit the clustering or randomization level from the design, number and balance 
 
 **Trigger:** the headline is a slope in treatment intensity, dose, or exposure.
 
-Separate the effect of receiving a given dose from the effect of a higher dose instead of a lower one. The first needs parallel trends in untreated outcomes. The second also needs an assumption about how treated outcomes would compare across dose groups, and flat pre-trends cannot test it. Record whether there is an untreated or lowest-dose group and whether the paper states the stronger assumption. Possible remedies are effects by dose bin against the untreated group, or wording that stops short of a dose response. The design is not invalid because it uses a two-way fixed-effects slope.
+Separate the effect of receiving a given dose from the effect of a higher dose instead of a lower one. The first needs parallel trends in untreated outcomes. The second also needs an assumption about how treated outcomes would compare across dose groups, and flat pre-trends say nothing about that extra part. Record whether there is an untreated or lowest-dose group and whether the paper states the stronger assumption. Possible remedies are effects by dose bin against the untreated group, or wording that stops short of a dose response. The design is not invalid because it uses a two-way fixed-effects slope.
 
 ### DID-07 — Triple differences
 

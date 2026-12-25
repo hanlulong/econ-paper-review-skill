@@ -45,7 +45,7 @@ Inspect the RD plot, binning, raw support, fitted curves, and estimates across a
 
 Use predetermined covariate continuity, placebo cutoffs/outcomes, or donut specifications only when they target a credible threat. A donut design changes the effective local comparison and should be motivated by heaping or manipulation, not requested automatically.
 
-For a discrete running variable, count the distinct values inside the bandwidth on each side. With many values close to the cutoff, ordinary local regression with heteroskedasticity-robust errors is adequate; a narrower bandwidth deals with bias. With few, ask for intervals that allow for a stated bound on curvature, or for a narrower claim. Do not recommend clustering by the running variable: such intervals do not protect against misspecification and can be too short. If the paper clusters this way and the headline depends on it, that is a finding.
+For a discrete running variable, count the distinct values inside the bandwidth on each side. With many values close to the cutoff, treat the design as if the variable were continuous and apply RD-03: a narrower bandwidth reduces the bias, and heteroskedasticity-robust errors are adequate. With few, ask for intervals that allow for a stated bound on curvature, or for a narrower claim. Do not recommend clustering by the running variable: such intervals do not protect against misspecification and can be too short. If the paper clusters this way and the headline depends on it, that is a finding.
 
 ## Do not overclaim
 
