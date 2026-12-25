@@ -1,0 +1,89 @@
+{
+  "schema_version": "0.1",
+  "review_contract_version": "0.4",
+  "review_id": "example-full-001",
+  "overall_assessment": "The note gives a clear account of how the agent chooses between two actions. Its main proposition, however, claims a unique action at every parameter value, and that is not true when the two payoffs are equal.",
+  "strengths": ["The model is short, and a reader can check the payoff comparison directly."],
+  "review_posture": "not_assessed",
+  "posture_rationale": "No journal was named, so no recommendation is given. The main proposition needs a correction that the present model can support.",
+  "upgrade_conditions": ["Say in the proposition what happens when the two payoffs are equal."],
+  "principal_concerns": [
+    {
+      "id": "PC-01",
+      "title": "The uniqueness result leaves out the case of equal payoffs",
+      "finding_ids": ["LOGIC-01"],
+      "decision_effect": "posture_material",
+      "repairability": "within_current_design",
+      "rationale": "The proposition covers a parameter value at which two actions are optimal.",
+      "upgrade_condition": "Revise the proposition and the sentence after it so that both cover equal payoffs."
+    }
+  ],
+  "other_major_finding_ids": [],
+  "convincingness": "The argument is convincing whenever the payoffs differ. It is not yet convincing at the point where they are equal.",
+  "writing_finding_count": 1,
+  "support_mappings": [
+    {
+      "target_type": "overall_assessment",
+      "target_id": null,
+      "target_index": null,
+      "statement": "The note gives a clear account of how the agent chooses between two actions. Its main proposition, however, claims a unique action at every parameter value, and that is not true when the two payoffs are equal.",
+      "claim_ids": ["CLM-01"],
+      "finding_ids": ["LOGIC-01"],
+      "evidence_ids": ["EVD-LOGIC-01-A"]
+    },
+    {
+      "target_type": "strength",
+      "target_id": null,
+      "target_index": 0,
+      "statement": "The model is short, and a reader can check the payoff comparison directly.",
+      "claim_ids": ["CLM-01"],
+      "finding_ids": [],
+      "evidence_ids": []
+    },
+    {
+      "target_type": "posture_rationale",
+      "target_id": null,
+      "target_index": null,
+      "statement": "No journal was named, so no recommendation is given. The main proposition needs a correction that the present model can support.",
+      "claim_ids": [],
+      "finding_ids": ["LOGIC-01"],
+      "evidence_ids": ["EVD-LOGIC-01-A"]
+    },
+    {
+      "target_type": "upgrade_condition",
+      "target_id": null,
+      "target_index": 0,
+      "statement": "Say in the proposition what happens when the two payoffs are equal.",
+      "claim_ids": [],
+      "finding_ids": ["LOGIC-01"],
+      "evidence_ids": []
+    },
+    {
+      "target_type": "principal_concern_rationale",
+      "target_id": "PC-01",
+      "target_index": null,
+      "statement": "The proposition covers a parameter value at which two actions are optimal.",
+      "claim_ids": ["CLM-01"],
+      "finding_ids": ["LOGIC-01"],
+      "evidence_ids": ["EVD-LOGIC-01-A"]
+    },
+    {
+      "target_type": "principal_concern_upgrade",
+      "target_id": "PC-01",
+      "target_index": null,
+      "statement": "Revise the proposition and the sentence after it so that both cover equal payoffs.",
+      "claim_ids": [],
+      "finding_ids": ["LOGIC-01"],
+      "evidence_ids": []
+    },
+    {
+      "target_type": "convincingness",
+      "target_id": null,
+      "target_index": null,
+      "statement": "The argument is convincing whenever the payoffs differ. It is not yet convincing at the point where they are equal.",
+      "claim_ids": ["CLM-01"],
+      "finding_ids": ["LOGIC-01"],
+      "evidence_ids": ["EVD-LOGIC-01-A"]
+    }
+  ]
+}

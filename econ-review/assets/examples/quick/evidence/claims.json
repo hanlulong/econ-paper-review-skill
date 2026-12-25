@@ -1,0 +1,13 @@
+{
+  "schema_version": "0.2",
+  "review_id": "example-quick-001",
+  "claim_families": [
+    {
+      "id": "CLM-01",
+      "anchor_ids": ["ANC-01"],
+      "is_headline": true,
+      "canonical_supported_claim": "The equilibrium action is unique when the two payoffs differ; both actions are optimal when they are equal.",
+      "finding_ids": ["LOGIC-01"]
+    }
+  ]
+}

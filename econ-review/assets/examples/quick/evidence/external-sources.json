@@ -1,0 +1,52 @@
+{
+  "schema_version": "0.4",
+  "review_id": "example-quick-001",
+  "search_confidentiality": "forbidden",
+  "sources": [],
+  "frontier_audit": {
+    "status": "not_assessed",
+    "scope_summary": "No literature search was part of this quick review.",
+    "contribution_dimensions": ["theoretical result"],
+    "assessed_at": "2026-07-13",
+    "manuscript_literature_cutoff": {"status": "unresolved", "date": null, "basis": "The manuscript is undated, and no search was made."},
+    "query_families": [],
+    "closest_papers": [],
+    "work_families": [],
+    "claim_assessments": [],
+    "literature_comparisons": [],
+    "candidate_screening": [],
+    "claim_search_coverage": [],
+    "search_closure": {
+      "status": "not_assessed",
+      "covered_claim_ids": [],
+      "independent_discovery_routes": [],
+      "screened_candidate_ids": [],
+      "unresolved_candidate_ids": [],
+      "citation_chaining": {
+        "backward": {"status": "not_applicable", "query_log_ids": [], "note": "No search was part of this quick review."},
+        "forward": {"status": "not_applicable", "query_log_ids": [], "note": "No search was part of this quick review."}
+      },
+      "recent_frontier_coverage": {
+        "status": "not_applicable",
+        "query_log_ids": [],
+        "note": "No search was part of this quick review.",
+        "searched_through": null
+      },
+      "final_zero_yield_rounds": [],
+      "stopping_basis": "No search was attempted because it was outside the agreed scope.",
+      "boundary": {
+        "reason": "outside_assessment_scope",
+        "affected_scope": "Comparison with earlier work",
+        "impact": "The review draws no conclusion about novelty.",
+        "completion_condition": "Run a full review with a literature search."
+      }
+    },
+    "boundary": {
+      "reason": "outside_assessment_scope",
+      "affected_scope": "Comparison with earlier work",
+      "impact": "The review draws no conclusion about novelty.",
+      "completion_condition": "Run a full review with a literature search."
+    },
+    "notes": "No external source was used."
+  }
+}

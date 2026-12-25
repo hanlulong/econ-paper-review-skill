@@ -1,0 +1,96 @@
+{
+  "schema_version": "0.4",
+  "review_id": "example-quick-001",
+  "paper_title": "A Boundary Case in a Static Signaling Model",
+  "assessment_date": "2026-07-13",
+  "status": "draft",
+  "mode": "quick",
+  "requested_mode": "quick",
+  "delivered_mode": "quick",
+  "mode_transition": "none",
+  "transition_reason": null,
+  "transition_source_review_id": null,
+  "finding_granularity": {
+    "policy": "one_per_defect",
+    "consolidation_policy": null,
+    "occurrence_basis": "related_locations",
+    "unique_defect_count": 1,
+    "occurrence_count": 2,
+    "evidence_record_count": 1
+  },
+  "provenance": {
+    "git_commit": null,
+    "git_dirty": null,
+    "source_tree_sha256": null,
+    "operating_system": "macOS 15",
+    "python_version": "3.12",
+    "node_version": null,
+    "package_versions": {},
+    "renderer": null,
+    "semantic_backend": null,
+    "ocr_backend": null,
+    "command": ["econ-review", "quick", "sources/paper.md"],
+    "model_identity": null,
+    "prompt_identity": null,
+    "agent_count": 1
+  },
+  "target": {"venue": null, "tier": "unspecified"},
+  "paper_family": "theory",
+  "designs": ["static signaling model"],
+  "requested_addons": [],
+  "identity_handling": "identity_minimized",
+  "assessment_boundary": {
+    "sources": [
+      {
+        "source_id": "SRC-01",
+        "path": "sources/paper.md",
+        "status": "fully_read",
+        "notes": "Read in full.",
+        "sha256": "393cc4d5f9701fab039c77807fe6b47aaef9618fec9ee942652ad218fe5e53e5"
+      }
+    ],
+    "figures": "not_present",
+    "equations": "source_preserved",
+    "appendix": "not_available",
+    "notes": "Quick review: no literature search, line edit, or recomputation. The source is Markdown, so no compiled pages were checked."
+  },
+  "capabilities": {"live_literature_search": false, "replication_code": "not_supplied"},
+  "comment_policy": {"minimum_target": 0, "maximum": null, "substance_maximum": 100, "writing_maximum": 30, "exhaustive": false},
+  "stage_status": {
+    "intake": "passed",
+    "reconstruction": "passed",
+    "frontier": "not_applicable",
+    "audit": "passed",
+    "counterargument": "passed",
+    "synthesis": "passed",
+    "verification": "passed",
+    "delivery": "passed"
+  },
+  "gates_loaded": [],
+  "counts": {"critical": 0, "major": 1, "minor": 0, "info": 0, "essential": 0},
+  "verification_passed": true,
+  "activated_burdens": [
+    {
+      "id": "logical_validity",
+      "parent_id": "logical_validity",
+      "object_type": "claim",
+      "status": "active",
+      "activation_basis": "observed",
+      "triggers": [
+        {
+          "kind": "anchor",
+          "ref": "ANC-01",
+          "rationale": "The proposition must be logically consistent with the boundary case."
+        }
+      ],
+      "nonactivation_reason": null
+    }
+  ],
+  "telemetry": {
+    "passes": ["reconstruction", "substance audit", "verification"],
+    "agents_spawned": 0,
+    "wall_clock_seconds": null,
+    "input_tokens": null,
+    "output_tokens": null
+  }
+}

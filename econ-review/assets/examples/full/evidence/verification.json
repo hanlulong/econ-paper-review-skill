@@ -1,0 +1,82 @@
+{
+  "schema_version": "0.1",
+  "review_id": "example-full-001",
+  "records": [
+    {
+      "finding_id": "LOGIC-01",
+      "status": "passed",
+      "checks": [
+        {
+          "evidence_id": "EVD-LOGIC-01-A",
+          "check_type": "exact_source_span",
+          "result": "passed",
+          "anchor_id": "ANC-01",
+          "computation_id": null,
+          "source_record_id": null,
+          "notes": "Exact UTF-8 source span and source hash match."
+        },
+        {
+          "evidence_id": "EVD-LOGIC-01-B",
+          "check_type": "exact_source_span",
+          "result": "passed",
+          "anchor_id": "ANC-102",
+          "computation_id": null,
+          "source_record_id": null,
+          "notes": "Section 2 was reread: both actions maximize payoff at equality."
+        },
+        {
+          "evidence_id": "EVD-LOGIC-01-B",
+          "check_type": "exact_source_span",
+          "result": "passed",
+          "anchor_id": "ANC-01",
+          "computation_id": null,
+          "source_record_id": null,
+          "notes": "Section 3 was reread: unique for every parameter value."
+        },
+        {
+          "evidence_id": "EVD-LOGIC-01-C",
+          "check_type": "computation",
+          "result": "passed",
+          "anchor_id": null,
+          "computation_id": "CMP-01",
+          "source_record_id": null,
+          "notes": "The saved payoffs were recomputed and are equal."
+        },
+        {
+          "evidence_id": "EVD-LOGIC-01-D",
+          "check_type": "checked_absence",
+          "result": "passed",
+          "anchor_id": "ANC-03",
+          "computation_id": null,
+          "source_record_id": null,
+          "notes": "The complete text was searched for the listed terms and read once more."
+        },
+        {
+          "evidence_id": "EVD-LOGIC-01-E",
+          "check_type": "external_source",
+          "result": "passed",
+          "anchor_id": null,
+          "computation_id": null,
+          "source_record_id": "EXT-01",
+          "support_record_id": "EXT-01-SUP-01",
+          "notes": "The sentence matches the saved excerpt."
+        }
+      ]
+    },
+    {
+      "finding_id": "WRT-01",
+      "status": "passed",
+      "checks": [
+        {
+          "evidence_id": "EVD-WRT-01-A",
+          "check_type": "exact_source_span",
+          "result": "passed",
+          "anchor_id": "ANC-02",
+          "computation_id": null,
+          "source_record_id": null,
+          "notes": "Exact UTF-8 source span and source hash match."
+        }
+      ]
+    }
+  ]
+}
