@@ -1107,6 +1107,12 @@ def caption_candidate_kind(text: str) -> str | None:
         payload = tail.strip()
         if payload and payload[0] not in ":.-\u2013\u2014" and narrative_exhibit_reference(payload):
             return None
+    # In a double-spaced manuscript each line is its own block, so a line may
+    # start with the end of a sentence: "... in Table 5. We then ...".
+    elif re.match(
+        r"\.\s+(?:(?:We|However|Moreover|Furthermore|In (?:addition|contrast|columns?|panels?))\b|Columns? \()", tail,
+    ):
+        return None
     return "caption_table" if match.group("kind").casefold().startswith("tab") else "caption_figure"
 
 
@@ -1114,6 +1120,10 @@ def narrative_exhibit_reference(text: str) -> bool:
     """Identify prose that starts immediately after an exhibit identifier."""
     normalized = re.sub(r"\s+", " ", text).strip()
     if re.match(r"^(?:,|;|and\b|or\b|above\b|below\b)", normalized, re.IGNORECASE):
+        return True
+    # Without punctuation after the number, a caption starts with a capital
+    # letter. "Table 5 collects ..." and "Figure 2 in Appendix B" are prose.
+    if re.match(r"[a-z]", normalized) and not re.match(r"cont(?:inued|'d|\.|d\b)", normalized):
         return True
     narrative_verb = re.match(
         r"""^(?:
@@ -1239,14 +1249,14 @@ def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tup
         return "footnote", "medium"
     heading_patterns = (
         r"^(?:\d+(?:\.\d+)*|[A-Z])\s+[A-Z][^.!?]{1,100}$",
-        r"^(?:abstract|introduction|conclusion|references|bibliography|appendix)(?:\b|$)",
+        r"(?i)^(?:abstract|introduction|conclusion|references|bibliography|appendix)(?:\b|$)",
     )
     appendix_sentence = first.casefold().startswith("appendix ") and bool(re.search(r"[.!?]\s*$", text))
     if (
         len(text.splitlines()) <= 2
         and not appendix_sentence
         and not math_dominated_heading_text(first)
-        and any(re.match(pattern, first, re.I) for pattern in heading_patterns)
+        and any(re.match(pattern, first) for pattern in heading_patterns)
     ):
         return "heading", "high"
     return "paragraph", "high"
@@ -1790,9 +1800,18 @@ def create_objects(
         for candidate in detected_tables.get(page_number, []):
             bbox, grid = candidate["bbox"], candidate["grid"]
             nearby = [row for row in rows if row["kind"] == "caption_table" and abs(row["bbox"][1] - bbox[1]) < page["height"] * 0.25]
-            if not nearby and nearly_empty_grid(grid):
-                empty_grid_pages[page_number] += 1
-                continue
+            if nearly_empty_grid(grid):
+                # The closest caption says whether the frame is a table with
+                # unreadable cells or the axes of a plot. A table caption
+                # farther away still gets its own crop below.
+                captions = [row for row in rows if row["kind"] in {"caption_table", "caption_figure"}]
+                closest = min(
+                    captions, default=None,
+                    key=lambda row: max(row["bbox"][1] - bbox[3], bbox[1] - row["bbox"][3], 0.0),
+                )
+                if not nearby or closest is None or closest["kind"] == "caption_figure":
+                    empty_grid_pages[page_number] += 1
+                    continue
             caption = min(nearby, key=lambda row: abs(row["bbox"][1] - bbox[1]))["raw_text"] if nearby else None
             table_number = len(tables) + 1
             table_id = source_object_id(source_id, "TBL", table_number)
@@ -2603,6 +2622,10 @@ def ingest(args: argparse.Namespace) -> Path:
                 main["kind"] = "equation_candidate"
                 if main["confidence"] == "high":
                     main["confidence"] = "medium"
+                # A fragment such as "T X" can pass for a section heading.
+                for part in group["parts"]:
+                    if part["kind"] == "heading":
+                        part["kind"] = "paragraph"
             if alone:
                 page["layout_warnings"].append(
                     "no equation was found beside the equation number(s) "
@@ -2626,7 +2649,14 @@ def ingest(args: argparse.Namespace) -> Path:
                 warnings.append("native text contains control glyphs: " + ", ".join(native_controls))
             visible = len(re.sub(r"\s+", "", native))
             damaged = sum(1 for char in native if damaged_glyph(char))
-            unusable_native = visible < MIN_NATIVE_CHARACTERS or damaged > visible * MAX_DAMAGED_SHARE
+            # Symbols that Poppler dropped are not in the native text any more.
+            dropped = sum(
+                1 for row in page["unreadable_glyphs"] for glyph in row["glyphs"]
+                if glyph["likely"] != LARGE_BRACKET and not xml_10_character_allowed(chr(int(glyph["codepoint"][2:], 16)))
+            )
+            unusable_native = visible < MIN_NATIVE_CHARACTERS or (
+                damaged + dropped > (visible + dropped) * MAX_DAMAGED_SHARE
+            )
             replace_native = args.ocr == "always" or (args.ocr == "auto" and unusable_native)
             should_ocr = replace_native or (args.ocr == "auto" and damaged > 0)
             if should_ocr and ocr_available:

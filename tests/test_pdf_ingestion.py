@@ -425,10 +425,18 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             "Appendix Table D.1 reports the corresponding estimates.",
             "Table 2 and Figure 3 provide the remaining results.",
             "Table 4 is discussed in the next section.",
+            "Table 5 collects robustness checks. Column (1) repeats the main specification.",
+            "Figure 2 in Appendix B plots the raw data.",
+            "Figure 4 panel (a) compares the two groups.",
+            "Table 5. We then turn to the mechanism behind the",
+            "Table 5. Column (1) repeats the main specification.",
         )
         for text in prose:
             with self.subTest(text=text):
                 self.assertEqual(self.classify(text)[0], "paragraph")
+        for text in ("Table 5 Robustness", "Table 5. Robustness", "Table 5 continued", "Table 5 (continued)"):
+            with self.subTest(text=text):
+                self.assertEqual(self.classify(text)[0], "caption_table")
 
     def test_clear_prose_equalities_are_not_equation_candidates(self) -> None:
         prose = (
@@ -451,6 +459,9 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             with self.subTest(fragment=fragment):
                 self.assertNotEqual(self.classify(fragment)[0], "heading")
         self.assertEqual(self.classify("A Introduction")[0], "heading")
+        self.assertEqual(self.classify("INTRODUCTION")[0], "heading")
+        # A line of a sentence that happens to start with a single letter.
+        self.assertNotEqual(self.classify("a municipality, commercial providers connected local firms")[0], "heading")
         self.assertFalse(MODULE.math_dominated_heading_text("Section α"))
         self.assertFalse(MODULE.math_dominated_heading_text("Risk-sharing"))
         self.assertFalse(MODULE.math_dominated_heading_text("β convergence"))
@@ -1116,6 +1127,15 @@ class PdfIngestionTests(unittest.TestCase):
                     glyph["likely"] for row in pages[0]["unreadable_glyphs"] for glyph in row["glyphs"]
                 ], [expected])
 
+    @unittest.skipUnless(shutil.which("tesseract"), "Tesseract is not installed")
+    def test_page_that_lost_most_of_its_symbols_is_read_by_ocr(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "lost.pdf"
+            make_text_pdf(pdf, [([(72, 700 - 30 * row, "T~e e~~ect o~ t~e ~age", 16) for row in range(4)], "")], "\x0f")
+            page = self.manifest(self.ingest(pdf, root / "review", "--ocr", "auto"))["pages"][0]
+            self.assertEqual(page["text_method"], "ocr")
+
     def test_math_font_names_the_symbol_a_control_code_draws(self) -> None:
         self.assertEqual(MODULE.likely_glyph("\x0f", "ABCDEF+CMMI10"), "ε")
         self.assertEqual(MODULE.likely_glyph("\x00", "ABCDEF+CMSY10"), "−")
@@ -1240,6 +1260,21 @@ class PdfIngestionTests(unittest.TestCase):
             self.assertTrue(any("nearly empty grid" in row for row in manifest["quality"]["warnings"]))
             # A dropped plot frame is not a limit on the review.
             self.assertEqual(manifest["quality"]["status"], "ready_for_review")
+
+    def test_plot_below_a_table_does_not_take_its_caption(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "both.pdf"
+            axes = "\n".join(["150 420 m 450 420 l S", "150 520 m 450 520 l S", "150 600 m 450 600 l S",
+                              "150 420 m 150 600 l S", "300 420 m 300 600 l S", "450 420 m 450 600 l S"])
+            table = [(150, 740, "Table 2: Main estimates")] + [
+                item for index in range(4) for item in ((150, 715 - 16 * index, f"Row {index + 1}"), (400, 715 - 16 * index, f"0.0{index + 1}"))
+            ]
+            make_text_pdf(pdf, [([*table, (150, 390, "Figure 2: Event study")], axes)])
+            manifest = self.manifest(self.ingest(pdf, root / "review"))
+            self.assertEqual([row["caption"] for row in manifest["tables"]], ["Table 2: Main estimates"])
+            self.assertEqual(manifest["tables"][0]["status"], "bounded")
+            self.assertLess(manifest["tables"][0]["bbox"][1], 60)
 
 
 if __name__ == "__main__":
