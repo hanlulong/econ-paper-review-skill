@@ -628,10 +628,77 @@ _SYMBOL_FONT = {
 }
 
 
-def likely_glyph(char: str, font: str | None) -> str | None:
-    """Name the symbol a known math font draws at this code, or return None."""
+# Names that TeX fonts use and the standard glyph list does not know.
+_TEX_GLYPH_NAMES = {
+    "epsilon1": "ε", "rho1": "ρ", "pi1": "ϖ", "lscript": "ℓ", "prime": "′", "latticetop": "⊤", "owner": "∋",
+    "lessmuch": "≪", "greatermuch": "≫", "follows": "≻", "precedesequal": "⪯", "followsequal": "⪰",
+    "similarequal": "≃", "equivasymptotic": "≍", "diamondmath": "⋄", "mapsto": "↦", "bardbl": "‖",
+    "angbracketleft": "⟨", "angbracketright": "⟩", "floorleft": "⌊", "floorright": "⌋",
+    "ceilingleft": "⌈", "ceilingright": "⌉", "summation": "∑", "product": "∏", "integral": "∫",
+    "negationslash": "slash that negates the next sign, as in ≠",
+}
+
+
+def named_glyph(name: str) -> str | None:
+    """The symbol a font's own glyph name stands for, or None when it says nothing."""
+    from pdfminer.glyphlist import glyphname2unicode
+
+    if re.match(
+        r"(?:(?:paren|bracket|brace|floor|ceiling|angbracket)(?:left|right)|slash|backslash)(?:big|tp|bt|ex|mid)"
+        r"|brace(?:left|right)?(?:mid|ex|htip)|vextend|arrowvertex", name, re.IGNORECASE,
+    ):
+        return LARGE_BRACKET
+    if re.match(r"radical(?:big|bt|tp|vertex)", name, re.IGNORECASE):
+        return "√"
+    if re.match(r"(?:hat|tilde)wide", name):
+        return "wide hat" if name.startswith("hat") else "wide tilde"
+    base = re.sub(r"(?:display|text)$", "", name)
+    symbol = _TEX_GLYPH_NAMES.get(base) or glyphname2unicode.get(base)
+    return symbol if symbol and not any(damaged_glyph(char) for char in symbol) else None
+
+
+def font_glyph_names(resources: Any, found: dict[str, dict[int, str] | None], depth: int = 0) -> None:
+    """Collect the glyph names each font assigns to its codes, by font name.
+
+    Acrobat Distiller and Ghostscript renumber the glyphs of an embedded font,
+    so its name alone does not say what a code draws. An empty mapping means
+    that a Type 1 font keeps its own numbering, None that the page does not
+    settle the question.
+    """
+    resources = resources.get_object() if resources is not None else {}
+    for font in (resources.get("/Font") or {}).get_object().values() if resources.get("/Font") else ():
+        font = font.get_object()
+        name = str(font.get("/BaseFont", "")).lstrip("/")
+        encoding = font.get("/Encoding")
+        encoding = encoding.get_object() if encoding is not None else None
+        names: dict[int, str] | None = {} if font.get("/Subtype") == "/Type1" else None
+        if isinstance(encoding, dict) and "/Differences" in encoding:
+            names, code = {}, 0
+            for item in encoding["/Differences"].get_object():
+                item = item.get_object()
+                if isinstance(item, str):
+                    names[code] = str(item).lstrip("/")
+                    code += 1
+                else:
+                    code = int(item)
+        found[name] = names if name not in found or found[name] == names else None
+    if depth < 5 and resources.get("/XObject"):
+        for item in resources["/XObject"].get_object().values():
+            item = item.get_object()
+            if item.get("/Subtype") == "/Form" and item.get("/Resources") is not None:
+                font_glyph_names(item["/Resources"], found, depth + 1)
+
+
+def likely_glyph(char: str, font: str | None, names: dict[int, str] | None = None) -> str | None:
+    """Name the symbol a known math font draws at this code, or return None.
+
+    ``names`` holds the glyph names the PDF gives for a renumbered font. They
+    replace the font's usual numbering altogether.
+    """
     if not font:
         return None
+    if names:
+        return named_glyph(names[ord(char)]) if ord(char) in names else None
     name = font.rsplit("+", 1)[-1].casefold()
     if re.search(r"cmex|mathextension|(?:tx|px)ex", name):
         return LARGE_BRACKET if ord(char) < 0x20 else None
@@ -651,7 +718,9 @@ def glyph_fonts(pdf: Path, glyphs: list[dict[str, Any]]) -> None:
         return
     try:
         import pdfplumber
+        from pypdf import PdfReader
 
+        reader = PdfReader(str(pdf), strict=False)
         with pdfplumber.open(pdf) as document:
             by_page: dict[int, list[dict[str, Any]]] = defaultdict(list)
             for row in located:
@@ -661,6 +730,8 @@ def glyph_fonts(pdf: Path, glyphs: list[dict[str, Any]]) -> None:
                     char for char in document.pages[page_number - 1].chars
                     if char["text"].startswith("(cid:") or any(damaged_glyph(value) for value in char["text"])
                 ]
+                names: dict[str, dict[int, str] | None] = {}
+                font_glyph_names(reader.pages[page_number - 1].get("/Resources"), names)
                 for row in rows:
                     x0, y0, x1, y1 = row["bbox"]
                     fonts = {
@@ -669,8 +740,13 @@ def glyph_fonts(pdf: Path, glyphs: list[dict[str, Any]]) -> None:
                         and x0 - 1 <= (char["x0"] + char["x1"]) / 2 <= x1 + 1
                         and char["top"] < y1 and char["bottom"] > y0
                     }
-                    if len(fonts) == 1:
-                        row["likely"] = likely_glyph(row["char"], fonts.pop())
+                    font = fonts.pop() if len(fonts) == 1 else None
+                    # A code in the private-use area comes from the character
+                    # map, not from the numbering of the font.
+                    if font is not None and unicodedata.category(row["char"]) == "Co":
+                        row["likely"] = likely_glyph(row["char"], font)
+                    elif font is not None and names.get(font) is not None:
+                        row["likely"] = likely_glyph(row["char"], font, names[font])
     except Exception:
         # The font only adds a hint. The removal itself stays recorded.
         return

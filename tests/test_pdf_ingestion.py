@@ -154,22 +154,43 @@ Q
         writer.write(handle)
 
 
-def make_text_pdf(path: Path, pages: list[tuple[list[tuple[Any, ...]], str]], symbol: str = "") -> None:
+def make_text_pdf(
+    path: Path, pages: list[tuple[list[tuple[Any, ...]], str]], symbol: str = "",
+    math_font: tuple[str, dict[int, str]] | None = None,
+) -> None:
     """Pages of positioned text, each with extra drawing commands.
 
     An item is (x, y, text) or (x, y, text, size). A tilde in the text is drawn
     in a second font whose text layer gives ``symbol`` for it, as a math font
-    with a broken character map does.
+    with a broken character map does. ``math_font`` names that font and gives
+    the glyph names of its codes; the tilde then draws its first code.
     """
     writer = PdfWriter()
 
-    def font(code_map: str = "") -> Any:
+    def font(code_map: str = "", named: tuple[str, dict[int, str]] | None = None) -> Any:
         value = DictionaryObject({
             NameObject("/Type"): NameObject("/Font"),
             NameObject("/Subtype"): NameObject("/Type1"),
             NameObject("/BaseFont"): NameObject("/Helvetica"),
             NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
         })
+        if named:
+            value[NameObject("/BaseFont")] = NameObject(f"/{named[0]}")
+            value[NameObject("/FontDescriptor")] = writer._add_object(DictionaryObject({
+                NameObject("/Type"): NameObject("/FontDescriptor"),
+                NameObject("/FontName"): NameObject(f"/{named[0]}"),
+                NameObject("/Flags"): NumberObject(4),
+                NameObject("/FontBBox"): ArrayObject([NumberObject(item) for item in (0, -200, 1000, 800)]),
+                NameObject("/ItalicAngle"): NumberObject(0), NameObject("/StemV"): NumberObject(80),
+                NameObject("/Ascent"): NumberObject(800), NameObject("/Descent"): NumberObject(-200),
+                NameObject("/CapHeight"): NumberObject(700), NameObject("/MissingWidth"): NumberObject(500),
+            }))
+            value[NameObject("/Encoding")] = DictionaryObject({
+                NameObject("/Type"): NameObject("/Encoding"),
+                NameObject("/Differences"): ArrayObject([
+                    item for code, name in named[1].items() for item in (NumberObject(code), NameObject(f"/{name}"))
+                ]),
+            })
         if code_map:
             mapping = DecodedStreamObject()
             mapping.set_data(
@@ -181,13 +202,16 @@ def make_text_pdf(path: Path, pages: list[tuple[list[tuple[Any, ...]], str]], sy
             value[NameObject("/ToUnicode")] = writer._add_object(mapping)
         return writer._add_object(value)
 
-    fonts = DictionaryObject({NameObject("/F1"): font(), NameObject("/F2"): font(symbol)})
+    fonts = DictionaryObject({NameObject("/F1"): font(), NameObject("/F2"): font(symbol, math_font)})
+    drawn = "~" if math_font is None else f"\\{next(iter(math_font[1])):03o}"
     for items, drawing in pages:
         commands = [drawing]
         for x, y, text, *size in items:
             parts = [f"BT {x} {y} Td"]
             for index, piece in enumerate(re.split("(~)", text)):
-                escaped = piece.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+                escaped = drawn if piece == "~" else (
+                    piece.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+                )
                 parts.append(f"/F{1 + index % 2} {size[0] if size else 11} Tf ({escaped}) Tj")
             commands.append(" ".join([*parts, "ET"]))
         page = writer.add_blank_page(width=612, height=792)
@@ -1072,6 +1096,25 @@ class PdfIngestionTests(unittest.TestCase):
             self.assertTrue(any("check the page render before quoting" in warning for warning in page["warnings"]))
             packet = json.loads((package(root / "review") / "reconciliation" / "page-packets.json").read_text())["pages"][0]
             self.assertIn("suspicious_glyphs", packet["routing_reasons"])
+
+    def test_renumbered_math_font_is_read_by_its_own_glyph_names(self) -> None:
+        # Distiller and Ghostscript renumber embedded fonts. Read by the usual
+        # position in the font, this epsilon would be reported as a Theta and
+        # this sum as a large bracket.
+        for font, names, expected in (
+            ("HKBCNA+CMMI12", {2: "epsilon1", 3: "alpha"}, "ε"),
+            ("QTPJOZ+CMEX10", {1: "summationtext"}, "∑"),
+            ("QTPJOZ+CMEX10", {4: "parenleftbigg"}, MODULE.LARGE_BRACKET),
+            ("QTPJOZ+CMMI12", {2: "g17"}, None),
+        ):
+            with self.subTest(names=names), tempfile.TemporaryDirectory() as tmp:
+                pdf = Path(tmp) / "font.pdf"
+                make_text_pdf(pdf, [([(72, 700, "The error ~ is independent of the policy.")], "")], math_font=(font, names))
+                pages, blocks, _ = MODULE.parse_bbox_layout(pdf, Path(tmp), "SRC-01")
+                self.assertEqual(blocks[0]["raw_text"], "The error is independent of the policy.")
+                self.assertEqual([
+                    glyph["likely"] for row in pages[0]["unreadable_glyphs"] for glyph in row["glyphs"]
+                ], [expected])
 
     def test_math_font_names_the_symbol_a_control_code_draws(self) -> None:
         self.assertEqual(MODULE.likely_glyph("\x0f", "ABCDEF+CMMI10"), "ε")
