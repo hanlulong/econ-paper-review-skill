@@ -1909,7 +1909,45 @@ class ManagedInstallerTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 1)
             self.assertIn("refusing unsafe Codex", result.stderr)
+            self.assertIn(f"is a link to {outside.resolve()}", result.stderr)
+            self.assertIn("replace the link with a real folder", result.stderr)
             self.assertFalse((outside / "skills").exists())
+
+    @unittest.skipIf(os.name == "nt", "symlink creation is privilege-dependent on Windows")
+    def test_linked_client_folder_gets_advice_that_works(self) -> None:
+        # (link, its target, advice in the message, environment and client that follow it)
+        layouts = (
+            (".claude", "dotfiles/claude", "Set CLAUDE_CONFIG_DIR to {target}",
+             "{target}", "--claude"),
+            (".claude/skills", "dotfiles/claude/skills", "Set CLAUDE_CONFIG_DIR to {parent}",
+             "{parent}", "--claude"),
+            (".claude/skills", ".agents/skills", "install with --codex", None, "--codex"),
+        )
+        for number, (link_name, target_name, advice, config_dir, client) in enumerate(layouts):
+            with self.subTest(link=link_name, target=target_name), tempfile.TemporaryDirectory() as tmp:
+                fixture = InstallerFixture(Path(tmp) / "source")
+                home = Path(tmp).resolve() / f"home-{number}"
+                target = home / target_name
+                target.mkdir(parents=True)
+                link = home / link_name
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(target, target_is_directory=True)
+                names = {"target": target, "parent": target.parent}
+                arguments = ("--source", str(fixture.skill), "--global", "--copy-only")
+
+                refused = self.run_installer(
+                    *arguments, "--claude", env={"HOME": str(home)}, check=False
+                )
+                self.assertEqual(refused.returncode, 1)
+                self.assertIn(f"{link} is a link to {target}", refused.stderr)
+                self.assertIn(advice.format(**names), refused.stderr)
+
+                environment = {"HOME": str(home)}
+                if config_dir:
+                    environment["CLAUDE_CONFIG_DIR"] = config_dir.format(**names)
+                self.run_installer(*arguments, client, env=environment)
+                self.assertTrue((home / ".claude/skills/econ-review/SKILL.md").is_file())
+                self.assertTrue(link.is_symlink())
 
     def test_case_only_codex_home_alias_never_removes_current_install(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2070,7 +2108,75 @@ class ManagedInstallerTests(unittest.TestCase):
             result = self.run_installer(*arguments, "--refresh-runtime", check=False)
             self.assertEqual(result.returncode, 1)
             self.assertIn("no command output was echoed", result.stderr)
+            self.assertIn("The cause is not one that setup recognizes", result.stderr)
             self.assertEqual(marker.read_text(encoding="utf-8"), "previous runtime")
+
+    def test_unreachable_package_index_is_named_without_leaking_credentials(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = InstallerFixture(root / "source")
+            (fixture.skill / "requirements-core.txt").write_text("jsonschema\n", encoding="utf-8")
+            project = root / "project"
+            project.mkdir()
+            result = self.run_installer(
+                "--source",
+                str(fixture.skill),
+                "--local",
+                str(project),
+                "--codex",
+                env={
+                    # Port 9 (discard) refuses the connection at once.
+                    "PIP_INDEX_URL": "http://reader:s3cret-token@127.0.0.1:9/simple",
+                    "PIP_CONFIG_FILE": os.devnull,
+                    "PIP_RETRIES": "1",
+                    "NO_PROXY": "127.0.0.1",
+                },
+                check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("The package index could not be reached", result.stderr)
+            self.assertIn("allow network access", result.stderr)
+            self.assertNotIn("ready-made version", result.stderr)
+            self.assertIn("-m pip install --dry-run", result.stderr)
+            self.assertNotIn("s3cret-token", result.stdout + result.stderr)
+            self.assertNotIn("127.0.0.1", result.stdout + result.stderr)
+            self.assertFalse((project / ".agents").exists())
+
+    def test_pip_failures_are_classified_in_fixed_words(self) -> None:
+        # Fragments copied from pip 23.2.1 and 26.3.1, except the last three.
+        unanswered = (
+            "ERROR: Could not find a version that satisfies the requirement jsonschema (from versions: none)\n"
+            "ERROR: No matching distribution found for jsonschema\n"
+        )
+        cases = (
+            ("NewConnectionError('Failed to establish a new connection: [Errno 61] Connection refused')\n"
+             + unanswered, "could not be reached"),
+            ("NameResolutionError(\"Failed to resolve 'index.example'\")\n" + unanswered,
+             "could not be reached"),
+            ("SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED]'))\n" + unanswered,
+             "certificate check"),
+            ("OSError('Tunnel connection failed: 407 Proxy Authentication Required')\n" + unanswered,
+             "proxy asks for a login"),
+            ("WARNING: 401 Error, Credentials not correct for http://index.example/\n" + unanswered,
+             "refused the login"),
+            (unanswered, "offered no packages"),
+            ("ERROR: Could not find a version that satisfies the requirement jsonschema==999 "
+             "(from versions: 4.25.1, 4.26.0)\nERROR: No matching distribution found for jsonschema==999\n",
+             "no ready-made version"),
+            # A retry that recovered is not the cause when a build then fails.
+            ("WARNING: Retrying after connection broken by 'ReadTimeoutError'\n"
+             "error: subprocess-exited-with-error\nERROR: Failed building wheel for cryptography\n",
+             "no ready-made version"),
+            ("ERROR: Could not install packages due to an OSError: [Errno 28] No space left on device\n",
+             "disk is full"),
+            ("something new", "not one that setup recognizes"),
+        )
+        for output, expected in cases:
+            with self.subTest(expected=expected):
+                reason = MODULE.pip_failure_reason(output + "https://reader:s3cret-token@index.example")
+                self.assertIn(expected, reason)
+                self.assertNotIn("s3cret-token", reason)
+                self.assertNotIn("index.example", reason)
 
     def test_missing_poppler_is_reported_without_system_install(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2155,6 +2261,21 @@ class ManagedInstallerTests(unittest.TestCase):
             )
             self.assertIn("Would create managed Python runtime", result.stdout)
             self.assertFalse((project / ".agents").exists())
+
+    def test_bash_setup_flag_alone_reaches_the_installer_message(self) -> None:
+        if os.name == "nt" or not Path("/bin/bash").is_file():
+            self.skipTest("Bash wrapper is not the native Windows entry point")
+        # macOS ships Bash 3.2, where an empty array under set -u is an error.
+        result = subprocess.run(
+            ["/bin/bash", str(ROOT / "scripts" / "install.sh"), "--setup"],
+            text=True,
+            capture_output=True,
+            check=False,
+            env={**os.environ, "HOME": str(self.support_home)},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("unbound variable", result.stderr)
+        self.assertIn("choose exactly one of --claude, --codex, or --all", result.stderr)
 
     def test_root_python_wrapper_delegates_to_canonical_setup_tool(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
