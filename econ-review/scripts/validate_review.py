@@ -3310,6 +3310,10 @@ def _collect_review_errors(
                 isinstance(finalized_contract, dict)
                 and finalized_contract.get("schema_version") in {"0.1", "0.2"}
             )
+    if run.get("mode") == "quick":
+        # Burden coverage is a guarantee of the full review. A finalized quick
+        # package is always read without it, so read a draft the same way.
+        strict_burden_coverage = False
     strict_replication_contract = strict_burden_coverage or (
         v4 and run.get("mode") == "quick" and strict_v4_audits
     )
@@ -3870,6 +3874,17 @@ def _collect_review_errors(
                             row.get("claim_ids") if isinstance(row.get("claim_ids"), list) else []
                         ) if isinstance(claim_id, str)
                     }
+                    # A claim that supports a strength needs no finding of its own.
+                    claims_path = review_dir / "evidence" / "claims.json"
+                    claims_ledger = load_json(claims_path, errors) if claims_path.exists() else None
+                    claim_rows = (
+                        claims_ledger.get("claim_families")
+                        if isinstance(claims_ledger, dict) else None
+                    )
+                    known_claim_ids.update(
+                        row["id"] for row in (claim_rows if isinstance(claim_rows, list) else [])
+                        if isinstance(row, dict) and isinstance(row.get("id"), str)
+                    )
                 evidence_owner_by_id = {
                     evidence.get("id"): row.get("id")
                     for row in findings if isinstance(row, dict)

@@ -44,6 +44,14 @@ def contents(root: Path) -> dict[str, bytes]:
     }
 
 
+def make_quick(target: Path) -> None:
+    run = read(target / "run.json")
+    run.update(mode="quick", requested_mode="quick", delivered_mode="quick")
+    write(target / "run.json", run)
+    for name in ("coverage.json", "candidates.json", "writing.json"):
+        (target / "evidence" / name).unlink()
+
+
 def add_prior_round(target: Path) -> None:
     folder = target / "evidence" / "prior-round"
     folder.mkdir()
@@ -168,6 +176,53 @@ class FreshPackageTests(PreflightTestCase):
         errors = self.preflight(target)
         self.assertTrue(any("WRT-01" in error for error in errors), errors)
         self.assertFalse(any("round-reconciliation.md" in error for error in errors), errors)
+
+    def test_quick_review_with_a_writing_comment_finalizes_twice(self) -> None:
+        for with_claims in (True, False):
+            with self.subTest(with_claims=with_claims):
+                target = self.draft()
+                make_quick(target)
+                if not with_claims:
+                    (target / "evidence" / "claims.json").unlink()
+                    self.edit(target, "run.json", lambda run: [
+                        burden.update(triggers=[
+                            {**trigger, "kind": "anchor", "ref": "ANC-01"}
+                            for trigger in burden["triggers"]
+                        ])
+                        for burden in run["activated_burdens"]
+                    ])
+                self.finalize(target)
+                first = contents(target)
+                self.assertIn(b"They are not a complete copyedit.", first["editing-comments.md"])
+                self.finalize(target)
+                self.assertEqual(contents(target), first)
+
+    def test_quick_review_keeps_an_opening_its_reviewer_wrote(self) -> None:
+        target = self.draft()
+        make_quick(target)
+        (target / "editing-comments.md").write_text(
+            "# Editing comments\n\nThe draft reads well.\n", encoding="utf-8"
+        )
+        FINALIZER.finalize(target, renderer="reportlab")
+        text = (target / "editing-comments.md").read_text(encoding="utf-8")
+        self.assertIn("The draft reads well.", text)
+        self.assertNotIn("not a complete copyedit", text)
+
+    def test_strength_may_rest_on_a_claim_without_a_finding(self) -> None:
+        def add_claim(value: dict) -> None:
+            value["claim_families"].append({**value["claim_families"][0], "id": "CLM-77"})
+
+        def support_strength(value: dict) -> None:
+            row = next(row for row in value["support_mappings"] if row["target_type"] == "strength")
+            row["claim_ids"] = ["CLM-77"]
+
+        target = self.draft()
+        make_quick(target)
+        self.edit(target, "synthesis.json", support_strength)
+        unknown = "synthesis support mapping references unknown claims: CLM-77"
+        self.assertIn(unknown, self.preflight(target))
+        self.edit(target, "evidence/claims.json", add_claim)
+        self.finalize(target)
 
     def test_unfinished_verification_is_not_marked_as_passed(self) -> None:
         target = self.draft()

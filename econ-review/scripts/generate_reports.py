@@ -1945,12 +1945,28 @@ def render_current_writing_report(
     return rendered
 
 
-def render_legacy_writing_report(review_dir: Path, ledger: dict[str, Any]) -> str:
-    """Preserve pre-v0.4 preambles for immutable and legacy-compatible packages."""
+QUICK_WRITING_PREAMBLE = (
+    "# Editing comments\n\n"
+    "These are the writing points that came up while reading the paper for its argument. "
+    "They are not a complete copyedit.\n"
+)
+
+
+def render_legacy_writing_report(
+    review_dir: Path, ledger: dict[str, Any], *, quick: bool = False,
+) -> str:
+    """Preserve pre-v0.4 preambles for immutable and legacy-compatible packages.
+
+    A quick review has no writing audit to build an assessment from, so it gets
+    a short standard opening unless its reviewer wrote one.
+    """
     destination = review_dir / "editing-comments.md"
-    if not destination.exists():
+    if destination.exists():
+        existing = destination.read_text(encoding="utf-8")
+    elif quick:
+        existing = QUICK_WRITING_PREAMBLE
+    else:
         raise ValueError("editing-comments.md preamble is required before deterministic detail generation")
-    existing = destination.read_text(encoding="utf-8")
     marker = "## Detailed Editing Comments"
     preamble = existing.split(marker, 1)[0].rstrip()
     # New editing comments exclude routine bibliography and citation-accuracy
@@ -1989,7 +2005,9 @@ def render_writing_report(
         if run is None:
             run = load(review_dir / "run.json")
         return render_current_writing_report(ledger, writing_audit, run)
-    return render_legacy_writing_report(review_dir, ledger)
+    return render_legacy_writing_report(
+        review_dir, ledger, quick=run is not None and run.get("mode") == "quick",
+    )
 
 
 def main() -> int:
