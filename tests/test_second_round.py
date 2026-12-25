@@ -426,6 +426,17 @@ class LaterRoundTests(unittest.TestCase):
         self.assertIn("closed_findings omits comments closed in an earlier round: LOGIC-01", errors)
 
     def test_a_comment_repaired_after_it_was_set_aside_can_be_resolved(self) -> None:
+        # In the round that follows the decision, and in a later one.
+        package = self.copy(2)
+        reconciliation = read(package / LEDGER)
+        next(row for row in reconciliation["records"] if row["prior_finding_id"] == "LOGIC-01")["outcome"] = "resolved"
+        write(package / LEDGER, reconciliation)
+        run = read(package / "run.json")
+        self.assertEqual([], RECONCILE.validate_round_reconciliation(
+            package, run, read(package / "findings.json"), check_markdown=False,
+        ))
+        self.assertEqual({}, RECONCILE.set_aside_comments(package, run))
+
         package = self.copy(3)
         reconciliation = read(package / LEDGER)
         reconciliation["closed_findings"][0]["outcome"] = "resolved"
@@ -446,6 +457,33 @@ class LaterRoundTests(unittest.TestCase):
             errors = VALIDATOR.validate_review(package)
             unknown = f"claim family CLM-01 references unknown or inactive finding {finding_id}"
             self.assertEqual(accepted, unknown not in errors, errors)
+
+    def test_exhibits_merged_candidates_and_the_synthesis_can_cite_it_too(self) -> None:
+        for finding_id, accepted in (("LOGIC-01", True), ("LOGIC-99", False)):
+            package = self.copy(2)
+            rows = read(EXAMPLES / "exhibit-rows.json")
+            for kind in ("figure", "table"):
+                path = package / f"evidence/{kind}s.json"
+                write(path, {**read(path), f"{kind}s": [{**rows[f"{kind}_row"], "finding_ids": [finding_id]}]})
+            candidates = read(package / "evidence/candidates.json")
+            candidates["candidates"].append({
+                **candidates["candidates"][0], "id": "CND-099", "finding_id": finding_id,
+                "disposition": "merged", "merged_into_candidate_id": "CND-001",
+            })
+            write(package / "evidence/candidates.json", candidates)
+            synthesis = read(package / "synthesis.json")
+            synthesis["support_mappings"][0]["finding_ids"] = [finding_id]
+            write(package / "synthesis.json", synthesis)
+            errors = "\n".join(VALIDATOR.validate_review(package))
+            for refusal in (
+                f"figure {rows['figure_row']['id']} references unknown or inactive finding {finding_id}",
+                f"table {rows['table_row']['id']} references unknown or inactive finding {finding_id}",
+                f"retained candidate CND-099 maps to unknown or inactive finding {finding_id}",
+                "retained candidates omitted from active findings: CND-099",
+                f"synthesis support mapping references unknown findings: {finding_id}",
+            ):
+                with self.subTest(refusal):
+                    self.assertEqual(accepted, refusal not in errors, errors)
 
     def test_a_candidate_is_excluded_only_by_the_author(self) -> None:
         package = self.copy(1)
