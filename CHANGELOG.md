@@ -5,6 +5,124 @@ All notable changes to Econ Review are recorded here. Versions follow
 `econ-review--vX.Y.Z`. The version is declared in both
 `econ-review/.claude-plugin/plugin.json` and `econ-review/.codex-plugin/plugin.json`.
 
+## 0.4.0 — not yet released
+
+This release fixes the problems that stopped or distorted finished reviews,
+makes the reports shorter and more accurate, and adds checks for four more
+research designs. Reviews finished with 0.3.3 still validate unchanged.
+
+### Finishing a review
+
+- A review with a finding under "Other major issues" can be finished again.
+  Since 0.3.0 the report no longer printed the IDs that its own check looks for,
+  so finalization failed (#46).
+- `finalize_review.py --preflight` lists every remaining problem at once, names
+  the finding each one belongs to, and changes nothing. A damaged file gives a
+  list of what to fix instead of a crash.
+- The finalizer records the delivery step itself and writes every generated
+  file. Quick reviews with writing comments no longer need a hand-written
+  introduction.
+- Parallel requests, such as the same statistic for two samples, and ordinary
+  phrases such as "was written," or "block = 4 quarters" no longer stop
+  finalization.
+- Finished reviews record the Econ Review version that wrote them, so later
+  changes in report wording do not invalidate them.
+- Finalizing into a separate delivery folder no longer deletes your own files
+  there. An unknown file stops it before anything is changed.
+- The skill includes a finished quick review and a finished full review as
+  examples, lists which files are written by hand in each mode, and says how to
+  resume a review in a new session.
+
+### The report
+
+- Repair steps are no longer lost. Earlier versions dropped a suggestion when
+  40% of its words had already appeared, so a request to cluster by industry
+  could vanish after a request to cluster by state. This also happened in 0.3.x,
+  although the 0.3.0 notes said it could not.
+- When no journal is named, the report opens with a technical verdict: whether
+  the main claim is supported, and whether the paper needs rewording, new
+  analysis or a new solution. The opening leads to every major comment by number.
+- Comments no longer end with a routine "this shows X, not Y" sentence.
+- The revision plan starts each action with the minimum repair, names every
+  place to work on, and puts quick major fixes first.
+- Cited studies carry the year of the published version. Studies that
+  contradict a claim are named, as are related works that could not be read.
+- A new review cannot recommend Accept while a critical or major comment is
+  open, or Reject without a principal concern.
+- In the PDF, significance stars, text after "<", dollar ranges, links and
+  quotations print as written, and long formulas and addresses break across
+  lines. The fallback renderer no longer stops on starred estimates.
+
+### Checking the evidence
+
+- Before a comment says that the paper leaves something out, the review
+  searches the paper for it. The report shows where it looked and which words it
+  searched for.
+- `stat_recompute.py` allows for rounding, so correctly rounded table numbers
+  are no longer called a mismatch. It also checks p-values, significance stars,
+  confidence intervals, differences, percent changes and two-group comparisons
+  of a yes-or-no outcome.
+- A proof is called wrong only with a counterexample, a failed step, or a
+  theorem whose condition is not met. Otherwise the review asks a question.
+- Working papers dated only to a month or year can count as earlier work.
+- A citation that does not support its sentence now leads to a comment, or is
+  named as one that could not be checked.
+
+### Research designs
+
+- New checks for randomized and survey experiments, shift-share and examiner
+  instruments, synthetic control, and local projections and VARs. Each is used
+  only when a headline claim relies on that design, cites the sources it was
+  checked against, and says what a reviewer should not ask for.
+- Corrected guidance for difference-in-differences, instrumental variables,
+  regression discontinuity, clustering, and sensitivity to omitted variables.
+  Points on which econometricians disagree are described that way.
+
+### PDF papers
+
+- Full reviews of a PDF can record economic terms, not only single symbols, in
+  the terminology map.
+- Papers read with OCR on every page no longer fail when they have figures or
+  equations, and one odd symbol no longer replaces a page's good text with OCR.
+- Double-spaced and line-numbered manuscripts read as continuous text, and a
+  sentence that runs over lines, blocks or pages can be quoted.
+- A table, figure or equation that the program cannot read can be marked as
+  covered once the reviewer has read it on the page image.
+
+### Review Desk
+
+- Decisions are no longer lost when a review is open in two tabs, when a new
+  round starts, or when they come from a computer with a fast clock.
+- Reviews of a paper with an online appendix open, and each quoted passage is
+  checked against the document it came from.
+- Comments have the same numbers as in the report.
+
+### Setup
+
+- The install prompt has your agent clone the repository and read the full guide
+  there. When Python packages cannot be installed, setup names the likely cause.
+- Setup prints the installed version, and explains what to do when a skills
+  folder is a symbolic link.
+
+### Upgrade notes
+
+- Finalizing an old, unfinished or reopened review with 0.4.0 applies the new
+  checks, including the search behind each comment about something missing.
+- A PDF that 0.3.3 ingested needs `--force` to be ingested again, and block
+  numbers can change. Keep the existing ingestion for a review in progress.
+- Reviews that use the new freedoms may not validate with a 0.3.3 copy.
+
+### Credits
+
+- Asking for a named failing step or a counterexample before calling a proof
+  wrong is an idea adapted from
+  [Davidvandijcke/coarse](https://github.com/Davidvandijcke/coarse) and
+  [gyf9712/stat-theory-skills](https://github.com/gyf9712/stat-theory-skills)
+  (both MIT; idea only, no code copied).
+- The work on missing information, proof claims and recomputed numbers was
+  guided by published tests of AI reviewers ([arXiv 2611.12820](https://arxiv.org/abs/2611.12820)
+  and [arXiv 2611.17052](https://arxiv.org/abs/2611.17052)).
+
 ## 0.3.3 — 2026-11-07
 
 A dependency release. Docling, the optional local proposal backend, moves to
