@@ -64,9 +64,9 @@ These are usually in a weights table, a path plot, and an appendix. If a materia
 
 ## Verified canonical sources
 
-All verified 2026-12-24. Where a working-paper version was read, the link leads to it.
+All verified 2026-12-24 unless a later date is given. Where a working-paper version was read, the link leads to it.
 
-- Alberto Abadie (2021), “Using Synthetic Controls: Feasibility, Data Requirements, and Methodological Aspects,” *Journal of Economic Literature* 59(2): 391–425. [AEA record](https://www.aeaweb.org/articles?id=10.1257/jel.20191450). Supports SC-01 to SC-03, SC-05, and SC-06. A [2026 correction](https://www.aeaweb.org/articles/materials/26218) fixes labels in three figures and a table note, not results.
+- Alberto Abadie (2021), “Using Synthetic Controls: Feasibility, Data Requirements, and Methodological Aspects,” *Journal of Economic Literature* 59(2): 391–425. [AEA record](https://www.aeaweb.org/articles?id=10.1257/jel.20191450). Supports SC-01 to SC-03, SC-05, and SC-06. A [2026 correction](https://www.aeaweb.org/articles/materials/26218) fixes labels in three figures and a table note, not results (verified 2026-12-25).
 - Alberto Abadie and Jaume Vives-i-Bastida (2022), “Synthetic Controls in Action.” Since published in *Advances in Economics and Econometrics* (2025). [arXiv](https://arxiv.org/pdf/2203.06279). Supports small donor pools, held-out checks, and overfitting.
 - Bruno Ferman and Cristine Pinto (2021), “Synthetic Controls with Imperfect Pretreatment Fit,” *Quantitative Economics* 12(4): 1197–1221. [arXiv version](https://arxiv.org/pdf/1911.08521). Supports bias under imperfect fit and the demeaned version.
 - Bruno Ferman, Cristine Pinto, and Vitor Possebom (2020), “Cherry Picking with Synthetic Controls,” *Journal of Policy Analysis and Management* 39(2): 510–532. [Working paper](https://mpra.ub.uni-muenchen.de/85138/1/MPRA_paper_85138.pdf). Supports the search problem in SC-04. The authors advise against using only a few earlier outcomes and suggest showing several versions.

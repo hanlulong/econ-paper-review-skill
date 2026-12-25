@@ -65,11 +65,11 @@ Look in the appendix, the registry entry, and the survey instrument before calli
 
 ## Verified canonical sources
 
-All verified 2026-12-24. Where a working-paper version was read, the link leads to it.
+All verified 2026-12-24 unless a later date is given. Where a working-paper version was read, the link leads to it.
 
 - Susan Athey and Guido Imbens (2017), “The Econometrics of Randomized Experiments,” in *Handbook of Economic Field Experiments*. [arXiv version](https://arxiv.org/pdf/1607.00698). Supports RCT-01 and RCT-06.
 - Clément de Chaisemartin and Jaime Ramirez-Cuellar (2024), “At What Level Should One Cluster Standard Errors in Paired and Small-Strata Experiments?” *American Economic Journal: Applied Economics*. [arXiv version](https://arxiv.org/pdf/1906.00288). Supports RCT-02, including the threshold of ten, which the authors call somewhat arbitrary.
-- Guillaume Fréchette (2012), “Session-Effects in the Laboratory,” *Experimental Economics* 15(3): 485–498. [Working paper](https://cirano.qc.ca/files/publications/2006s-21.pdf). Supports the note on laboratory sessions in RCT-02.
+- Guillaume Fréchette (2012), “Session-Effects in the Laboratory,” *Experimental Economics* 15(3): 485–498. [Working paper](https://cirano.qc.ca/files/publications/2006s-21.pdf). Supports the note on laboratory sessions in RCT-02. Verified 2026-12-25.
 - Dalia Ghanem, Sarojini Hirshleifer, and Karen Ortiz-Becerra (2026), “Testing Attrition Bias in Field Experiments,” *Journal of Human Resources* 61(2): 690–731. [Working paper](https://webarchive.ucr.edu/economics.ucr.edu/repec/ucr/wpaper/202218R.pdf). Supports RCT-03.
 - Paul Goldsmith-Pinkham, Peter Hull, and Michal Kolesár (2024), “Contamination Bias in Linear Regressions,” *American Economic Review* 114(12): 4015–4051. [arXiv version](https://arxiv.org/pdf/2106.05024). Supports RCT-04.
 - Karthik Muralidharan, Mauricio Romero, and Kaspar Wüthrich (2025), “Factorial Designs, Model Selection, and (Incorrect) Inference in Randomized Experiments,” *Review of Economics and Statistics* 107(3): 589–604. [Author version](https://econweb.ucsd.edu/~kamurali/papers/Working%20Papers/CrossCuts%20%28Current%20WP%29.pdf). Supports RCT-05.

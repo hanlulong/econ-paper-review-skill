@@ -63,13 +63,13 @@ If a material fact is missing after checking the figure notes and appendix, clas
 
 ## Verified canonical sources
 
-All verified 2026-12-24. Where a working-paper version was read, the link leads to it.
+All verified 2026-12-24 unless a later date is given. Where a working-paper version was read, the link leads to it.
 
 - José Luis Montiel Olea, Mikkel Plagborg-Møller, Eric Qian, and Christian Wolf (2025), “Local Projections or VARs? A Primer for Macroeconomists,” prepared for the *NBER Macroeconomics Annual*. [arXiv](https://arxiv.org/pdf/2503.17144). The same authors (2026), “Double Robustness of Local Projections and Some Unpleasant VARithmetic,” *Econometrica* 94(4): 1313–1343. [arXiv version](https://arxiv.org/pdf/2405.09509). Support LP-01, LP-02, LP-04, and LP-05.
 - Mikkel Plagborg-Møller and Christian Wolf (2021), “Local Projections and VARs Estimate the Same Impulse Responses,” *Econometrica* 89(2): 955–980. [Author version](https://par.nsf.gov/servlets/purl/10281002). Supports LP-02 and LP-03.
 - Eric Leeper, Todd Walker, and Shu-Chun Susan Yang (2008), “Fiscal Foresight: Analytics and Econometrics.” [Working paper](https://caepr.indiana.edu/RePEc/inu/caeprp/caepr2008-013.pdf). Supports the role of early news in LP-03. A later version appeared in *Econometrica* in 2013.
 - José Luis Montiel Olea and Mikkel Plagborg-Møller (2021), “Local Projection Inference Is Simpler and More Robust Than You Think,” *Econometrica* 89(4): 1789–1823. [arXiv version](https://arxiv.org/pdf/2007.13888). Supports LP-05.
-- Michael Bauer and Eric Swanson (2023), “A Reassessment of Monetary Policy Surprises and High-Frequency Identification,” *NBER Macroeconomics Annual* 37: 87–155. [Author version](https://www.michaeldbauer.com/files/MPS.pdf). Supports LP-01.
+- Michael Bauer and Eric Swanson (2023), “A Reassessment of Monetary Policy Surprises and High-Frequency Identification,” *NBER Macroeconomics Annual* 37: 87–155. [Author version](https://www.michaeldbauer.com/files/MPS.pdf). Supports LP-01. Verified 2026-12-25.
 - Michal Kolesár and Mikkel Plagborg-Møller (2025), “Dynamic Causal Effects in a Nonlinear World: The Good, the Bad, and the Ugly,” *Journal of Business & Economic Statistics* 43(4): 737–754. [arXiv version](https://arxiv.org/pdf/2411.10415). Supports LP-02 and the note on linear responses.
 - Edward Herbst and Benjamin Johannsen (2024), “Bias in Local Projections,” *Journal of Econometrics* 240(1): 105655. [Working paper](https://www.federalreserve.gov/econres/feds/files/2020010pap.pdf). Supports LP-05.
 - Sílvia Gonçalves, Ana María Herrera, Lutz Kilian, and Elena Pesavento (2024), “State-Dependent Local Projections,” *Journal of Econometrics* 244(2): 105702. [Working paper](https://www.dallasfed.org/~/media/documents/research/papers/2023/wp2302.pdf). Supports LP-06.
