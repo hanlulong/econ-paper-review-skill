@@ -23,8 +23,8 @@ Your decisions are saved in that browser for that address only. Export them befo
 ## Next round
 
 1. In Review Desk, decide every comment, open **My revision plan**, click **Download decisions** (it saves `<review-id>-review-actions.json`) and **Advanced task file** (`revision-tasks.json`), and save both in this folder.
-2. Revise the paper, or hand the exported revision plan to your agent.
-3. Ask your agent: "Review the revised paper as round 2 using this review folder." The next round rechecks every decision and sweeps the whole paper again.
+2. Revise the paper, or hand the exported revision plan to your agent. If an agent did the work, save its `revision-response.json` in this folder too.
+3. Ask your agent: "Review the revised paper as the next round of the review in this folder." The next round rechecks every decision and sweeps the whole paper again. It gets a folder of its own, so this review stays as it is.
 
 ## Supporting material
 
