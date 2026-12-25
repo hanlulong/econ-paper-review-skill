@@ -473,6 +473,25 @@ class FailingStateTests(PreflightTestCase):
         self.assertIn("LOGIC-01: the report prints both 'State the tie rule", notes[0])
         self.assertIn("WRT-01: the report leaves out 'Define the action set.'", notes[1])
 
+    def test_preflight_notes_a_closing_sentence_that_becomes_a_refrain(self) -> None:
+        target = self.draft()
+        ledger = read(target / "findings.json")
+        row = ledger["findings"][0]
+        limits = ("prices", "wages", "hours")
+        ledger["findings"] = [
+            {**copy.deepcopy(row), "id": f"LOGIC-0{number}",
+             "evidence_boundary": f"The proof covers the interior; it does not cover {limit}."}
+            for number, limit in enumerate(limits, start=1)
+        ]
+        write(target / "findings.json", ledger)
+        notes = FINALIZER.wording_notes(target)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("3 of 3 comments close the Concern with the same pattern", notes[0])
+        # Two such comments are not a refrain.
+        ledger["findings"][0]["evidence_boundary"] = "The supplement gives no tie rule."
+        write(target / "findings.json", ledger)
+        self.assertEqual(FINALIZER.wording_notes(target), [])
+
     def test_problems_of_every_kind_are_reported_together(self) -> None:
         target = self.draft()
 

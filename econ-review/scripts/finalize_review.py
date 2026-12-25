@@ -34,6 +34,7 @@ from generate_fix_plan import (  # noqa: E402
 from generate_reports import (  # noqa: E402
     active_rows,
     assert_author_facing_markdown_safe,
+    closes_on_contrast,
     detail_block,
     repair_overlap,
 )
@@ -435,7 +436,7 @@ def comment_errors(ledger: dict[str, Any]) -> list[str]:
 
 
 def wording_notes(review_dir: Path) -> list[str]:
-    """Point to repeated repair text. A note never stops finalization."""
+    """Point to wording that reads badly. A note never stops finalization."""
 
     notes: list[str] = []
     try:
@@ -443,6 +444,14 @@ def wording_notes(review_dir: Path) -> list[str]:
         for channel in ("substance", "writing"):
             for row in active_rows(ledger, channel):
                 notes.extend(f"{row.get('id')}: {note}" for note in repair_overlap(row))
+        comments = active_rows(ledger, "substance") + active_rows(ledger, "writing")
+        refrain = [str(row.get("id")) for row in comments if closes_on_contrast(row)]
+        if len(refrain) >= 3 and 5 * len(refrain) >= len(comments):
+            notes.append(
+                f"{len(refrain)} of {len(comments)} comments close the Concern with the same pattern, "
+                f"\"it shows X; it does not show Y\" ({', '.join(refrain)}); keep it only where "
+                "the limit changes what the author should do"
+            )
     except (AttributeError, OSError, TypeError, ValueError):
         pass  # The preflight errors name what cannot be read.
     return notes

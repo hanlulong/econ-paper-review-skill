@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import re
@@ -199,6 +200,31 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertIn("Align Proposition 1 and its proof in Sec. 3.", report)
         self.assertIn("Cluster by state.", report)
         self.assertIn("Pre-2010 only.", report)
+
+    def test_concern_prints_the_evidence_limit_only_when_it_is_new(self) -> None:
+        row = copy.deepcopy(MODULE.load(FIXTURE / "findings.json")["findings"][0])
+        row.update(
+            title="Figure 2 does not support parallel trends",
+            issue="Productivity was already rising in the three years before connection.",
+            why_it_matters="Early districts may have been growing faster, so the estimate can include that growth.",
+            reader_effect="",
+        )
+        cases = (
+            # The limit repeats the comment, so it stays in the ledger.
+            ("The figure establishes a rise before connection; it does not establish parallel trends.", False),
+            ("Figure 2 shows a jump in the year of connection, but it does not support parallel trends.", False),
+            # Each of these tells the author something more.
+            ("The figure establishes a rise before connection; it does not show whether prices rose too.", True),
+            ("The figure shows a gap of 2.1 points; it does not establish parallel trends.", True),
+            ("The districts were chosen before 2008.", True),
+        )
+        for boundary, printed in cases:
+            with self.subTest(boundary=boundary):
+                row["evidence_boundary"] = boundary
+                self.assertEqual(boundary in MODULE.detail_block(1, row), printed)
+        # A Concern is never left empty.
+        row.update(why_it_matters="", evidence_boundary=cases[0][0])
+        self.assertIn(cases[0][0], MODULE.detail_block(1, row))
 
     def test_concern_drops_sentences_that_restate_the_issue(self) -> None:
         concern = MODULE.restated_concern_removed(

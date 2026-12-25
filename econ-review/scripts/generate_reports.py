@@ -694,6 +694,83 @@ def restated_concern_removed(issue: str, *fields: str) -> str:
     return " ".join(merge_sentences(sentences[1:], kept=sentences[:1], said=split_sentences(issue)))
 
 
+# "The design supports X; it does not identify Y." The ledger needs that sentence
+# for every finding. Printed under every comment, it becomes a refrain.
+_CONTRAST = re.compile(
+    r"(?:;|,? but|,? yet) (?:but |yet )?"
+    r"(?:it|they|this|that|these|those|the (?:paper|text|manuscript|evidence|data|design|results?)) "
+    r"(?:cannot|(?:do|does|did|is|are|can|could)(?: not|n[’']t))\b",
+    re.IGNORECASE,
+)
+# Words of the formula itself. They say nothing about the paper.
+_CONTRAST_STOCK = frozenset(content_words(
+    "establish show demonstrate prove give provide support reveal imply say identify isolate separate "
+    "determine generate test measure estimate define contain need information evidence text paper manuscript "
+    "result number itself alone yet still because about among any all one two"
+))
+
+
+def _same_word(word: str, others: frozenset[str] | set[str]) -> bool:
+    """Match stems loosely: "estim" and "estimate" are one word."""
+    return word in others or any(
+        min(len(word), len(other)) >= 4 and (word.startswith(other) or other.startswith(word))
+        for other in others
+    )
+
+
+def _new_words(text: str, said: str) -> tuple[int, int]:
+    """Count the content words of *text* that *said* lacks, and its content words in all."""
+    known = set(content_words(said.replace("-", " ")))
+    own = [
+        word for word in content_words(text.replace("-", " "))
+        if word not in _LIMITING_WORDS and not _same_word(word, _CONTRAST_STOCK)
+    ]
+    return sum(not _same_word(word, known) for word in own), len(own)
+
+
+def added_boundary(row: dict[str, Any]) -> str:
+    """Return the part of ``evidence_boundary`` that the comment does not say already.
+
+    Only the stock contrast is ever left out, and only when what it rules out
+    is in the comment already. A sentence with a new point is printed.
+    """
+    context = finding_context(row)
+    boundary = optional_text(row, "evidence_boundary", context)
+    concern = [optional_text(row, name, context) for name in ("why_it_matters", "reader_effect")]
+    if not boundary or not any(concern):
+        return boundary
+    said = " ".join([
+        optional_text(row, "title", context), optional_text(row, "issue", context), *concern,
+        evidence_text(row), constructive_feedback(row),
+    ])
+    kept: list[str] = []
+    for sentence in split_sentences(boundary):
+        contrast = _CONTRAST.search(sentence)
+        if contrast and not anchors(sentence) - anchors(said):
+            new, total = _new_words(sentence[contrast.start():], said)
+            if not new or (new == 1 and total > 2):
+                continue
+        kept.append(sentence)
+    return " ".join(kept)
+
+
+def concern_text(row: dict[str, Any]) -> str:
+    """The Concern as the reports print it."""
+    context = finding_context(row)
+    return restated_concern_removed(
+        optional_text(row, "issue", context),
+        optional_text(row, "why_it_matters", context),
+        optional_text(row, "reader_effect", context),
+        added_boundary(row),
+    )
+
+
+def closes_on_contrast(row: dict[str, Any]) -> bool:
+    """Say whether the printed Concern ends in "it shows X; it does not show Y"."""
+    sentences = split_sentences(concern_text(row))
+    return bool(sentences and _CONTRAST.search(sentences[-1]))
+
+
 # A line of an evidence note that would be read as part of the report's own layout.
 _COMMENT_LAYOUT_LINE = re.compile(
     r"^(?:## |### \d+\. |\*\*(?:Issue|Relevant text|Concern|Suggestions|Status)\*\*:).*$", re.MULTILINE,
@@ -718,12 +795,7 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
     title = optional_text(row, "title", context) or issue
     if "\n" in title:
         raise ValueError(f"{context}.title must be one line, because it is the heading of its comment")
-    concern = restated_concern_removed(
-        issue,
-        optional_text(row, "why_it_matters", context),
-        optional_text(row, "reader_effect", context),
-        optional_text(row, "evidence_boundary", context),
-    )
+    concern = concern_text(row)
     if not concern:
         raise ValueError(f"{context} must provide why_it_matters or reader_effect")
     evidence = relevant_evidence(row)
