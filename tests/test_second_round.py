@@ -264,7 +264,7 @@ def build_rounds(root: Path) -> list[Path]:
     open_round(package, second, ledgers=draft_three)
     revise(package, "characterize the", "characterizes the")
     drop_finding(package, "WRT-01", "ANC-02")
-    candidates["candidates"].pop()
+    candidates["candidates"] = [row for row in candidates["candidates"] if row["finding_id"] != "WRT-01"]
     write(package / "evidence/candidates.json", candidates)
     coverage = read(package / "evidence/coverage.json")
     for row in coverage["units"] + coverage["dimensions"] + coverage["burden_audits"]:
@@ -636,7 +636,7 @@ class LaterRoundTests(unittest.TestCase):
     def test_the_literature_section_drops_a_request_that_was_set_aside(self) -> None:
         for review, shown in ((self.rounds[0], True), (self.rounds[1], False)):
             report = (review / "reports/referee-report.md").read_text(encoding="utf-8")
-            self.assertEqual(shown, "**Suggested revision:** Cite Example (2024)" in report)
+            self.assertEqual(shown, "**Suggested revision:** Cite Example (2025)" in report)
             self.assertIn("Ties in Static Choice", report)
 
 
