@@ -1644,55 +1644,51 @@ class GenerateReportsTests(unittest.TestCase):
                 concern = report.split("### 1. ", 1)[1].split("\n## ", 1)[0].rstrip()
                 self.assertTrue(concern.endswith(expected), concern[-80:])
 
-    def test_short_corrections_come_after_comments_that_can_change_the_results(self) -> None:
+    def test_comments_that_can_change_the_results_are_settled_first(self) -> None:
         base = MODULE.load(FIXTURE / "findings.json")["findings"][0]
 
-        def order(*rows: tuple) -> tuple[str, str]:
+        def order(*rows: tuple, principal: tuple[int, ...] = ()) -> str:
             findings = []
-            for rank, (severity, repairability, effort, dependencies) in enumerate(rows, start=1):
+            for rank, (severity, repairability, strategy, *dependencies) in enumerate(rows, start=1):
                 findings.append({
                     **base, "id": f"LOGIC-0{rank}", "importance_rank": rank, "severity": severity,
                     "decision_role": "posture_material", "repairability": repairability,
-                    "fix": {**base["fix"], "effort": effort, "dependencies": dependencies},
+                    "fix": {**base["fix"], "strategy": strategy, "dependencies": dependencies},
                 })
-            return MODULE.order_of_work({"findings": findings})
+            concerns = [{"finding_ids": [f"LOGIC-0{rank}"]} for rank in principal]
+            return MODULE.order_of_work({"findings": findings}, {"principal_concerns": concerns})
 
-        short = ("major", "within_current_design", "minutes", [])
-        analysis = ("major", "additional_analysis", "days", [])
-        settle = "Before you reword a number or a claim, settle {}, because that work can change the results."
-        self.assertEqual(order(short), ("", "Comment 1 is short to fix."))
-        self.assertEqual(
-            order(short, ("major", "claim_narrowing", "hours", [])), ("", "Comments 1 and 2 are short to fix."),
-        )
-        self.assertEqual(order(analysis, short), (settle.format("Comment 1"), "Comment 2 is short to fix."))
-        # A critical comment is never offered as a short correction.
-        self.assertEqual(order(("critical", "within_current_design", "minutes", [])), ("", ""))
-        self.assertEqual(
-            order(("critical", "within_current_design", "minutes", []), short),
-            (settle.format("Comment 1"), "Comment 2 is short to fix."),
-        )
-        # Neither is the prerequisite of new analysis, however quick it is.
-        self.assertEqual(
-            order(short, short, ("major", "additional_analysis", "days", ["LOGIC-01"])),
-            (settle.format("Comments 1 and 3"), "Comment 2 is short to fix."),
-        )
-        # The advice stands when nothing is short to fix.
-        self.assertEqual(
-            order(analysis, ("major", "within_current_design", "hours", ["LOGIC-01"])), (settle.format("Comment 1"), ""),
-        )
-        self.assertEqual(
-            order(analysis, ("minor", "claim_narrowing", "minutes", [])), (settle.format("Comment 1"), ""),
-        )
-        self.assertEqual(order(("major", "within_current_design", "weeks", [])), ("", ""))
+        wording = ("major", "claim_narrowing", "narrow_claim")
+        error = ("major", "within_current_design", "correct_error")
+        analysis = ("major", "additional_analysis", "add_analysis")
+        self.assertEqual(order(wording, error), "")
+        self.assertEqual(order(wording, analysis), "Comment 2")
+        self.assertEqual(order(("critical", "within_current_design", "clarify_or_disclose"), wording), "Comment 1")
+        self.assertEqual(order(("critical", "claim_narrowing", "narrow_claim"), error), "")
+        # The correction of a number that carries a principal concern can change the result.
+        self.assertEqual(order(wording, error, principal=(1, 2)), "Comment 2")
+        self.assertEqual(order(wording, ("minor", *error[1:]), principal=(1, 2)), "")
+        # Another major comment waits for the first one.
+        self.assertEqual(order(error, (*wording, "LOGIC-01")), "Comment 1")
+        self.assertEqual(order(error, ("minor", *wording[1:], "LOGIC-01")), "")
+        self.assertEqual(order(error, wording, (*analysis, "LOGIC-01")), "Comments 1 and 3")
+        # With nothing left over, there is no order to give.
+        self.assertEqual(order(analysis, analysis), "")
 
-    def test_opening_does_not_advise_starting_with_short_corrections(self) -> None:
+    def test_opening_names_what_to_settle_first_and_nothing_as_short_to_fix(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         synthesis = MODULE.load(FIXTURE / "synthesis.json")
-        ledger["findings"][0]["severity"] = "major"
-        ledger["findings"][0]["fix"]["effort"] = "minutes"
+        row = ledger["findings"][0]
+        ledger["findings"].append({
+            **row, "id": "NUM-01", "severity": "major", "decision_role": "revision_value", "essential": False,
+            "fix": {**row["fix"], "effort": "minutes"},
+        })
         report = MODULE.render_report(ledger, synthesis)
-        self.assertIn("\n\nComment 1 is short to fix.\n\n## Issues that could prevent publication\n", report)
-        self.assertNotIn("quick to fix", report)
+        self.assertIn(
+            "\n\nBefore you reword a number or a claim, settle Comment 1, because that work can change the results."
+            "\n\n## Issues that could prevent publication\n", report,
+        )
+        self.assertNotIn("short to fix", report)
 
     def test_review_without_a_venue_leads_with_a_technical_verdict(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")

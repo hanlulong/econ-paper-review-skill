@@ -409,13 +409,22 @@ def render(review_dir: Path) -> str:
     target = run.get("target") if isinstance(run.get("target"), dict) else {}
     venue = target_label(target)
     levels = [key for key in ("P0", "P1", "P2") if any(bucket(row) == key for row in rows)]
+    synthesis_path = review_dir / "synthesis.json"
+    first = order_of_work(ledger, load(synthesis_path) if synthesis_path.is_file() else {})
+    # The order is by importance, so wording may come before work that changes it.
+    exception = (
+        f", but leave changes that only reword a number or a claim until you have settled {first}, "
+        "because that work can change the results" if first else ""
+    )
     intro = [
-        f"Work through {', then '.join(levels)}, in the order listed." if len(levels) > 1
-        else "Work through the items in the order listed.",
-        "Within a priority level, prerequisites come first and the rest follow the report's order of importance."
-        if len(levels) > 1 else "Prerequisites come first and the rest follow the report's order of importance.",
-        # The order is by importance, so wording may come before work that changes it.
-        order_of_work(ledger)[0],
+        f"Work through {', then '.join(levels)}, in the order listed{exception}.",
+        "Within a priority level, prerequisites come first and the rest follow the report's order of importance.",
+    ] if len(levels) > 1 else [
+        f"Work through the items in the order listed{exception}.",
+        "Prerequisites come first and the rest follow the report's order of importance.",
+    ]
+    intro = [
+        *(intro if len(rows) > 1 else []),
         "A later review confirms whether each revision resolves the concern by comparing it with the "
         "**Done when** condition.",
     ]
@@ -446,7 +455,7 @@ def render(review_dir: Path) -> str:
         "",
         "## How to use this plan",
         "",
-        " ".join(sentence for sentence in intro if sentence),
+        " ".join(intro),
         "",
         " ".join(reading),
         "",

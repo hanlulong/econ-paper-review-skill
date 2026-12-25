@@ -1016,42 +1016,41 @@ def comment_list(numbers: list[int]) -> str:
 _OPEN_REPAIRS = frozenset({"additional_analysis", "new_evidence", "redesign", "unclear", "no_clear_fix"})
 
 
-def order_of_work(ledger: dict[str, Any]) -> tuple[str, str]:
-    """Say which comments can change the results, and which major ones are short to fix.
+def principal_finding_ids(synthesis: dict[str, Any]) -> set[str]:
+    return {
+        finding_id for concern in synthesis.get("principal_concerns") or [] if isinstance(concern, dict)
+        for finding_id in concern.get("finding_ids") or []
+    }
 
-    A correction that takes little time is no reason to start with it: its
-    wording may depend on results that another comment changes. The report prints
-    both sentences. The plan, whose order is by priority, prints the first.
+
+def settle_first(ledger: dict[str, Any], synthesis: dict[str, Any]) -> set[str]:
+    """Find the critical and major comments to settle before a number or a claim is reworded.
+
+    Their repair can change the results: it needs new work, it corrects an error
+    behind a principal concern, or another critical or major comment waits for it.
     """
     rows = {
         str(row.get("id")): row for row in active_rows(ledger, "substance")
         if row.get("severity") in {"critical", "major"}
     }
+    principal = principal_finding_ids(synthesis)
+    first: set[str] = set()
+    for finding_id, row in rows.items():
+        fix = row.get("fix") or {}
+        first.update(set(fix.get("dependencies") or []) & set(rows))
+        if (
+            row.get("repairability") in _OPEN_REPAIRS
+            or (row.get("severity") == "critical" and row.get("repairability") != "claim_narrowing")
+            or (fix.get("strategy") == "correct_error" and finding_id in principal)
+        ):
+            first.add(finding_id)
+    return first
 
-    def prerequisites(row: dict[str, Any]) -> set[str]:
-        return set((row.get("fix") or {}).get("dependencies") or []) & set(rows)
 
-    first = {
-        finding_id for finding_id, row in rows.items()
-        if row.get("repairability") in _OPEN_REPAIRS
-        or (row.get("severity") == "critical" and row.get("repairability") != "claim_narrowing")
-    }
-    while added := {item for finding_id in first for item in prerequisites(rows[finding_id])} - first:
-        first |= added
-    short = [
-        finding_id for finding_id, row in rows.items()
-        if finding_id not in first
-        and row.get("severity") == "major"
-        and (row.get("fix") or {}).get("effort") in {"minutes", "hours"}
-        and not prerequisites(row)
-    ]
-    numbers = comment_numbers(ledger)
-    return (
-        f"Before you reword a number or a claim, settle {comment_list([numbers[item] for item in first])}, "
-        "because that work can change the results." if first and len(first) < len(numbers) else "",
-        f"{comment_list([numbers[item] for item in short])} {'is' if len(short) == 1 else 'are'} short to fix."
-        if short else "",
-    )
+def order_of_work(ledger: dict[str, Any], synthesis: dict[str, Any]) -> str:
+    """Name the comments to settle first, unless there are no others."""
+    first, numbers = settle_first(ledger, synthesis), comment_numbers(ledger)
+    return comment_list([numbers[item] for item in first]) if first and len(first) < len(numbers) else ""
 
 
 # What a repair takes, from the lightest to the heaviest.
@@ -1109,10 +1108,8 @@ def repair_summary(synthesis: dict[str, Any]) -> str:
 
 def unlisted_major_rows(ledger: dict[str, Any], synthesis: dict[str, Any]) -> list[dict[str, Any]]:
     """Critical and major comments that no part of the synthesis names."""
-    named = set(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
-    for concern in synthesis.get("principal_concerns") or []:
-        if isinstance(concern, dict):
-            named.update(concern.get("finding_ids") or [])
+    named = principal_finding_ids(synthesis)
+    named.update(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
     return [
         row for row in active_rows(ledger, "substance")
         if row.get("severity") in {"critical", "major"} and row.get("id") not in named
@@ -2111,8 +2108,10 @@ def render_report(
         lines.extend(["", "The assessment would improve with these revisions:", ""])
         lines.extend(f"- {value}" for value in upgrade_conditions)
     numbers = comment_numbers(ledger)
-    if order := [sentence for sentence in order_of_work(ledger) if sentence]:
-        lines.extend(["", " ".join(order)])
+    if first := order_of_work(ledger, synthesis):
+        lines.extend([
+            "", f"Before you reword a number or a claim, settle {first}, because that work can change the results.",
+        ])
     lines.extend(["", "## Issues that could prevent publication", ""])
     concerns = synthesis.get("principal_concerns")
     if not isinstance(concerns, list):

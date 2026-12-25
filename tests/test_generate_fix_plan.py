@@ -343,7 +343,10 @@ class GenerateFixPlanTests(unittest.TestCase):
             ledger = json.loads((target / "findings.json").read_text(encoding="utf-8"))
             ledger["findings"] = [row for row in ledger["findings"] if row["id"] == "LOGIC-01"]
             (target / "findings.json").write_text(json.dumps(ledger), encoding="utf-8")
-            self.assertIn("\n\nWork through the items in the order listed. ", MODULE.render(target))
+            # One item needs no order.
+            self.assertIn(
+                "## How to use this plan\n\nA later review confirms whether each revision", MODULE.render(target),
+            )
 
     def test_plan_names_the_comments_to_settle_before_a_number_is_reworded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -352,7 +355,7 @@ class GenerateFixPlanTests(unittest.TestCase):
             ledger = json.loads((target / "findings.json").read_text(encoding="utf-8"))
             first = next(row for row in ledger["findings"] if row["id"] == "LOGIC-01")
             first.update(severity="major", decision_role="posture_material", repairability="claim_narrowing")
-            first["fix"].update(effort="minutes", dependencies=[])
+            first["fix"].update(strategy="narrow_claim", effort="minutes", dependencies=[])
             later = copy.deepcopy(first)
             later.update(id="LOGIC-02", title="A second point", importance_rank=2, repairability="additional_analysis")
             later["fix"].update(resolved_when="The new run is reported.", publishability="Settles the second point.")
@@ -361,11 +364,14 @@ class GenerateFixPlanTests(unittest.TestCase):
             output = MODULE.render(target)
         # Importance decides the order, so the wording of Comment 1 comes first in the list.
         self.assertLess(output.index("### Comment 1:"), output.index("### Comment 2:"))
+        # So one sentence gives the order and the exception to it.
         self.assertIn(
-            " Before you reword a number or a claim, settle Comment 2, because that work can change the results. ",
+            "Work through P1, then P2, in the order listed, but leave changes that only reword a number or a claim "
+            "until you have settled Comment 2, because that work can change the results. ",
             output.split("\n## P1", 1)[0],
         )
-        self.assertNotIn("Before you reword", MODULE.render(FIXTURE))
+        self.assertNotIn("Before you reword", output)
+        self.assertIn("Work through P0, then P2, in the order listed. ", MODULE.render(FIXTURE))
 
     def test_plan_does_not_move_a_quick_major_fix_to_the_front(self) -> None:
         item, top = self.plan_item("LOGIC-01", lambda row: (
