@@ -253,7 +253,16 @@ class SourceQuery:
         }
         if is_pdf and not isinstance(extraction, dict):
             raise ValueError(f"PDF source {source_id} has no authenticated extraction")
-        if isinstance(extraction, dict):
+        if isinstance(extraction, dict) and not is_pdf and (
+            extraction.get("ingestion_manifest_path") is None
+        ):
+            # Text taken from a Word file or a spreadsheet carries no ingestion ledger.
+            text_bytes = self._read(extraction.get("path"), f"source {source_id} extraction")
+            _digest_matches(
+                text_bytes, extraction.get("sha256"), f"source {source_id} extraction"
+            )
+            integrity["extraction_sha256"] = True
+        elif isinstance(extraction, dict):
             ingestion_path = extraction.get("ingestion_manifest_path")
             if not isinstance(ingestion_path, str):
                 raise ValueError(
@@ -904,7 +913,9 @@ class SourceQuery:
             else:
                 units = []
                 labels: dict[str, int] = {}
-                for position, title in _headings(source.get("path"), text):
+                extraction = source.get("extraction")
+                text_path = extraction.get("path") if isinstance(extraction, dict) else source.get("path")
+                for position, title in _headings(text_path, text):
                     # Sections that share a title share one place.
                     order = labels.setdefault(location_key(title), position + 1)
                     units.append((position, order, f"{source_id}: {title}"))

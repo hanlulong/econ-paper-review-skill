@@ -280,6 +280,35 @@ class QuerySourceTests(unittest.TestCase):
             ],
         )
 
+    def test_word_file_is_searched_in_its_extracted_text(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_text_review(temporary, {
+                "paper.md": ("manuscript", "# Title\n\nNothing here.\n"),
+                "appendix.docx": ("appendix", "binary stand-in"),
+            })
+            extracted = "# Extra tables\n\nWe cluster by county.\n".encode("utf-8")
+            (root / "appendix.docx").write_bytes(b"PK\x03\x04\xff\xfe")
+            (root / "appendix.md").write_bytes(extracted)
+            manifest_path = root / "evidence" / "source-manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["sources"][1].update({
+                "media_type": (
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                ),
+                "sha256": digest((root / "appendix.docx").read_bytes()),
+                "extraction": {
+                    "path": "appendix.md", "sha256": digest(extracted), "normalization": "none",
+                },
+            })
+            save_json(manifest_path, manifest)
+            groups, unsearched = MODULE.SourceQuery(root).absence_hits(["cluster", "survey"])
+            self.assertEqual(unsearched, [])
+            self.assertEqual([group["location"] for group in groups], ["SRC-02: Extra tables"])
+
+            (root / "appendix.md").write_bytes(extracted + b"changed")
+            with self.assertRaisesRegex(ValueError, "SRC-02 extraction SHA-256"):
+                MODULE.SourceQuery(root).absence_hits(["cluster", "survey"])
+
     def test_absence_search_reads_the_page_text_that_extraction_lost(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             target = self.make_pdf_review(temporary)

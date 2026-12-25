@@ -1870,8 +1870,12 @@ def predates_absence_probe(review_dir: Path, run: dict[str, Any]) -> bool:
     """Whether a release before 0.4.0 finalized this package.
 
     Those packages could not record a search, so they stay valid without one.
+    A working copy of a package may lack the receipt, so the PDF, which only
+    finalization writes, also counts as a sign that it was finalized.
     """
-    if not (review_dir / "finalization.json").exists():
+    if not any(
+        (review_dir / name).exists() for name in ("finalization.json", "paper-review.pdf")
+    ):
         return False
     provenance = run.get("provenance")
     versions = provenance.get("package_versions") if isinstance(provenance, dict) else None
@@ -1902,7 +1906,8 @@ def validate_absence_probes(
                 or evidence.get("representation") == "checked_absence"
             )
         ]
-        if not rows:
+        probe = finding.get("absence_probe")
+        if not rows and probe is None:
             continue
         finding_id = finding.get("id")
         if any(len(str(row.get("scope_checked") or "").split()) < 2 for row in rows):
@@ -1910,7 +1915,6 @@ def validate_absence_probes(
                 f"finding {finding_id} says the paper leaves something out; scope_checked must name "
                 "the sections, notes, exhibits, and appendix parts read, because the report prints it"
             )
-        probe = finding.get("absence_probe")
         if not isinstance(probe, dict) or not (probe.get("terms") or probe.get("image_checks")):
             errors.append(
                 f"finding {finding_id} says the paper leaves something out but records no search. Run "
@@ -3499,9 +3503,11 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
     validate_quick_exhibit_boundaries(review_dir, run, errors)
     # A finalized package passed this check in its own preflight and its receipt
     # protects the result, so a later search rule never reopens it.
-    if v4 and (
-        not predates_absence_probe(review_dir, run) if strict_complete
-        else completion_requested and not finalization_path_for_contract.exists()
+    if (
+        v4
+        and completion_requested
+        and (strict_complete or not finalization_path_for_contract.exists())
+        and not predates_absence_probe(review_dir, run)
     ):
         validate_absence_probes(review_dir, active, errors)
     if run.get("prior_round") is not None:

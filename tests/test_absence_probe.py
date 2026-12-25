@@ -32,12 +32,16 @@ def save(path: Path, value: dict) -> None:
 
 
 class AbsenceProbeTests(unittest.TestCase):
-    def review(self, temporary: str, *, finalized: bool = False, version: str | None = None) -> Path:
+    def review(
+        self, temporary: str, *, finalized: bool = False, working_copy: bool = False, version: str | None = None,
+    ) -> Path:
         """Copy the sample review and add a claim that the manuscript itself refutes."""
         target = Path(temporary) / "review"
         shutil.copytree(FIXTURE, target)
         if not finalized:
             (target / "finalization.json").unlink()
+        if not finalized and not working_copy:
+            (target / "paper-review.pdf").unlink()
         run = load(target / "run.json")
         run["finding_granularity"]["evidence_record_count"] += 1
         run["provenance"]["package_versions"] = {"econ-review": version} if version else {}
@@ -145,6 +149,27 @@ class AbsenceProbeTests(unittest.TestCase):
                 self.assertFalse(any(
                     COMPLAINT in error for error in VALIDATOR.validate_review(target)
                 ))
+
+    def test_working_copy_without_the_receipt_keeps_the_exemption(self) -> None:
+        # A staged copy drops the receipt. The PDF still shows an earlier finalization.
+        for version, exempt in ((None, True), ("0.4.0", False)):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as temporary:
+                target = self.review(temporary, working_copy=True, version=version)
+                self.assertTrue((target / "paper-review.pdf").exists())
+                self.assertEqual(self.complaints(target) == [], exempt)
+                self.assertEqual(
+                    not any(COMPLAINT in error for error in VALIDATOR.validate_review(target)),
+                    exempt,
+                )
+
+    def test_recorded_search_is_repeated_even_without_an_absence_row(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.review(temporary)
+            self.set_probe(target, {"terms": ["theta", "public"]})
+            ledger = load(target / "findings.json")
+            ledger["findings"][0]["evidence"].pop()
+            save(target / "findings.json", ledger)
+            self.assertTrue(any("does not explain" in error for error in self.complaints(target)))
 
     def test_report_tells_the_author_where_and_for_what_the_paper_was_searched(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
