@@ -1479,8 +1479,8 @@ class GenerateReportsTests(unittest.TestCase):
         row = ledger["findings"][0]
         row.update(repairability="within_current_design")
         for effort, count, expected in (
-            ("minutes", 1, "Comment 1 is quick to fix and should be corrected first."),
-            ("hours", 2, "Comments 1 and 2 are quick to fix and should be corrected first."),
+            ("minutes", 1, "Comment 1 is quick to fix and can be corrected first."),
+            ("hours", 2, "Comments 1 and 2 are quick to fix and can be corrected first."),
             ("weeks", 2, None),
         ):
             with self.subTest(effort=effort):
@@ -1524,6 +1524,14 @@ class GenerateReportsTests(unittest.TestCase):
         for changes, expected in cases:
             with self.subTest(expected=expected):
                 self.assertEqual(lead(*changes), expected)
+        # A review without any comment does not speak of comments.
+        self.assertEqual(
+            MODULE.technical_verdict(
+                {**ledger, "findings": []},
+                {**synthesis, "principal_concerns": [], "other_major_finding_ids": []},
+            ),
+            ("Nothing in this review overturns the main claim.", ""),
+        )
         # With a recommendation, the recommendation leads.
         self.assertEqual(lead(concern, posture="weak_r_and_r"), "**Recommendation**: Weak R&R")
 

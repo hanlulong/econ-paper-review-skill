@@ -976,11 +976,11 @@ def technical_verdict(ledger: dict[str, Any], synthesis: dict[str, Any]) -> tupl
         return "", ""
     concerns = [row for row in raw_concerns if isinstance(row, dict)]
     if not concerns:
-        major = synthesis.get("other_major_finding_ids") or unlisted_major_rows(ledger, synthesis)
-        return (
-            "Nothing in this review overturns the main claim.",
-            "The major comments still call for changes." if major else "The comments ask for smaller corrections.",
-        )
+        verdict = "Nothing in this review overturns the main claim."
+        if synthesis.get("other_major_finding_ids") or unlisted_major_rows(ledger, synthesis):
+            return verdict, "The major comments still call for changes."
+        comments = active_rows(ledger, "substance") + active_rows(ledger, "writing")
+        return verdict, "The comments ask for smaller corrections." if comments else ""
     decisive = [row for row in concerns if row.get("decision_effect") == "potentially_dispositive"]
     verdict = "The main claim is not yet supported." if decisive else "The main claim is not yet fully supported."
     decisive = decisive or concerns
@@ -1783,7 +1783,7 @@ def render_report(
     numbers = comment_numbers(ledger)
     if quick := [numbers[str(row.get("id"))] for row in quick_major_rows(ledger)]:
         verb = "is" if len(quick) == 1 else "are"
-        lines.extend(["", f"{comment_list(quick)} {verb} quick to fix and should be corrected first."])
+        lines.extend(["", f"{comment_list(quick)} {verb} quick to fix and can be corrected first."])
     lines.extend(["", "## Issues that could prevent publication", ""])
     concerns = synthesis.get("principal_concerns")
     if not isinstance(concerns, list):
