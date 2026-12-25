@@ -364,6 +364,8 @@ class InlineToken:
 
 # After two letters: ``X'X`` is a matrix product and ``f'`` a derivative.
 APOSTROPHE = re.compile(r"(?<=[^\W\d_]{2})'(?=[^\W\d_])|^'(?=s\b)|(?<=[^\W\d_]s)'(?!\w)")
+# A phrase in single quotation marks.  The mark after ``firms'`` opens nothing.
+SINGLE_QUOTED = re.compile(r"(?<![\w'])'(?=[^\W\d_])([^']*(?:(?<=\w)'(?=\w)[^']*)*)(?<=\S)'(?!\w)")
 AMOUNT = re.compile(r"\.?\d[^\\^_=]*")
 # Old journal addresses contain ``<`` and ``>`` themselves (``14:5<563::AID-JAE>``).
 ANGLE_TARGET = re.compile(r"[ \t]*<([^<>\n]*|\S*?)>(?=(?:\s+\"[^\"]*\")?\s*\))")
@@ -446,7 +448,7 @@ def _emphasis_opens(text: str, start: int, end: int) -> bool:
     ``∑_{i=1}``.
     """
     before, after = text[start - 1:start], text[end:end + 1]
-    if not after or after.isspace() or after in "),.;:]!?" or before == "^":
+    if not after or after.isspace() or after in "),.;:]!?}" or before == "^":
         return False
     if text[start] == "_":
         return not before.isalnum() and after != "{"
@@ -594,7 +596,7 @@ def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
         if plain:
             words = "".join(plain)
             if not in_quote:
-                words = APOSTROPHE.sub("’", words)
+                words = APOSTROPHE.sub("’", SINGLE_QUOTED.sub(r"‘\1’", words))
             tokens.append(InlineToken("text", words, quoted=in_quote))
             plain.clear()
         if content:
@@ -1605,7 +1607,7 @@ def _log_diagnostics(
     places: dict[str, list[str]] = {}
     for character in absent:
         found = {
-            _place(lines, number): None for number, line in enumerate(lines, start=1)
+            _place(lines, number) or "cover page (run.json.paper_title): ": None for number, line in enumerate(lines, start=1)
             if character in line and not line.startswith("%")
         }
         shown = f"{character} ({', '.join(f'U+{ord(item):04X}' for item in character)})"

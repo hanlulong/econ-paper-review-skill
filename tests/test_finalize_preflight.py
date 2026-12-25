@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -428,6 +429,28 @@ class PreflightCommandTests(PreflightTestCase):
         code, output, _problems = self.run_command(target, "--preflight")
         self.assertEqual(code, 0)
         self.assertRegex(output, r"note: report\.md: .*户 \(U\+6237, first in LOGIC-01\)")
+
+    def test_a_character_missing_from_the_cover_is_named(self) -> None:
+        target = self.draft()
+        self.edit(target, "run.json", lambda run: run.update(paper_title="Migration and the 户口 System"))
+        code, output, _problems = self.run_command(target, "--preflight")
+        self.assertEqual(code, 0)
+        self.assertRegex(output, r"note: cover page \(run\.json\.paper_title\): .*户 \(U\+6237")
+
+    def test_a_file_that_is_not_printed_stops_nothing(self) -> None:
+        target = self.draft()
+        (target / "writing-report.md").write_text("# Old report\n\nSee ANC-01.\n", encoding="utf-8")
+        self.assertEqual(self.preflight(target), [])
+
+    def test_the_folder_may_be_given_as_a_dot(self) -> None:
+        target = self.draft().rename(Path(tempfile.mkdtemp(dir=self.draft().parent)) / "supporting")
+        (target.parent / "my notes.txt").write_text("keep\n", encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "finalize_review.py"), ".", "--preflight", "--renderer", "reportlab"],
+            cwd=target, capture_output=True, encoding="utf-8",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unexpected root entries", result.stderr)
 
     def test_preflight_reports_files_that_block_the_delivery_folder(self) -> None:
         target = self.draft().rename(Path(tempfile.mkdtemp(dir=self.draft().parent)) / "supporting")

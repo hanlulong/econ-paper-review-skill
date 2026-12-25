@@ -236,12 +236,17 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
             r"\emph{the “x*” price} and “the \emph{post} period”",
         )
 
+    def test_an_unquoted_starred_superscript_keeps_its_star(self) -> None:
+        text = "The prices p^{*} and q^{*} differ, and so do x^{**} and y^{**}."
+        self.assertEqual("".join(token.text for token in MODULE.inline_tokens(text)), text)
+
     def test_the_reviewers_quotation_marks_are_curly_and_the_papers_are_not_changed(self) -> None:
         for text, expected in (
             ('The paper\'s "main" claim', "The paper’s “main” claim"),
             ('The firms\' "don\'t" is said', "The firms’ “don't” is said"),
             ('It says “the "main" claim”', 'It says “the "main" claim”'),
             ("X'X and f'(x) and y'", "X'X and f'(x) and y'"),
+            ("The firms' word 'don't know' and 'x'", "The firms’ word ‘don’t know’ and ‘x’"),
             ('Code `a = "x"` and $x\'$', "Code a = \"x\" and x'"),
         ):
             with self.subTest(text=text):
@@ -931,6 +936,12 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
         self.assertEqual(len(problems), 2, problems)
         self.assertRegex(problems[0], r"^- report\.md, LOGIC-01: missing glyph: .*户 .*, 口 .*Latin letters")
         self.assertRegex(problems[1], r"^- report\.md, LOGIC-02: a line runs .* into the margin; shorten or split")
+
+    def test_a_character_missing_from_the_cover_is_traced_to_the_title(self) -> None:
+        source = "\\title{The 户口 System}\n% review document: report.md\n\\section{Report}\nText.\n"
+        log = "Missing character: There is no 户 (U+6237) in font X!\n"
+        (problem,) = MODULE._log_diagnostics(log, material_overfull_pt=3.0, source=source)
+        self.assertTrue(problem.startswith("cover page (run.json.paper_title): missing glyph"), problem)
 
     def test_an_issue_its_quotation_and_the_concern_start_on_one_page(self) -> None:
         comments = "".join(

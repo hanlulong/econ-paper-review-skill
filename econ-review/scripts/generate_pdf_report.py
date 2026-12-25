@@ -993,8 +993,13 @@ def missing_glyph_notes(review_dir: Path) -> list[str]:
     except (AttributeError, KeyError):
         return []  # A built-in PDF font does not list its characters.
     notes: list[str] = []
-    for entry in document_entries(review_dir):
-        markdown = _portable_document_path(review_dir, entry.path).read_text(encoding="utf-8")
+    title = _load_object(review_dir / "run.json").get("paper_title")
+    texts = [("cover page (run.json.paper_title)", title if isinstance(title, str) else "")]
+    texts.extend(
+        (entry.path, _portable_document_path(review_dir, entry.path).read_text(encoding="utf-8"))
+        for entry in document_entries(review_dir)
+    )
+    for name, markdown in texts:
         places: dict[str, str] = {}
         for place, section in document_sections(markdown):
             for character in _clean_text(section):
@@ -1007,7 +1012,7 @@ def missing_glyph_notes(review_dir: Path) -> list[str]:
             )
             more = f", and {len(places) - 5} more" if len(places) > 5 else ""
             notes.append(
-                f"{entry.path}: the fonts of the portable PDF renderer print these characters as "
+                f"{name}: the fonts of the portable PDF renderer print these characters as "
                 f"empty boxes: {shown}{more}; install LuaLaTeX for this report, or write them in words"
             )
     return notes

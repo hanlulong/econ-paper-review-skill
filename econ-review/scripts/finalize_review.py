@@ -495,10 +495,16 @@ def document_errors(review_dir: Path, renderer: str, unwritten: set[str]) -> lis
     )
 
     tex = renderer != "reportlab" and _latex_is_available(renderer)
+    manifest = "review-manifest.json"
+    # A file that the manifest does not list, such as one left by an earlier
+    # release, is not printed.
+    listed = set(DOCUMENT_ROLES) if manifest in unwritten else {
+        row.get("path") for row in load_object(review_dir / manifest).get("documents", [])
+    }
     exposed: list[str] = []
     refused: list[str] = []
     for relative, role in DOCUMENT_ROLES.items():
-        if relative in unwritten or not (review_dir / relative).is_file():
+        if relative not in listed or relative in unwritten or not (review_dir / relative).is_file():
             continue
         document = (review_dir / relative).read_text(encoding="utf-8")
         for place, section in document_sections(document):
@@ -822,8 +828,8 @@ def main() -> int:
     args = parser.parse_args()
     review_dir = args.review_dir.expanduser().absolute()
     delivery_dir = args.delivery_dir
-    if delivery_dir is None and args.review_dir.name == "supporting":
-        delivery_dir = args.review_dir.parent
+    if delivery_dir is None and review_dir.name == "supporting":
+        delivery_dir = review_dir.parent
     try:
         if args.check and args.preflight:
             raise ValueError("--check and --preflight are mutually exclusive")
