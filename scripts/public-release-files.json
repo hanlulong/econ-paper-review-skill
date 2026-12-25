@@ -298,6 +298,7 @@
     "tests/test_pdf_dependency_versions.py",
     "tests/test_pdf_ingestion.py",
     "tests/test_pdf_reconciliation.py",
+    "tests/test_pdf_source_review.py",
     "tests/test_public_release.py",
     "tests/test_query_source.py",
     "tests/test_review_desk_release.py",

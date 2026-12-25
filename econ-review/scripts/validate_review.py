@@ -2576,6 +2576,17 @@ def validate_source_evidence_refs(
     return resolved
 
 
+def needs_no_terminology_row(symbol: str) -> bool:
+    """Whether a PDF symbol is an operator, accent or digit, which no paper defines.
+
+    U+2206 stays in the inventory although Unicode calls it an operator: papers
+    use it for a first difference, a change or a set, and say which.
+    """
+    if len(symbol) != 1 or symbol == "\u2206":
+        return False
+    return unicodedata.category(symbol) in {"Sm", "Sk", "Nd", "No"} or symbol in "\u02c6\u02c7"
+
+
 def pdf_symbol_candidate_inventory(
     ingestion: dict[str, Any],
     anchor_by_id: dict[str, dict[str, Any]],
@@ -5729,9 +5740,16 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                                                 f"PDF terminology source {source_id} repeats candidate {key[0]!r}"
                                             )
                                         observed_pdf_candidates[key] = candidate
-                                    if set(observed_pdf_candidates) != set(expected_pdf_candidates):
+                                    missing_symbols = sorted(
+                                        key[0]
+                                        for key in set(expected_pdf_candidates) - set(observed_pdf_candidates)
+                                        if not needs_no_terminology_row(key[0])
+                                    )
+                                    if missing_symbols:
                                         errors.append(
-                                            f"PDF terminology source {source_id} does not adjudicate the exact ingestion symbol inventory"
+                                            f"PDF terminology source {source_id} has no candidate row for "
+                                            f"{len(missing_symbols)} symbol(s) of the ingestion: "
+                                            + " ".join(missing_symbols)
                                         )
                                     for key in set(observed_pdf_candidates) & set(expected_pdf_candidates):
                                         observed_anchors = {

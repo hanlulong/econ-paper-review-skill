@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""A full review whose manuscript is a double-spaced, line-numbered PDF."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "econ-review" / "scripts"
+FIXTURE = ROOT / "tests" / "fixtures" / "valid-review"
+sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import propose_source_inventory  # noqa: E402
+import source_text  # noqa: E402
+import validate_review  # noqa: E402
+from test_pdf_ingestion import compatible_pdf_runtime, make_text_pdf  # noqa: E402
+
+
+LOCATORS = {
+    "ANC-01": "PDF p. 1, Section 3, paragraph 1",
+    "ANC-02": "PDF p. 1, Section 3, paragraph 2",
+    "ANC-100": "PDF p. 1, title",
+    "ANC-101": "PDF p. 1, Section 1",
+    "ANC-102": "PDF p. 1, Section 2",
+    "ANC-103": "PDF p. 1, Section 3",
+}
+BETWEEN_WORDS = r"(?:\s*<!--[^<>]*-->\s*(?:## )?|\s+)+"
+
+
+def load(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save(path: Path, value: Any) -> None:
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def print_paper(paper: str, path: Path) -> None:
+    """Set the fixture paper as a manuscript under submission: narrow, spaced and numbered."""
+    items: list[tuple[Any, ...]] = []
+    height = 740
+    paragraphs = [re.sub(r"^#+ ", "", part) for part in paper.strip().split("\n\n")]
+    for paragraph in [*paragraphs, "A second parameter ~ plays no role."]:
+        line = ""
+        for word in [*paragraph.split(), None]:
+            if word is not None and len(line) + len(word) < 44:
+                line = f"{line} {word}".strip()
+                continue
+            items.append((110, height, line))
+            line = word or ""
+            height -= 24
+        height -= 10
+    numbers = [(84, item[1], str(index), 8) for index, item in enumerate(items, 1)]
+    make_text_pdf(path, [([*items, *numbers], "")], symbol="β")
+
+
+def build_review(root: Path) -> Path:
+    """The valid fixture review, with its Markdown manuscript replaced by an ingested PDF."""
+    review = root / "review"
+    shutil.copytree(FIXTURE, review)
+    evidence = review / "evidence"
+    paper = (review / "synthetic-paper.md").read_text(encoding="utf-8")
+    old_anchors = load(evidence / "source-manifest.json")["anchors"]
+    print_paper(paper, root / "paper.pdf")
+    subprocess.run(
+        [
+            sys.executable, str(SCRIPTS / "pdf_ingestion.py"), "ingest", str(root / "paper.pdf"), str(review),
+            "--review-id", "synthetic-valid-001", "--source-id", "SRC-01", "--ocr", "never", "--dpi", "150",
+            "--semantic-backend", "none",
+        ],
+        check=True, capture_output=True,
+    )
+    package = evidence / "pdf-ingestion" / "SRC-01"
+    markdown = (package / "manuscript.md").read_text(encoding="utf-8")
+    manifest = load(package / "source-manifest.generated.json")
+    scope_id = next(row["id"] for row in manifest["anchors"] if row["kind"] == "scope")
+    replacements = {'"ANC-03"': f'"{scope_id}"', "synthetic-paper.md": manifest["sources"][0]["path"]}
+    for anchor in old_anchors:
+        if anchor["kind"] == "scope":
+            continue
+        words = [word for word in paper[anchor["start_char"]:anchor["end_char"]].split() if word.strip("#")]
+        found = re.search(BETWEEN_WORDS.join(map(re.escape, words)), markdown)
+        assert found, anchor["id"]
+        same_span = [
+            row["id"] for row in manifest["anchors"]
+            if (row["start_char"], row["end_char"]) == found.span()
+        ]
+        manifest["anchors"] = [row for row in manifest["anchors"] if row["id"] not in same_span]
+        manifest["anchors"].append({
+            "id": anchor["id"], "source_id": "SRC-01", "kind": "text_span",
+            "start_char": found.start(), "end_char": found.end(),
+            "content_sha256": hashlib.sha256(found.group(0).encode("utf-8")).hexdigest(),
+            "locator": LOCATORS[anchor["id"]],
+        })
+        for field in ("locator", "first_use"):
+            replacements[f'"{field}": "{anchor["locator"]}"'] = f'"{field}": "{LOCATORS[anchor["id"]]}"'
+    save(evidence / "source-manifest.json", manifest)
+    for name in (
+        "evidence/analytical-audit.json", "evidence/candidates.json", "evidence/claims.json",
+        "evidence/coverage.json", "evidence/writing.json", "findings.json", "run.json",
+    ):
+        text = (review / name).read_text(encoding="utf-8")
+        for before, after in replacements.items():
+            text = text.replace(before, after)
+        (review / name).write_text(text, encoding="utf-8")
+    run = load(review / "run.json")
+    run["assessment_boundary"]["sources"][0]["sha256"] = manifest["sources"][0]["sha256"]
+    save(review / "run.json", run)
+
+    coverage = load(evidence / "coverage.json")
+    coverage["source_inventory"] = []
+    save(evidence / "coverage.json", coverage)
+    proposal = propose_source_inventory.propose(review, "SRC-01", "paper")
+    manifest["anchors"].extend(proposal["anchors_to_add"])
+    save(evidence / "source-manifest.json", manifest)
+    coverage["source_inventory"] = proposal["source_inventory_rows_to_add"]
+    coverage["units"][0]["anchor_ids"] = [row["id"] for row in manifest["anchors"]]
+    save(evidence / "coverage.json", coverage)
+
+    claims = load(evidence / "claims.json")
+    inventory = claims["terminology_inventory"]
+    block = next(row for row in load(package / "ingestion.json")["blocks"] if "β" in row["raw_text"])
+    anchor_id = next(row["id"] for row in manifest["anchors"] if row["start_char"] == block["markdown_start"])
+    inventory["candidates"].append({
+        "id": "TRM-CAND-05", "source_id": "SRC-01", "candidate": "β", "codepoints": ["U+03B2"],
+        "occurrence_anchor_ids": [anchor_id], "disposition": "non_load_bearing", "term_id": None,
+        "first_use_anchor_id": anchor_id, "definition_anchor_ids": [], "definition_absence_anchor_ids": [],
+        "reason": "The paper names this parameter once and says that it plays no role.",
+    })
+    inventory["sources"][0]["method"] = "pdf_ingestion"
+    inventory["sources"][0]["candidate_ids"].append("TRM-CAND-05")
+    save(evidence / "claims.json", claims)
+    (review / "synthetic-paper.md").unlink()
+    (review / "finalization.json").unlink()
+    refresh_reports(review)
+    return review
+
+
+def refresh_reports(review: Path) -> None:
+    for script in ("generate_coverage.py", "generate_reports.py"):
+        subprocess.run([sys.executable, str(SCRIPTS / script), str(review)], check=True, capture_output=True)
+
+
+def review_errors(review: Path) -> list[str]:
+    return [row for row in validate_review.validate_review(review) if "finalization.json" not in row]
+
+
+@unittest.skipUnless(compatible_pdf_runtime(), "Poppler and the core PDF packages are required")
+class PdfSourceReviewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.workspace = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.workspace.cleanup)
+        cls.base = build_review(Path(cls.workspace.name))
+
+    def review(self) -> Path:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        target = Path(workspace.name) / "review"
+        shutil.copytree(self.base, target)
+        return target
+
+    def test_full_review_of_a_line_numbered_pdf_is_valid(self) -> None:
+        # Its quotations run over several blocks, its terminology map holds an
+        # economic term, and its locators name sections the block anchors do not.
+        self.assertEqual(review_errors(self.base), [])
+        manifest = load(self.base / "evidence" / "source-manifest.json")
+        markdown = (self.base / manifest["sources"][0]["extraction"]["path"]).read_text(encoding="utf-8")
+        anchor = next(row for row in manifest["anchors"] if row["id"] == "ANC-01")
+        self.assertIn("<!--", markdown[anchor["start_char"]:anchor["end_char"]])
+
+    def test_report_prints_the_sentence_without_markers(self) -> None:
+        report = (self.base / "report.md").read_text(encoding="utf-8")
+        self.assertIn("The equilibrium action is unique for every parameter value.", report)
+        self.assertNotIn("SRC-01-PDF-B", report)
+
+    def test_markers_copied_into_a_quotation_are_accepted_and_never_printed(self) -> None:
+        review = self.review()
+        manifest = load(review / "evidence" / "source-manifest.json")
+        markdown = (review / manifest["sources"][0]["extraction"]["path"]).read_text(encoding="utf-8")
+        anchor = next(row for row in manifest["anchors"] if row["id"] == "ANC-01")
+        findings = load(review / "findings.json")
+        row = next(
+            row for finding in findings["findings"] for row in finding["evidence"] if row["anchor_id"] == "ANC-01"
+        )
+        row["content"] = markdown[anchor["start_char"]:anchor["end_char"]]
+        self.assertIn("<!--", row["content"])
+        save(review / "findings.json", findings)
+        refresh_reports(review)
+        self.assertEqual(review_errors(review), [])
+        self.assertNotIn("SRC-01-PDF-B", (review / "report.md").read_text(encoding="utf-8"))
+
+    def test_a_changed_word_in_a_quotation_across_blocks_is_an_error(self) -> None:
+        review = self.review()
+        findings = load(review / "findings.json")
+        row = next(
+            row for finding in findings["findings"] for row in finding["evidence"] if row["anchor_id"] == "ANC-01"
+        )
+        row["content"] = row["content"].replace("every", "each")
+        save(review / "findings.json", findings)
+        self.assertTrue(any("not verbatim" in error for error in review_errors(review)))
+
+    def test_symbol_without_a_row_is_named(self) -> None:
+        review = self.review()
+        claims = load(review / "evidence" / "claims.json")
+        inventory = claims["terminology_inventory"]
+        inventory["candidates"].pop()
+        inventory["sources"][0]["candidate_ids"].remove("TRM-CAND-05")
+        save(review / "evidence" / "claims.json", claims)
+        errors = [error for error in review_errors(review) if "terminology source" in error]
+        self.assertEqual(errors, [
+            "PDF terminology source SRC-01 has no candidate row for 1 symbol(s) of the ingestion: β",
+        ])
+
+    def test_location_that_contradicts_its_anchor_names_both(self) -> None:
+        review = self.review()
+        findings = load(review / "findings.json")
+        row = next(
+            row for finding in findings["findings"] for row in finding["evidence"] if row["anchor_id"] == "ANC-01"
+        )
+        row["locator"]["section"] = "4"
+        save(review / "findings.json", findings)
+        errors = [error for error in review_errors(review) if "does not reconcile to anchor ANC-01" in error]
+        self.assertTrue(errors)
+        self.assertIn("section '4'", errors[0])
+        self.assertIn("'PDF p. 1, Section 3, paragraph 1'", errors[0])
+
+
+class PdfSourceTextTests(unittest.TestCase):
+    PASSAGE = (
+        "We find that the effect is\n\n"
+        "<!-- SRC-01-PDF-B0007; page=3; bbox=300,740,306,750; method=pdf_text_layer; kind=header_footer -->\n\n3\n\n"
+        "<!-- PDF page 4 -->\n\n"
+        "<!-- SRC-01-PDF-B0008; page=4; bbox=72,72,300,84; method=pdf_text_layer -->\n\n"
+        "concentrated in small firms."
+    )
+
+    def test_sentence_continues_across_a_page_break(self) -> None:
+        sentence = "We find that the effect is concentrated in small firms."
+        self.assertTrue(source_text.matches_source_text(sentence, self.PASSAGE))
+        self.assertEqual(" ".join(source_text.drop_pdf_markers(self.PASSAGE).split()), sentence)
+
+    def test_text_between_the_two_halves_must_be_quoted(self) -> None:
+        passage = self.PASSAGE.replace("; kind=header_footer", "").replace("\n\n3\n\n", "\n\n1 See Table A2.\n\n")
+        self.assertFalse(source_text.matches_source_text(
+            "We find that the effect is concentrated in small firms.", passage,
+        ))
+
+    def test_passage_inside_one_block_must_match_exactly(self) -> None:
+        self.assertTrue(source_text.matches_source_text("small firms\nadjust", "small firms\nadjust"))
+        self.assertFalse(source_text.matches_source_text("small firms adjust", "small firms\nadjust"))
+
+
+class LocatorAgreementTests(unittest.TestCase):
+    INGESTED = "PDF p. 7, bbox 110.854,125.806,120.538,141.093, block SRC-01-PDF-B0004"
+
+    def conflict(self, field: str, value: Any, locator: str) -> bool:
+        return validate_review.locator_field_conflicts(field, value, locator)
+
+    def test_a_page_anchor_accepts_any_section_but_not_another_page(self) -> None:
+        for field, value in (("section", "3"), ("section", "Abstract"), ("paragraph", "2"), ("equation", "7"), ("page", 7)):
+            self.assertFalse(self.conflict(field, value, self.INGESTED), (field, value))
+        self.assertTrue(self.conflict("page", 8, self.INGESTED))
+
+    def test_the_same_place_written_differently_agrees(self) -> None:
+        for field, value, locator in (
+            ("section", "Section 3", "Section 3, paragraph 1"),
+            ("section", "3", "Section 3.2, paragraph 1"),
+            ("section", "Abstract", "Abstract, paragraph 1"),
+            ("section", "Appendix A.2", "Appendix A.2, paragraph 1"),
+            ("section", "4.1 Identification", "PDF p. 12, Section 4.1, paragraph 2"),
+            ("section", "Results", "Section 5, paragraph 2"),
+            ("equation", "7", "Section 4.2, Equation (7)"),
+            ("equation", "(A.2)", "Appendix A, Eq. A.2"),
+            ("page", 5, "PDF pp. 5-6, Section 2"),
+        ):
+            self.assertFalse(self.conflict(field, value, locator), (field, value, locator))
+
+    def test_a_different_place_conflicts(self) -> None:
+        for field, value, locator in (
+            ("section", "4", "Section 3.2, paragraph 1"),
+            ("section", "3.2", "Section 3, paragraph 1"),
+            ("section", "Abstract", "Introduction, paragraph 1"),
+            ("section", "Appendix B", "Appendix A.2, paragraph 1"),
+            ("equation", "8", "Section 4.2, Equation (7)"),
+            ("paragraph", "1", "Section 3, paragraph 12"),
+            ("page", 1, "PDF p. 12"),
+        ):
+            self.assertTrue(self.conflict(field, value, locator), (field, value, locator))
+
+
+if __name__ == "__main__":
+    unittest.main()
