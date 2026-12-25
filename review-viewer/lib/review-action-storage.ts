@@ -58,6 +58,27 @@ export function keptActionCopyPrefix(reviewId: string) {
   return `review-desk:kept:${encodeURIComponent(reviewId)}:`;
 }
 
+/**
+ * The browser's storage, or an empty stand-in that refuses writes when the
+ * browser blocks storage. The review then still opens, and the first decision
+ * reports that it could not be saved instead of being dropped silently.
+ */
+export function browserActionStorage(
+  open: () => ReviewActionStorage = () => window.localStorage,
+): ReviewActionStorage {
+  try {
+    return open();
+  } catch {
+    return {
+      length: 0,
+      key: () => null,
+      getItem: () => null,
+      setItem: () => { throw new Error("this browser blocks local storage"); },
+      removeItem: () => undefined,
+    };
+  }
+}
+
 function storageKeys(storage: ReviewActionStorage) {
   const keys: string[] = [];
   for (let index = 0; index < storage.length; index += 1) {
@@ -450,6 +471,29 @@ export function openBrowserReviewActions(
     }
   } catch { /* storage is full or unavailable; the next save tries again and reports it */ }
   return { ...restored, warning, baseline };
+}
+
+/**
+ * Decide how an open tab follows the others after storage changed.
+ *
+ * "combine": another tab saved something. "stop_saving": the saved actions were
+ * cleared elsewhere while this tab still holds some. Its next save would bring
+ * back notes the author just removed, whether or not they were also exported.
+ * "start_over": they were cleared and this tab holds nothing.
+ */
+export function followSavedActions(
+  storage: ReviewActionStorage,
+  current: { review_id: string; review_fingerprint: string },
+  tab: {
+    baseline: StoredActionBaseline;
+    entries: Readonly<Record<string, ReviewActionEntry>>;
+    draft_notes: Readonly<Record<string, string>>;
+  },
+): "unchanged" | "combine" | "stop_saving" | "start_over" {
+  const stored = storage.getItem(reviewActionStorageKey(current.review_id, current.review_fingerprint));
+  if (stored === tab.baseline.raw) return "unchanged";
+  if (stored !== null) return "combine";
+  return Object.keys(tab.entries).length || Object.keys(tab.draft_notes).length ? "stop_saving" : "start_over";
 }
 
 /** Delete every browser-side action snapshot for one review, including legacy formats. */

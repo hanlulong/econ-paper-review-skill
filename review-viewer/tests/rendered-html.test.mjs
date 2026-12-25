@@ -77,6 +77,11 @@ test("ships the evidence-first interaction model", async () => {
   const sessionStorageControl = workspace.slice(workspace.indexOf('aria-pressed={persistenceMode === "session"}'), workspace.indexOf('className="danger-text"'));
   assert.doesNotMatch(sessionStorageControl, /clearBrowserReviewActions|localStorage\.removeItem/);
   assert.match(sessionStorageControl, /Existing browser snapshots are unchanged/);
+  // Every read and write of saved actions survives a browser that blocks storage.
+  assert.doesNotMatch(workspace, /(?:Actions|ActionSnapshot|ActionCopies)\(window\.localStorage/);
+  // Clearing one review stops saving for that review only, not for the next one opened in the tab.
+  const adoptSavedActions = workspace.slice(workspace.indexOf("const adoptSavedActions"), workspace.indexOf("const hasUnsavedActions"));
+  assert.match(adoptSavedActions, /savingStoppedByClear\.current\) \{[\s\S]*persistenceModeRef\.current = "local";[\s\S]*openBrowserReviewActions/);
   assert.match(workspace, /missing-exhibit/);
   assert.match(workspace, /source-manifest\.json/);
   assert.match(workspace, /exactAnchorExcerpt\(manuscript, activeSourceAnchor, sha256Hex\)/);

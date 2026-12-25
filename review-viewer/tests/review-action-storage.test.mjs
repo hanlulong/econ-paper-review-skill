@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  browserActionStorage,
   clearBrowserReviewActions,
   EMPTY_ACTION_BASELINE,
+  followSavedActions,
   listKeptActionCopies,
   openBrowserReviewActions,
   persistBrowserReviewActions,
@@ -418,6 +420,37 @@ test("an unchanged tab does not bring back actions that were cleared elsewhere",
   assert.equal(stored(storage)["ITEM-01"].user_priority, "P0");
 });
 
+test("an open tab stops saving when its review is cleared elsewhere, even after an export", () => {
+  const storage = new MemoryStorage();
+  const follow = (tab, draft_notes = {}) => followSavedActions(storage, REVIEW, { baseline: tab.baseline, entries: tab.entries, draft_notes });
+  const empty = new Tab(storage);
+  const holder = new Tab(storage).act("ITEM-01", { response_note: "Private note." }, "2026-07-12T10:00:00Z");
+  holder.save();
+  assert.equal(follow(holder), "unchanged");
+  assert.equal(follow(empty), "combine");
+  empty.save();
+
+  clearBrowserReviewActions(storage, "review-tabs");
+  // What was exported does not matter: saving again would bring the cleared note back.
+  assert.equal(follow(holder), "stop_saving");
+  const blank = { baseline: { raw: "{}", entries: {} }, entries: {} };
+  assert.equal(follow(blank, { "ITEM-01": "Half a sentence" }), "stop_saving");
+  assert.equal(follow(blank), "start_over");
+});
+
+test("a browser that blocks storage still opens the review and reports the first unsaved decision", () => {
+  const blocked = browserActionStorage(() => { throw new Error("SecurityError"); });
+  const tab = new Tab(blocked);
+  assert.deepEqual([tab.entries, tab.opened.warning], [{}, ""]);
+  assert.equal(tab.save().persisted, true, "nothing to save yet");
+  tab.act("ITEM-01", { reviewed: true }, "2026-07-12T10:00:00Z");
+  assert.throws(() => tab.save(), /blocks local storage/);
+  assert.equal(tab.entries["ITEM-01"].reviewed, true);
+  assert.equal(clearBrowserReviewActions(blocked, "review-tabs"), 0);
+  const storage = new MemoryStorage();
+  assert.equal(browserActionStorage(() => storage), storage);
+});
+
 function round(review_fingerprint, finding_ids = REVIEW.finding_ids) {
   return { review_id: "review-tabs", review_fingerprint, finding_ids };
 }
@@ -478,6 +511,7 @@ test("saved actions this version cannot read are copied aside before anything re
 
   const tab = new Tab(storage);
   assert.match(tab.opened.warning, /left untouched.*Download kept copies/);
+  assert.equal(listKeptActionCopies(storage, "review-tabs").length, 1, "the copy the warning offers must exist at once");
   tab.save();
   assert.equal(storage.getItem(key), future, "opening the review must leave the unreadable data alone");
 

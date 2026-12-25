@@ -16,12 +16,13 @@ import {
   type ReviewActionEvent,
 } from "../lib/review-actions";
 import {
+  browserActionStorage,
   clearBrowserReviewActions,
   EMPTY_ACTION_BASELINE,
+  followSavedActions,
   keptActionCopyPrefix,
   listKeptActionCopies,
   openBrowserReviewActions,
-  reviewActionStorageKey,
   saveBrowserReviewActionSnapshot,
   type StoredActionBaseline,
 } from "../lib/review-action-storage";
@@ -814,6 +815,8 @@ export function ReviewWorkspace() {
   const localStateRef = useRef<LocalState>({});
   const noteDraftsRef = useRef<Record<string, string>>({});
   const persistenceModeRef = useRef<"local" | "session">("local");
+  /** Saving stopped because this review's saved actions were cleared, not because the author chose tab-only. */
+  const savingStoppedByClear = useRef(false);
   const persistenceContextRef = useRef<{
     reviewId: string;
     reviewFingerprint: string;
@@ -850,7 +853,7 @@ export function ReviewWorkspace() {
     if (!context) return false;
     const draftSnapshot = noteDraftsRef.current;
     try {
-      const result = saveBrowserReviewActionSnapshot(window.localStorage, {
+      const result = saveBrowserReviewActionSnapshot(browserActionStorage(), {
         persistence_mode: persistenceModeRef.current,
         source_review_id: context.reviewId,
         source_review_fingerprint: context.reviewFingerprint,
@@ -871,7 +874,7 @@ export function ReviewWorkspace() {
       }
       if (result.conflict_finding_ids.length) {
         setTabConflictIds((known) => Array.from(new Set([...known, ...result.conflict_finding_ids])));
-        setKeptCopyCount(listKeptActionCopies(window.localStorage, context.reviewId).length);
+        setKeptCopyCount(listKeptActionCopies(browserActionStorage(), context.reviewId).length);
       }
       if (!result.persisted) return false;
       if (persistenceWarningRef.current) {
@@ -895,7 +898,13 @@ export function ReviewWorkspace() {
   const adoptSavedActions = useCallback((nextLedger: Ledger, reviewFingerprint: string, nextRun: Run) => {
     const reviewId = nextLedger.review_id;
     const sourceManuscripts = privacySafeSourceManuscripts(nextRun.assessment_boundary?.sources || []);
-    const opened = openBrowserReviewActions(window.localStorage, {
+    if (savingStoppedByClear.current) {
+      // Clearing concerned the earlier review only. Decisions on this one are saved again.
+      savingStoppedByClear.current = false;
+      persistenceModeRef.current = "local";
+      setPersistenceMode("local");
+    }
+    const opened = openBrowserReviewActions(browserActionStorage(), {
       review_id: reviewId,
       review_fingerprint: reviewFingerprint,
       finding_ids: nextLedger.findings.map((finding) => finding.id),
@@ -909,7 +918,7 @@ export function ReviewWorkspace() {
     setHandoffWarning(opened.warning);
     setStorageNotice("");
     setTabConflictIds([]);
-    setKeptCopyCount(listKeptActionCopies(window.localStorage, reviewId).length);
+    setKeptCopyCount(listKeptActionCopies(browserActionStorage(), reviewId).length);
     return opened;
   }, [replaceNoteDrafts]);
 
@@ -1196,16 +1205,21 @@ export function ReviewWorkspace() {
     const followOtherTabs = () => {
       const context = persistenceContextRef.current;
       if (!context || persistenceModeRef.current !== "local") return;
-      const stored = window.localStorage.getItem(reviewActionStorageKey(context.reviewId, context.reviewFingerprint));
-      if (stored === context.baseline.raw) return;
-      if (stored !== null) {
+      const next = followSavedActions(
+        browserActionStorage(),
+        { review_id: context.reviewId, review_fingerprint: context.reviewFingerprint },
+        { baseline: context.baseline, entries: localStateRef.current, draft_notes: noteDraftsRef.current },
+      );
+      if (next === "unchanged") return;
+      if (next === "combine") {
         flushBrowserActions();
         return;
       }
       context.baseline = EMPTY_ACTION_BASELINE;
       setKeptCopyCount(0);
       setTabConflictIds([]);
-      if (!hasUnsavedActions()) return;
+      if (next === "start_over") return;
+      savingStoppedByClear.current = true;
       persistenceModeRef.current = "session";
       setPersistenceMode("session");
       setPersistenceState("idle");
@@ -1214,8 +1228,8 @@ export function ReviewWorkspace() {
     const onStorage = (event: StorageEvent) => {
       const context = persistenceContextRef.current;
       if (context && event.newValue !== null && event.key?.startsWith(keptActionCopyPrefix(context.reviewId))) {
-        setKeptCopyCount(listKeptActionCopies(window.localStorage, context.reviewId).length);
-        if (event.key.includes(":other-tab:")) {
+        setKeptCopyCount(listKeptActionCopies(browserActionStorage(), context.reviewId).length);
+        if (event.key.includes(":other-tab:") && persistenceModeRef.current === "local") {
           setStorageNotice("A comment was changed in two tabs at once. The version saved last is shown, and the other one was kept. To see it, open the menu and choose Download kept copies.");
         }
       }
@@ -1235,7 +1249,7 @@ export function ReviewWorkspace() {
       window.removeEventListener("storage", onStorage);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [flushBrowserActions, hasUnsavedActions]);
+  }, [flushBrowserActions]);
 
   useEffect(() => {
     // Ask before leaving only while work exists in this tab alone. A permanent
@@ -2151,7 +2165,7 @@ export function ReviewWorkspace() {
   /** Hand back action snapshots that were set aside instead of being overwritten. */
   function downloadKeptCopies() {
     if (!ledger) return;
-    const copies = listKeptActionCopies(window.localStorage, ledger.review_id).map(({ reason, kept_at, text }) => {
+    const copies = listKeptActionCopies(browserActionStorage(), ledger.review_id).map(({ reason, kept_at, text }) => {
       let content: unknown = text;
       try { content = parseStrictJson(text); } catch { /* hand back unreadable text exactly as it was stored */ }
       return {
@@ -2568,6 +2582,7 @@ export function ReviewWorkspace() {
             <div className="privacy-controls" role="group" aria-label="Browser storage for actions">
               <strong>Action storage</strong>
               <button aria-pressed={persistenceMode === "local"} onClick={() => {
+                savingStoppedByClear.current = false;
                 persistenceModeRef.current = "local";
                 setPersistenceMode("local");
                 persistenceWarningRef.current = "";
@@ -2578,6 +2593,7 @@ export function ReviewWorkspace() {
                 showActionNotice("Actions will be saved in this browser after changes.");
               }}>Save in this browser</button>
               <button aria-pressed={persistenceMode === "session"} onClick={() => {
+                savingStoppedByClear.current = false;
                 persistenceModeRef.current = "session";
                 setPersistenceMode("session");
                 persistenceWarningRef.current = "";
@@ -2588,9 +2604,11 @@ export function ReviewWorkspace() {
               {keptCopyCount > 0 && <button onClick={downloadKeptCopies}>Download kept copies ({keptCopyCount})</button>}
               <button className="danger-text" onClick={() => {
                 if (!ledger || !window.confirm(`Clear every saved action snapshot for ${ledger.review_id}? The current tab will keep its present actions until closed.`)) return;
-                const removed = clearBrowserReviewActions(window.localStorage, ledger.review_id);
-                window.localStorage.removeItem(`review-desk:queue-order:${ledger.review_id}`);
+                const storage = browserActionStorage();
+                const removed = clearBrowserReviewActions(storage, ledger.review_id);
+                storage.removeItem(`review-desk:queue-order:${ledger.review_id}`);
                 if (persistenceContextRef.current) persistenceContextRef.current.baseline = EMPTY_ACTION_BASELINE;
+                if (persistenceModeRef.current === "local") savingStoppedByClear.current = true;
                 persistenceModeRef.current = "session";
                 setPersistenceMode("session");
                 setPersistenceState("idle");
