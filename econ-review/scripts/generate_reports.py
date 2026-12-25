@@ -2197,21 +2197,17 @@ def render_report(
         context = finding_context(row)
         title = optional_text(row, "title", context) or required_text(row, "issue", context)
         number = numbers.get(str(row.get("id")))
-        lead = f"Comment {number}: {title}" if number else title
-        payoff = optional_text(row.get("fix") or {}, "publishability", f"{context}.fix")
-        return " ".join(["-", f"**{_sentence(lead)}**", *([_sentence(payoff)] if payoff else [])])
+        return f"- **Comment {number}:** {_sentence(title)}" if number else f"- {_sentence(title)}"
 
-    # The comment states the issue. Here the author sees why it is worth the work.
-    key = "Each line says what the repair would achieve."
     if other_rows:
-        lines.extend([key, "", *(issue_line(row) for row in other_rows)])
+        lines.extend(issue_line(row) for row in other_rows)
     else:
         lines.append("No other issue is likely to change the overall assessment.")
     if unlisted:
         lines.extend([
             "",
             "These major comments also need a response, but none is likely to change the assessment by itself:"
-            if other_rows else f"These major comments still need a response. {key}",
+            if other_rows else "These major comments still need a response:",
             "",
             *(issue_line(row) for row in unlisted),
         ])
