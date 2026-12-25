@@ -511,32 +511,39 @@ class ExamplePackageTests(unittest.TestCase):
                 self.assertNotEqual(0, code)
                 self.assertIn(message, output)
 
-    def test_a_contrary_study_read_only_as_an_abstract_reaches_the_report(self) -> None:
+    def test_a_contrary_study_read_only_as_an_abstract_can_be_recorded(self) -> None:
         text = reference("literature-frontier.md")
         rule = next(row for row in text.splitlines() if row.startswith("A candidate read only as an abstract"))
-        written = dict(span.split(": ", 1) for span in backticked(rule) if ": " in span)
-        self.assertEqual(
-            {"relation_type", "assessment_state", "confidence", "materiality", "disposition"}, set(written)
-        )
-        with example("full") as package:
-            with edited(package, "evidence/external-sources.json") as value:
-                audit = value["frontier_audit"]
-                audit["literature_comparisons"].append({
-                    **audit["literature_comparisons"][0],
-                    "id": "LIT-CMP-02", "source_id": "EXT-02", "support_record_ids": ["EXT-02-SUP-01"],
-                    "source_contribution": "The abstract, the only part read, states the opposite result.",
-                    **{key: written[key] for key in ("relation_type", "assessment_state", "confidence")},
-                })
-                audit["candidate_screening"][1].update(
-                    comparison_ids=["LIT-CMP-02"], materiality_effect="changes_interpretation",
-                    recommended_actions=["compare_directly"], recommended_insertion_anchor_ids=["ANC-01"],
-                    recommended_change="Discuss this study.",
-                    **{key: written[key] for key in ("materiality", "disposition")},
-                )
-            code, output = preflight(package)
-            self.assertEqual(0, code, output)
-            self.assertEqual(0, run_script("generate_reports.py", package)[0])
-            self.assertIn("the only part read, states the opposite result", (package / "report.md").read_text(encoding="utf-8"))
+        self.assertIn("also add a `contradictory_result` comparison, with `confidence` no higher than `medium`", rule)
+        self.assertIn("list it in the `comparison_ids` of the screening row", rule)
+        boundary = {
+            "reason": "source_access_incomplete", "affected_scope": "One earlier study.",
+            "impact": "Its method was not checked.", "completion_condition": "Read the full text.",
+        }
+        for confidence, accepted in (("medium", True), ("high", False)):
+            with self.subTest(confidence=confidence), example("full") as package:
+                with edited(package, "evidence/external-sources.json") as value:
+                    audit = value["frontier_audit"]
+                    audit["literature_comparisons"].append({
+                        **audit["literature_comparisons"][0], "id": "LIT-CMP-02", "source_id": "EXT-02",
+                        "support_record_ids": ["EXT-02-SUP-01"], "relation_type": "contradictory_result",
+                        "assessment_state": "supported", "confidence": confidence,
+                        "source_contribution": "The study finds the opposite result.",
+                    })
+                    screening = audit["candidate_screening"][1]
+                    screening.update(
+                        comparison_ids=["LIT-CMP-02"], materiality="unresolved", disposition="unresolved",
+                        citation_status="unknown", recommended_actions=["resolve_access"],
+                    )
+                    audit["search_closure"]["unresolved_candidate_ids"] = [screening["id"]]
+                    for row in (audit, audit["search_closure"]):
+                        row.update(status="bounded", boundary=boundary)
+                with edited(package, "run.json") as run:
+                    run["stage_status"]["frontier"] = "bounded"
+                code, output = preflight(package)
+                self.assertEqual(accepted, code == 0, output)
+                if not accepted:
+                    self.assertIn("requires full-text support for a high-confidence", output)
 
     def test_a_short_literature_search_is_recorded_as_bounded(self) -> None:
         text = reference("literature-frontier.md")
