@@ -42,7 +42,7 @@ These fields are printed too:
 |---|---|
 | `related_locations` | the plan, after the place in the heading |
 | `fix.patch` | only the plan: `before` is the paper's present text and `after` the new one. A comment that mentions "the suggested title" must give the title itself |
-| `fix.claim_narrowing_alternative` | only the plan, and only where narrowing the claim is the repair: the narrower claim, as a sentence for the paper; `null` when no claim is at stake |
+| `fix.claim_narrowing_alternative` | only the plan, and only where narrowing the claim is the repair and `fix.patch` is `null`: the narrower claim, as a sentence for the paper; `null` when no claim is at stake |
 | `fix.effort`, `fix.dependencies` | only the plan; a dependency appears as the comment it names |
 | `rationale`, then `upgrade_condition` (`synthesis.json`) | the opening, for each principal concern: full sentences, the second an instruction that says what to do |
 | `claim_text`, `assessment_note`, `fair_restatement` (`external-sources.json`) | the literature section. `claim_text` is the claim itself in the paper's words, without a lead-in such as "The manuscript presents" |

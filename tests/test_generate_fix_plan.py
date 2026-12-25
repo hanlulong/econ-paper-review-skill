@@ -284,16 +284,16 @@ class GenerateFixPlanTests(unittest.TestCase):
 
     def test_plan_prints_the_narrower_claim_only_where_it_is_the_repair(self) -> None:
         claim = "Describe the joint effect."
-        patch = {"before": "The rule lowers debt.", "after": "In short, describe the joint effect."}
+        patch = {"before": "The rule lowers debt.", "after": "The rule and the purchases together lower debt."}
         for repairability, strategy, change, printed in (
-            ("claim_narrowing", "clarify_or_disclose", {}, True),
-            ("within_current_design", "narrow_claim", {}, True),
+            ("claim_narrowing", "clarify_or_disclose", {"patch": None}, True),
+            ("within_current_design", "narrow_claim", {"patch": None}, True),
             # Beside another repair, the sentence describes results that may still change.
-            ("within_current_design", "correct_error", {}, False),
-            ("additional_analysis", "add_analysis", {}, False),
-            # The item gives it already.
+            ("within_current_design", "correct_error", {"patch": None}, False),
+            ("additional_analysis", "add_analysis", {"patch": None}, False),
+            # The item gives it already, if in other words.
             ("claim_narrowing", "narrow_claim", {"patch": patch}, False),
-            ("claim_narrowing", "narrow_claim", {"what": claim}, False),
+            ("claim_narrowing", "narrow_claim", {"what": claim, "patch": None}, False),
         ):
             def update(row: dict) -> None:
                 row.update(repairability=repairability)

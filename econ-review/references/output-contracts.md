@@ -421,7 +421,7 @@ For each item include:
 - `Where`: the displayed location and every readable entry of `related_locations`;
 - `Action`: `minimum_repair`. The comment prints `minimum_repair` and then `fix.how`, so a reference in `fix.how` such as "the first option" must point into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
 - `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it. Keep `fix.patch` null when the right wording depends on a result that is not known yet;
-- `Narrower claim`: `fix.claim_narrowing_alternative`, only where narrowing the claim is the repair (`fix.strategy` is `narrow_claim` or `repairability` is `claim_narrowing`) and neither `Action` nor `Replace` gives it already;
+- `Narrower claim`: `fix.claim_narrowing_alternative`, only where narrowing the claim is the repair (`fix.strategy` is `narrow_claim` or `repairability` is `claim_narrowing`) and the item has no `Replace` line and does not say it in `Action` already;
 - prerequisite items, following the computation: a repair that reports results of a new solution or estimate depends on the item that changes it. An error that can be corrected now has no prerequisite, even if later analysis may change the number again; say so in `fix.how`;
 - estimated effort (`minutes`, `hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
 - decisive completion evidence;

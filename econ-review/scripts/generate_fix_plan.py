@@ -275,17 +275,20 @@ def narrows_the_claim(row: dict[str, Any]) -> bool:
     return row.get("repairability") == "claim_narrowing" or row["fix"].get("strategy") == "narrow_claim"
 
 
-def narrower_claim(row: dict[str, Any], given: str) -> str:
-    """Give the narrower claim where it is the repair, unless the text *given* above it has it.
+def narrower_claim(row: dict[str, Any], action: str) -> str:
+    """Give the narrower claim where it is the repair, unless the item has it already.
 
     Beside another repair, the sentence would describe results that this repair
-    or another comment may still change, so it stays in findings.json.
+    or another comment may still change, so it stays in findings.json. Beside a
+    replacement, it would be a second text for the same claim.
     """
     def plain(text: str) -> str:
         return " ".join(re.findall(r"\w+", text.casefold()))
 
     claim = " ".join(str(row["fix"].get("claim_narrowing_alternative") or "").split())
-    return claim if narrows_the_claim(row) and plain(claim) not in plain(given) else ""
+    if not narrows_the_claim(row) or row["fix"].get("patch") or plain(claim) in plain(action):
+        return ""
+    return claim
 
 
 def feasibility_text(row: dict[str, Any]) -> str:
@@ -402,9 +405,7 @@ def render(review_dir: Path) -> str:
         )
         if finding_id not in listed_copyedits:
             replacements[finding_id] = replacement_text(fix, actions[finding_id])
-        narrower_claims[finding_id] = narrower_claim(
-            row, f"{actions[finding_id]} {replacements.get(finding_id, '')}",
-        )
+        narrower_claims[finding_id] = narrower_claim(row, actions[finding_id])
 
     target = run.get("target") if isinstance(run.get("target"), dict) else {}
     venue = target_label(target)
