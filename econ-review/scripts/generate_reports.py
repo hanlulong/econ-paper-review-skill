@@ -652,7 +652,14 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
     locator = displayed.get("locator")
     if not isinstance(locator, dict):
         raise ValueError(f"{context}.evidence[0].locator must be an object")
-    location = locator.get("section") or locator.get("exhibit") or locator.get("file") or "Manuscript"
+    page = locator.get("page")
+    location = (
+        locator.get("section")
+        or locator.get("exhibit")
+        or (f"p. {page}" if page is not None else None)
+        or locator.get("file")
+        or "Manuscript"
+    )
     if not isinstance(location, str):
         raise ValueError(f"{context}.evidence[0].locator values must be strings")
     location = reader_facing_locator(

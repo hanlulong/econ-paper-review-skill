@@ -986,6 +986,14 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertIn("Section 3.4 — sample exclusions:", heading)
         self.assertEqual(heading.count(":"), 1)
 
+    def test_heading_falls_back_to_the_page_before_the_file(self) -> None:
+        # Text of an ingested PDF often has a page and a file but no section.
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        row = json.loads(json.dumps(ledger["findings"][0]))
+        locator = {key: None for key in row["evidence"][0]["locator"]}
+        row["evidence"][0]["locator"] = {**locator, "page": 12, "file": "evidence/source/original.pdf"}
+        self.assertIn(" p. 12: ", MODULE.detail_block(1, row).splitlines()[0])
+
     def test_reviewer_observation_renders_without_internal_label_or_quote(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         row = json.loads(json.dumps(ledger["findings"][0]))

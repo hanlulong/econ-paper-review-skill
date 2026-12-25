@@ -2330,6 +2330,84 @@ def validate_exact_source_binding(
     return anchor_id
 
 
+_LOCATOR_NUMBER = r"[A-Z]?\.?\d+(?:\.\d+)*[a-z]?"
+_LOCATOR_WORDS = {
+    "page": r"(?:pages?|pp?\.?)",
+    "paragraph": r"(?:paragraphs?|paras?\.?|¶+)",
+    "equation": r"(?:equations?|eqs?\.?)",
+}
+
+
+def _locator_numbers(field: str, text: str) -> set[str]:
+    """Numbers a locator states for one field, with ranges written out."""
+    numbers: set[str] = set()
+    item = rf"\(?{_LOCATOR_NUMBER}\)?"
+    joiner = r"\s*(?:[-–,&]|to|and)\s*"
+    for match in re.finditer(
+        rf"(?<![A-Za-z])(?i:{_LOCATOR_WORDS[field]})\s*({item}(?:{joiner}{item})*)(?![A-Za-z0-9.]*[A-Za-z0-9])", text,
+    ):
+        run = match.group(1)
+        numbers.update(value.casefold() for value in re.findall(_LOCATOR_NUMBER, run))
+        for first, last in re.findall(r"(\d+)\)?\s*(?:[-–]|to)\s*\(?(\d+)", run):
+            if int(first) < int(last) <= int(first) + 200:
+                numbers.update(str(value) for value in range(int(first), int(last) + 1))
+    return numbers
+
+
+def _locator_sections(text: str) -> set[str]:
+    """Section numbers and names a locator states."""
+    sections: set[str] = set()
+    for match in re.finditer(r"(?:\b(?i:sections?|sec\.|appendix)|§)\s*([^,;:()]*)", text):
+        label = match.group(1).strip()
+        number = re.match(r"(?:[A-Z]\.?)?\d+(?:\.\d+)*|(?:[A-Z]|[IVX]+)(?:\.\d+)*(?![A-Za-z0-9'’])", label)
+        name = number.group(0) if number else label or ("appendix" if match.group(0)[0] in "Aa" else "")
+        if name:
+            sections.add(name.casefold())
+    for name in ("abstract", "introduction", "conclusion"):
+        if re.search(rf"\b{name}s?\b", text, re.IGNORECASE):
+            sections.add(name)
+    return sections
+
+
+def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool:
+    """Whether a finding's location contradicts the location of its anchor.
+
+    Anchors made by PDF ingestion state only a page, so a section label on a
+    finding has nothing to agree or disagree with there. A field is compared
+    only when the anchor locator states it.
+    """
+    stated = " ".join(str(value).split())
+    anchor = " ".join(anchor_locator.split())
+    if field != "section":
+        numbers = _locator_numbers(field, anchor)
+        prefix = _LOCATOR_WORDS[field]
+        given = set() if not re.match(rf"(?:(?i:{prefix})\s*)?\(?{_LOCATOR_NUMBER}", stated) else (
+            _locator_numbers(field, stated if re.match(rf"(?i:{prefix})\s*\(?[A-Z]?\.?\d", stated) else f"{field} {stated}")
+        )
+        # An anchor on equation 3.2 has always satisfied a finding on "3".
+        return bool(numbers and given) and not any(
+            number == found or found.startswith(number + ".") for number in given for found in numbers
+        )
+    if re.search(r"[A-Za-z]{3}", stated) and stated.casefold() in anchor.casefold():
+        return False
+    found = _locator_sections(anchor)
+    given = _locator_sections(stated) or _locator_sections(f"Section {stated}")
+
+    def numbered(name: str) -> bool:
+        return bool(re.fullmatch(r"(?:[a-z]\.?)?\d+(?:\.\d+)*|[a-z](?:\.\d+)*|[ivx]+(?:\.\d+)*", name))
+
+    def conflicts(mine: str, theirs: str) -> bool:
+        if numbered(mine) and numbered(theirs):
+            return mine != theirs and not theirs.startswith(mine + ".")
+        if numbered(mine) or numbered(theirs):
+            name, number = (theirs, mine) if numbered(mine) else (mine, theirs)
+            # Only these two names say which kind of number the section has.
+            return name == "abstract" or (name == "appendix" and number[0].isdigit())
+        return mine not in theirs and theirs not in mine
+
+    return bool(found and given) and all(conflicts(mine, theirs) for mine in given for theirs in found)
+
+
 def validate_source_evidence_refs(
     raw_refs: Any,
     *,
@@ -2456,27 +2534,14 @@ def validate_source_evidence_refs(
                 anchor_id = next(iter(anchors))
                 anchor = context["anchor_by_id"].get(anchor_id, {})
                 canonical_locator = str(anchor.get("locator", ""))
-                normalized_locator = normalize_source_transcription(canonical_locator)
                 locator = evidence.get("locator")
                 if isinstance(locator, dict):
-                    locator_patterns = {
-                        "section": r"(?:^|\b)section\s+{}(?:\b|$)",
-                        "paragraph": r"(?:^|\b)(?:paragraph|para\.?|¶)\s*{}(?:\b|$)",
-                        "page": r"(?:^|\b)(?:page|p\.?)\s*{}(?:\b|$)",
-                        "equation": r"(?:^|\b)(?:equation|eq\.?)\s*{}(?:\b|$)",
-                    }
-                    for field, pattern in locator_patterns.items():
+                    for field in ("section", "paragraph", "page", "equation"):
                         value = locator.get(field)
-                        if value is None:
-                            continue
-                        normalized_value = normalize_source_transcription(str(value))
-                        if not re.search(
-                            pattern.format(re.escape(normalized_value)),
-                            normalized_locator,
-                            re.IGNORECASE,
-                        ):
+                        if value is not None and locator_field_conflicts(field, value, canonical_locator):
                             errors.append(
-                                f"{ref_label} finding locator {field} does not reconcile to anchor {anchor_id}"
+                                f"{ref_label} finding locator {field} {value!r} on evidence {record_id} does not "
+                                f"reconcile to anchor {anchor_id}, whose locator is {canonical_locator!r}"
                             )
                     file_value = locator.get("file")
                     source = context["source_by_id"].get(anchor.get("source_id"), {})
