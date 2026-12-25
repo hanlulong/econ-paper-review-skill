@@ -1237,12 +1237,15 @@ class GenerateReportsTests(unittest.TestCase):
             ({"section": "Table 1"}, "Table 10 is cut off", "Table 1: Table 10 is cut off"),
             ({"page": 7}, "The figure has no units", "p. 7: The figure has no units"),
             ({}, "The figure has no units", "Manuscript: The figure has no units"),
+            ({}, "The paper studies another rule", "Title: The paper studies another rule", ["Title", "Section 2"]),
+            # Another first place need not be where the evidence sits.
+            ({}, "The figure has no unit label", "Manuscript: The figure has no unit label", ["Section 2", "Title"]),
             # A label that carries ingestion data is left out when the section is enough.
             ({"section": "4.2", "exhibit": "PDF-B0012"}, "The figure has no units", "Section 4.2: The figure has no units"),
         )
-        for locator, title, expected in cases:
+        for locator, title, expected, *places in cases:
             with self.subTest(expected=expected):
-                row["title"] = title
+                row.update(title=title, related_locations=places[0] if places else [])
                 row["evidence"][0]["locator"] = locator
                 self.assertEqual(MODULE.detail_block(3, row).splitlines()[0], f"### 3. {expected}")
 

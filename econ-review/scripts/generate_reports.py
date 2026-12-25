@@ -785,7 +785,10 @@ def comment_location(row: dict[str, Any]) -> list[str]:
     section, exhibit, page = (locator.get(name) for name in ("section", "exhibit", "page"))
     parts: list[str] = []
     if not section and not exhibit and not page:
-        section = locator.get("file") or "Manuscript"
+        # The title and the abstract stand outside the sections. Another first
+        # entry in the list of places need not be where the evidence sits.
+        first = str(next(iter(row.get("related_locations") or []), "")).split(":", 1)[0].strip()
+        section = locator.get("file") or (first if first in {"Title", "Abstract"} else "Manuscript")
     if section:
         if not isinstance(section, str):
             raise ValueError(f"{context} values must be strings")
