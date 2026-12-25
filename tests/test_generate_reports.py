@@ -482,7 +482,7 @@ class GenerateReportsTests(unittest.TestCase):
             self.assertIn("## Progress since the prior review", report)
             self.assertIn("1 prior comment resolved", report)
             self.assertIn("3 prior comments still active", report)
-            self.assertIn("1 prior comment excluded by the user", report)
+            self.assertIn("1 prior comment set aside by the author", report)
             self.assertIn("2 new issues", report)
             self.assertLess(
                 report.index("## Progress since the prior review"),
