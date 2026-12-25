@@ -185,6 +185,42 @@ class ExamplePackageTests(unittest.TestCase):
                 self.assertEqual("complete", run["status"])
                 self.assertTrue((package.parent / "paper-review.pdf").is_file())
 
+    def test_other_major_findings_follow_the_role_and_not_the_severity(self) -> None:
+        rules = section(CONTRACTS.read_text(encoding="utf-8"), "Rules that join the files")
+        self.assertIn("lists exactly the `posture_material` findings", rules)
+        for listed, message in (([], None), (["LOGIC-01"], "invalid other major findings: LOGIC-01")):
+            with self.subTest(listed=listed), tempfile.TemporaryDirectory() as tmp:
+                package = Path(tmp) / "review" / "supporting"
+                shutil.copytree(EXAMPLES / "quick", package)
+                findings = json.loads((package / "findings.json").read_text(encoding="utf-8"))
+                self.assertEqual("major", findings["findings"][0]["severity"])
+                findings["findings"][0]["decision_role"] = "revision_value"
+                synthesis = json.loads((package / "synthesis.json").read_text(encoding="utf-8"))
+                synthesis.update(principal_concerns=[], other_major_finding_ids=listed)
+                synthesis["support_mappings"] = [
+                    row for row in synthesis["support_mappings"]
+                    if not row["target_type"].startswith("principal")
+                ]
+                for name, value in (("findings.json", findings), ("synthesis.json", synthesis)):
+                    (package / name).write_text(json.dumps(value), encoding="utf-8")
+                for script in ("generate_verification.py", "generate_sources.py"):
+                    subprocess.run([sys.executable, str(SCRIPTS / script), str(package)], check=True, capture_output=True)
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPTS / "finalize_review.py"), "--preflight", str(package)],
+                    capture_output=True, text=True, encoding="utf-8",
+                )
+                output = result.stdout + result.stderr
+                self.assertEqual(message is None, result.returncode == 0, output)
+                self.assertIn(message or "preflight passed", output)
+
+    def test_the_full_example_claims_only_what_was_checked(self) -> None:
+        # The manuscript is a Markdown file with no date, so it has no rendered pages.
+        writing = json.loads((EXAMPLES / "full/evidence/writing.json").read_text(encoding="utf-8"))
+        self.assertFalse(writing["scope"]["render_checked"])
+        self.assertNotIn("verified_render", json.dumps(writing))
+        sources = json.loads((EXAMPLES / "full/evidence/external-sources.json").read_text(encoding="utf-8"))
+        self.assertEqual("estimated", sources["frontier_audit"]["manuscript_literature_cutoff"]["status"])
+
     def test_the_worked_comment_is_the_example_finding(self) -> None:
         finding = json.loads((EXAMPLES / "full/findings.json").read_text(encoding="utf-8"))["findings"][0]
         text = (SKILL / "references" / "comment-style.md").read_text(encoding="utf-8")

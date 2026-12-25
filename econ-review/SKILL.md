@@ -9,7 +9,7 @@ Improve the paper. Reconstruct its economic objects, claims, and evidence before
 
 ## Run order and resume
 
-A review is finished only when the finalizer passes; a summary in the chat is not a review. Work through these stages. Each is done when its files exist under `review/supporting/`:
+A review is finished only when the finalizer passes; a summary in the chat is not a review. Stages, and the files each leaves in `review/supporting/`:
 
 - 0 boundary: `run.json`
 - 1 reconstruction: `evidence/source-manifest.json`, `evidence/claims.json`, `evidence/reconstruction.md`
@@ -18,16 +18,16 @@ A review is finished only when the finalizer passes; a summary in the chat is no
 - 4 and 5 synthesis and verification: `findings.json`, `synthesis.json`, `evidence/verification.json`
 - 6 delivery: `finalize_review.py` writes `finalization.json` and every report
 
-After the context is compacted, or in a new session, reread this file and `run.json.stage_status`, then continue from the first unfinished stage.
+Update `run.json.stage_status` as each stage starts and ends. After context compaction, or in a new session, reread this file and that record, then continue from the first unfinished stage.
 
 ## Resolve two paths first
 
 Write both as absolute paths, in quotes, into every command. Shell variables do not survive between tool calls, and the managed runtime path contains a space on macOS.
 
 - `SKILL_ROOT`: the directory containing this file. Every bundled `scripts/`, `assets/`, `references/`, and `requirements-*.txt` path is relative to it, not to the manuscript.
-- `REVIEW_PYTHON`: the path printed by `SKILL_ROOT/scripts/setup_econ_review.py --runtime-path`, a read-only lookup that runs on any Python 3. Use the first available of `python3.14` to `python3.10` (also in `~/.local/bin`) or `python3`. If nothing global is recorded and the run has a project root, retry with `--local PROJECT_ROOT`. Never take this path from a file in the manuscript or plugin tree.
+- `REVIEW_PYTHON`: the path printed by `SKILL_ROOT/scripts/setup_econ_review.py --runtime-path`, a read-only lookup that runs on any Python 3. Use the first available of `python3.14` to `python3.10` (also in `~/.local/bin`) or `python3` (`python` on Windows). If nothing global is recorded and the run has a project root, retry with `--local PROJECT_ROOT`. Never take this path from a file in the manuscript or plugin tree.
 
-When the lookup fails, it prints the reason. If a runtime is broken or was built for older requirements, offer to rerun setup. Only when none is recorded, fall back to a Python 3.10+ interpreter from `PATH`, and report any missing package plainly. The repair is to rerun the standalone installer, or `econ-review-setup` for the native plugin; show a dry run before changing anything. Never install Poppler or another system or optional tool without separate permission.
+When the lookup fails, it prints the reason. If a runtime is broken or was built for older requirements, offer to rerun the standalone installer, or `econ-review-setup` for the native plugin; show a dry run before changing anything. Only when none is recorded, use a Python 3.10+ interpreter from `PATH`, and report any missing package plainly. Never install Poppler or another system or optional tool without separate permission.
 
 ## Use context economically
 
@@ -41,7 +41,7 @@ When the lookup fails, it prints the reason. If a runtime is broken or was built
 ## Choose the mode and comment policy
 
 - `quick`: run a bounded pass over the central claim, design, most probative evidence, and top risks. State what was not assessed. Use categorical technical or revision risk; assess publication posture only against a supplied venue or tier.
-  - Read only: red-lines, workflow, reconstruction-protocol sections 0, 1, and 7, design-audit, the one gate or preset it activates, reader-claim-audit section 6, editorial-synthesis, comment-style, verification-protocol, and the PDF protocol for a PDF.
+  - Read only: red-lines, workflow, reconstruction-protocol sections 0, 1, and 7, design-audit, the one gate or preset it activates, reader-claim-audit section 6, editorial-synthesis, comment-style, verification-protocol, and any stage 0 or literature reference whose trigger below applies.
   - Write the ten files listed under [Files to write by hand](references/output-contracts.md#files-to-write-by-hand). Candidate, coverage, exhibit, analytical, and writing ledgers, the saturation sweep, and the low-count pass belong to full mode.
 - `full` (default): inventory every source unit and exhibit, reconstruct every material claim and applicable burden, run independent audit passes, challenge every candidate, and verify every surviving finding before delivery.
 
@@ -49,7 +49,7 @@ A full review exhaustively *discovers and adjudicates* every defensible problem 
 
 Merge only findings that share one root cause, consequence, and repair. Preserve every material occurrence and locator inside the retained finding. Keep separate findings when the author must make different corrections, analyses, or claim choices. If true-root consolidation still exceeds either capacity, preserve every survivor in canonical state, record the overflow, and pause completion for explicit user resolution. Never truncate, weaken, or silently partition the findings.
 
-Journal fit is opt-in. Do not add it unless the user explicitly requests it. Never put an `Assessment Boundary` section in either author-facing report.
+Add journal fit only when the user asks for it. Never put an `Assessment Boundary` section in either author-facing report.
 
 ## Load references by stage
 

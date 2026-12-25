@@ -27,7 +27,7 @@ The author never sees `findings.json`; the report is generated from it. Write th
 | Heading | section of the displayed evidence, then `title` |
 | `Issue` | `issue` |
 | `Relevant text` | `content` of the evidence row named in `display_evidence_id` |
-| `Concern` | `why_it_matters`, then `reader_effect`, then `evidence_boundary`, printed one after another |
+| `Concern` | `why_it_matters`, then `reader_effect`, then `evidence_boundary`, printed one after another; a later sentence that repeats the issue or an earlier sentence is left out |
 | `Suggestions` | `minimum_repair`, then the sentences of `fix.how` that add something new |
 | Revision plan, "Done when" | `fix.resolved_when` |
 | Revision plan, "Payoff" | `fix.publishability` |

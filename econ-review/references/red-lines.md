@@ -39,7 +39,7 @@ A finding's `support_state` says how well the evidence supports the reviewer's d
 - `supported`: the cited evidence establishes the diagnosis. A missing disclosure counts as `supported` once the search for it is recorded and verified.
 - `partially_supported`: the evidence establishes part of the diagnosis. Say which part in `evidence_boundary`.
 - `in_conflict`: two passages, exhibits, or results in the paper contradict each other, and that contradiction is the diagnosis.
-- `inconclusive_from_text`: the text does not settle the point. Before finishing, narrow the finding to what the text does establish, or dismiss it and record the open question in the assessment boundary.
+- `inconclusive_from_text`: the text does not settle the point. Narrow the finding to what the text does establish wherever you can, and say in `evidence_boundary` what stays open.
 - `not_assessed`: a working state that no finding in a finished review may keep.
 
 Prefer `inconclusive_from_text` to a manufactured pass or failure. An omission becomes a criticism only after a targeted absence search and only when disclosure is necessary to evaluate or reproduce a material claim.

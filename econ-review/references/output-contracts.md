@@ -27,7 +27,7 @@ All paths are under `review/supporting/`. Schemas are in `assets/`, and a finish
 |---|---|---|---|
 | a copy of the manuscript, for example `sources/paper.md` | yes | yes | for a PDF, `scripts/pdf_ingestion.py` makes it |
 | `run.json` | yes | yes | `run.schema.json` |
-| `evidence/source-manifest.json` | yes | yes | `scripts/propose_source_inventory.py` prints anchors and hashes for Markdown and LaTeX |
+| `evidence/source-manifest.json` | yes | yes | `scripts/propose_source_inventory.py` prints anchors and hashes for Markdown and LaTeX, once the file has a row for the source; for a PDF, start from the `source-manifest.generated.json` that ingestion writes |
 | `evidence/reconstruction.md` | yes | yes | |
 | `evidence/claims.json` | `claim_families` only | yes, schema v0.2 | `scripts/propose_source_bindings.py` prints exact text and locators. `claims.schema.json` describes the full file; a quick file needs only `schema_version`, `review_id`, and `claim_families` with `id` and `anchor_ids` |
 | `evidence/external-sources.json` | yes; may record that no search was made | yes, schema v0.4 | `scripts/capture_external_source.py` writes each source record |
@@ -52,9 +52,9 @@ Each file can match its schema and the package can still fail. These are the rul
 **Sources and anchors**
 
 - Paths in the package are relative to it, so the manuscript is copied in. Its ID, path, and SHA-256 are the same in `source-manifest.json` and `run.json.assessment_boundary.sources`.
-- An anchor counts characters, not bytes, from zero in the decoded text. Its hash is the SHA-256 of that stretch of text in UTF-8.
+- An anchor counts characters, not bytes, from zero in the decoded text, with its line ends as they are. Its hash is the SHA-256 of that stretch of text in UTF-8.
 - Use one anchor of kind `scope` for each complete source. Only a `scope` anchor supports a statement that something is missing.
-- Every JSON, Markdown, and text file is UTF-8 with LF line ends.
+- Every JSON and Markdown file you write is UTF-8 with LF line ends. Copy the manuscript unchanged.
 
 **Evidence and verification**
 
@@ -62,13 +62,13 @@ Each file can match its schema and the package can still fail. These are the rul
 |---|---|---|---|
 | `quote`, `equation`, `table_cell`, `code` | `verbatim` or `normalized_transcription`; `reviewer_observation` for a description | `anchor_id`. A verbatim `content` is the whole text of the anchor, so make a narrower anchor instead of quoting part of one | `exact_source_span` |
 | `figure` | `reviewer_observation` | `anchor_id` | `source_hash` |
-| one of the above, joining two or more passages | `composite_comparison` | `anchor_ids` instead of `anchor_id`; `content` starts with `[Reviewer comparison]` | the same type, with one check for each anchor |
+| one of the above, joining two or more passages | `composite_comparison` | `anchor_ids` instead of `anchor_id`; `content` starts with `[Reviewer comparison]` | that of its `type`, once for each anchor |
 | `absence_scope` | `checked_absence` | the `scope` anchor, and `scope_checked` listing the sections and words searched | `checked_absence` |
 | `computation` | `computed_result` | `computation_id`; the computation names the finding in `finding_ids` | `computation` |
 | `literature` | `reviewer_observation` | `source_record_id` and `support_record_id`; `content` repeats that record's `proposition`; the record names the finding in `finding_ids` | `external_source` |
 
 - Every evidence row, including a computation or a literature record, needs at least one filled field in `locator`. It names the place in the manuscript that the evidence is about.
-- `verification.json` has one record for each active finding and one check for each evidence row, with the same IDs.
+- `verification.json` has one record for each active finding and a check for each evidence row, with the same IDs. A comparison has one check for each of its anchors.
 
 **Findings, run, and synthesis**
 
@@ -76,7 +76,9 @@ Each file can match its schema and the package can still fail. These are the rul
 - `critical` requires `potentially_dispositive`. `essential` is `true` exactly when the role is `potentially_dispositive`. Findings in the writing channel are `minor` or `info`. Only an objective writing correction may have the counterargument result `not_applicable`.
 - `related_locations` includes the first location. Its entries over all active findings add up to `run.json.finding_granularity.occurrence_count`, and the counts by severity match the findings.
 - `run.json.telemetry` must exist. `review_timing.py` creates it; add the names of the `passes` you completed and `agents_spawned`.
-- Every critical or major finding belongs to a principal concern or to `other_major_finding_ids`. At least one strength is required.
+- Every `potentially_dispositive` finding belongs to a principal concern. `other_major_finding_ids` lists exactly the `posture_material` findings that no principal concern covers; a finding with any other role is rejected there, even if it is major. At least one strength is required.
+- The `decision_effect` of a concern is `potentially_dispositive` when any of its findings is, and otherwise `posture_material`. `review_posture` is `not_assessed` when neither a venue nor a tier was named.
+- A finding with `data_limitation: inherent_but_claim_exceeds` needs two `quote` rows: the paper's own disclosure of the limit, and the claim that goes beyond it. Its repair may not require new data, and `fix.claim_narrowing_alternative` is filled.
 - Every statement in `synthesis.json` appears word for word in one `support_mappings` row. A strength maps to claims only.
 
 **Claims and terms** (*full*)
@@ -92,7 +94,7 @@ Each file can match its schema and the package can still fail. These are the rul
 - The claims audit adds `economic-argument-chain`, `intervention-comparison-content`, `cross-result-coherence`, `evidence-object-completeness`, `magnitude-plausibility`, and `population-claim-transport`. The analytical audit adds `partition-regime`, `measure-algebra`, `assumption-implementation`, `derived-number-traceability`, `comparison-harmonization`, `timing-test-semantics`, and `availability-exclusivity`. These may be `not_applicable` with a reason.
 - `branches_applied` lists every `branch` that a dimension uses, including `universal`.
 - Each row in `run.json.activated_burdens` has a row in `coverage.json.burden_audits`. `logical_validity`, `technical_validity`, and `methodological_validity` are always decided, and each is its own parent.
-- `candidates.json` has completed `source_order`, `cross_unit`, and `saturation` passes, plus `low_count_recovery` with fewer than 30 substantive findings. The last two cover every unit and every active burden, and each saturation pass has its row in `coverage.json.second_sweep.rounds`.
+- `candidates.json` has completed `source_order`, `cross_unit`, and `saturation` passes, plus `low_count_recovery` with fewer than 30 substantive findings. The last two cover every unit and every active burden, and each saturation pass has its row in `coverage.json.second_sweep.rounds`. At the end, `required`, `completed`, and `saturation_reached` in `second_sweep` are `true`, and so is `run.json.comment_policy.exhaustive`.
 
 **Literature**
 
@@ -272,7 +274,7 @@ Set `N` to the actual number of surviving substance-channel comments, normally `
 **Relevant text**:
 {quoted source excerpt or unquoted evidence note}
 
-**Concern**: {evidence boundary and paper-specific consequence}
+**Concern**: {argument and paper-specific consequence, then the effect on the reader, then the evidence boundary}
 
 **Suggestions**: {minimum concrete repair and any necessary decisive check}
 

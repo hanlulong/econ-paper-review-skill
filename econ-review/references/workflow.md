@@ -38,6 +38,7 @@ Which states the finalizer accepts depends on the mode:
 
 - full mode: `audit`, `counterargument`, `synthesis`, `verification`, and `delivery` must read `passed`. `intake`, `reconstruction`, and `frontier` may read `bounded`. A limit found during the audit, such as an unreadable exhibit or code that was not supplied, does not make the whole stage `bounded`. Record it in the affected `coverage.json` row and in `assessment_boundary`, and mark the stage `passed` once everything else is done.
 - quick mode: any stage may read `bounded`, and `frontier` may read `not_applicable` when no literature search was agreed.
+- both modes: `frontier` follows `external-sources.json.frontier_audit.status`. `complete` needs `passed`, `bounded` needs `bounded`, and `not_assessed` needs `not_applicable`.
 
 Enter `stage_status.delivery: passed` and `verification_passed: true` immediately before the finalizer runs, once every other stage is done. Leave `status` at `draft`; the finalizer changes it to `complete`.
 
