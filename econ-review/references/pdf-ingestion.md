@@ -149,6 +149,8 @@ If detection misses a table, add a manual render crop and audit record; never co
 
 Caption-driven crops are deliberately inclusive because many economics figures are vector drawings rather than embedded raster images. Inspect and, when necessary, replace the automatic region with a manual crop that contains every panel, axis, legend, note, and caption. The full page render remains available to resolve crop boundaries and nearby references.
 
+Settle the figure's row in `coverage.json.source_inventory` as for a table: `covered` when your figure audit read the crop and matched it to the figure, `false_positive` with a `reason` when it is not a figure.
+
 Do not infer `no figures` from `pdfimages`: vector figures often have no extractable image object. Confirm absence from all rendered pages.
 
 ## Equations and symbols

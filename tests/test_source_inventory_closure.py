@@ -282,7 +282,9 @@ class SourceInventoryClosureTests(unittest.TestCase):
             self.assertEqual(proposed_by_type["pdf_table"]["state"], "bounded")
             self.assertEqual(proposed_by_type["pdf_figure"]["state"], "bounded")
 
-    def closure_errors(self, rows: list[dict], audit: dict | None = None) -> list[str]:
+    def closure_errors(
+        self, rows: list[dict], audit: dict | None = None, figure_audit: dict | None = None,
+    ) -> list[str]:
         """Inventory errors for one page whose exhibits the extractor could not read."""
         with tempfile.TemporaryDirectory() as temporary:
             review = Path(temporary)
@@ -292,10 +294,12 @@ class SourceInventoryClosureTests(unittest.TestCase):
             write_json(review / "evidence/pdf-ingestion/SRC-01/ingestion.json", {
                 "pages": [{"page": 1, "status": "bounded"}], "blocks": [],
                 "tables": [{"id": "SRC-01-PDF-TBL-001", "page": 1, "status": "bounded"}],
-                "figures": [],
+                "figures": [
+                    {"id": "SRC-01-PDF-FIG-001", "page": 1, "status": "bounded"},
+                ] if figure_audit else [],
                 "equations": [{"id": "SRC-01-PDF-EQ-001", "page": 1, "status": "bounded"}],
             })
-            write_json(review / "evidence/figures.json", {"figures": []})
+            write_json(review / "evidence/figures.json", {"figures": [figure_audit] if figure_audit else []})
             write_json(review / "evidence/tables.json", {"tables": [audit] if audit else []})
             source = {
                 "id": "SRC-01", "role": "manuscript", "path": "paper.pdf",
@@ -310,9 +314,10 @@ class SourceInventoryClosureTests(unittest.TestCase):
             }
             units = [
                 {"id": kind, "source_id": "SRC-01", "anchor_ids": ["ANC-01"], "type": kind}
-                for kind in ("section", "table", "equation")
+                for kind in ("section", "table", "figure", "equation")
             ]
             locators = {"pdf_page": "PDF page 1", "pdf_table": "PDF page 1, pdf table SRC-01-PDF-TBL-001",
+                        "pdf_figure": "PDF page 1, pdf figure SRC-01-PDF-FIG-001",
                         "pdf_equation": "PDF page 1, pdf equation SRC-01-PDF-EQ-001"}
             inventory = [{
                 "id": f"INV-{index:03d}", "source_id": "SRC-01", "locator": locators[row["object_type"]],
@@ -352,6 +357,25 @@ class SourceInventoryClosureTests(unittest.TestCase):
             errors = self.closure_errors(rows, audit)
             self.assertEqual(len(errors), 1, errors)
             self.assertIn("only when audit TBL-01 inspected its crop", errors[0])
+
+    def test_figure_read_on_the_page_image_can_be_covered(self) -> None:
+        # A figure audit has a visual_status but no render_status.
+        rows = [self.PAGE, {**self.TABLE, "state": "bounded", "reason": "Not read."}, self.EQUATION_READ, {
+            "object_type": "pdf_figure", "object_id": "SRC-01-PDF-FIG-001", "state": "covered",
+            "coverage_unit_ids": ["figure"], "audit_record_id": "FIG-01",
+        }]
+        for visual_status, identity, accepted in (
+            ("clear", "matched", True), ("issue", "matched", True),
+            ("bounded", "matched", False), ("clear", "bounded", False),
+        ):
+            with self.subTest(visual_status=visual_status, identity=identity):
+                errors = self.closure_errors(rows, figure_audit={
+                    "id": "FIG-01", "source_id": "SRC-01", "coverage_unit_id": "figure",
+                    "visual_status": visual_status, "assessment_boundary": None, "rendered_assets": [
+                        {"source_object_id": "SRC-01-PDF-FIG-001", "visible_identity": {"status": identity}},
+                    ],
+                })
+                self.assertEqual(errors == [], accepted, errors)
 
     def test_equation_is_covered_only_with_what_it_reads(self) -> None:
         errors = self.closure_errors([

@@ -1142,8 +1142,14 @@ def validate_source_inventory_closure(
                     errors.append(
                         f"source inventory {row.get('id')} omits audit {audit_id} coverage unit"
                     )
+                # A figure audit has no render_status; its visual_status says
+                # whether the figure could be read.
+                inspected = (
+                    audit.get("render_status") == "inspected" if object_type == "pdf_table"
+                    else audit.get("visual_status") in {"clear", "issue"}
+                )
                 if extractor_bounded and (
-                    audit.get("render_status") != "inspected"
+                    not inspected
                     or not any(
                         asset.get("source_object_id") == object_id
                         and isinstance(asset.get("visible_identity"), dict)
