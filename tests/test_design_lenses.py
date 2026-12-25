@@ -69,7 +69,16 @@ class DesignLensTests(unittest.TestCase):
             # Independent horizons make the error of a summed response far too small.
             "LP-08": ("covariances across horizons",),
             # A leave-two-out value below 1/N has no guarantee below 1/N.
-            "SC-05": ("still 1/N",),
+            "SC-05": ("still 1/N", "With several treated at once, count the possible sets",
+                      "the same estimates would be ranked", "breaks the second condition"),
+            # No fit or donor check sees a shock that misses the donors.
+            "SC-01": ("another event that hit the treated unit, but not its donors",),
+            # A negative donor weight turns the sign of the contamination around.
+            "SC-02": ("a negative weight reverses this",),
+            # Local conditions move national averages too when shares are related to them.
+            "SS-02": ("leaving out the unit removes only the mechanical link",),
+            # Parallel changes do not justify a cross-section in levels.
+            "SS-03": ("With levels alone",),
             # Clustering matters when villages were sampled and effects differ across them.
             "RCT-02": ("if the villages were themselves sampled",),
             # Few papers name compliers, but most effects can differ across people.
@@ -96,7 +105,14 @@ class DesignLensTests(unittest.TestCase):
             # For equal-sized pairs, CR2 gives the paired standard error; the jackknife gives a larger one.
             "RCT-02": ("CR2 or jackknife errors that count those effects, or a wild cluster bootstrap, are sound",),
             "SC-05": ("ask for that wording, not for another test",),
-            "SS-02": ("unless the shocks average zero",),
+            # A realized average of zero can hide opposite period means.
+            "SS-02": ("unless the expected shock is zero in every period", "With few, randomization inference can work"),
+            # A conviction that lengthens the case moves processing time with exclusion intact.
+            "EX-04": ("ask whether the decision alone explains it",),
+            # Shared shocks alone do not call for it when each case has its own draw.
+            "EX-05": ("A coarser level needs a reason",),
+            # Covariates matter again when weights are fixed in advance or set on held-out periods.
+            "SC-04": ("set by regression or the fit to those outcomes",),
         }
         for group in (finds, spares):
             for name, phrases in group.items():

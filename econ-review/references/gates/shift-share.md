@@ -4,9 +4,9 @@ Load this lens only when a headline claim rests on one of two designs. In the fi
 
 ## Scope
 
-A design with one common shock and different exposure to it, seen before and after, is a difference-in-differences comparison. Use DID-06 in [did.md](did.md) for it. When there is one shock per period over many periods, the shift route below can still apply through variation over time.
+A design with one common shock and different exposure to it, seen before and after, is a difference-in-differences comparison; use DID-06 in [did.md](did.md). With one shock per period over many periods, the shift route below can still apply.
 
-Settle which design each headline estimate uses before opening a check: the SS checks are for shift-share estimates and the EX checks for examiner estimates, never both for one estimate.
+Settle the design of each headline estimate first: SS checks for shift-share, EX checks for examiners, never both for one.
 
 ## Required design facts
 
@@ -24,7 +24,7 @@ For examiner designs, record:
 - how leniency enters estimation, and the estimator;
 - what else the same person decides about the case.
 
-If a material fact is missing after checking the data section and appendix, classify the judgment `inconclusive_from_text`.
+If a material fact is missing from the data section and appendix, classify the judgment `inconclusive_from_text`.
 
 ## Conditional checks
 
@@ -34,23 +34,23 @@ If a material fact is missing after checking the data section and appendix, clas
 
 ### SS-02 — Relying on the shocks
 
-**Trigger:** the shocks are argued to be as good as random. The shares may then be related to other determinants of the outcome, but there must be many shocks and none may dominate. Look for the effective number of shocks (one over the sum of squared average weights), and for balance: shocks against earlier characteristics of the shocked industries or origins, and the instrument against earlier unit outcomes. If shocks persist or are related within groups, compute that number by industry or by group, not by industry and period. If shares do not add up to one, look for the sum of shares as a control, measured at the same date as the shares and interacted with period effects in a panel. Without it, units with a larger sum get systematically different values of the instrument even when the shocks are random, unless the shocks average zero. Balance among the shocked industries cannot rule this out, because it does not compare units with larger and smaller sums. Shares should be measured before the shocks begin. Repairs: these controls and balance checks, or a claim limited to the shocks that are plausibly random.
+**Trigger:** the shocks are argued to be as good as random. The shares may then be related to other determinants of the outcome, but the usual methods rely on many shocks, with none dominant. With few, randomization inference can work if the assignment process is known. Look for the effective number of shocks (one over the sum of squared average weights, with weights scaled to sum to one), and for balance: shocks against earlier characteristics of the shocked industries or origins, and the instrument against earlier unit outcomes. If shocks persist or are related within groups, compute that number by industry or group, not by industry and period. If shares do not add up to one, look for the sum of shares as a control, measured at the same date as the shares and interacted with period effects in a panel. Without it, units with a larger sum get systematically different instrument values even when shocks are random, unless the expected shock is zero in every period. Balance among the shocked industries cannot rule this out. Shares should be measured before the shocks begin. If shocks average local changes in the same units, as national industry growth does, leaving out the unit removes only the mechanical link: where shares are related to local conditions, the averages usually are too. Ask for shocks measured elsewhere or the share route. Repairs: these controls and balance checks, or a claim limited to the plausibly random shocks.
 
 ### SS-03 — Relying on the shares
 
-**Trigger:** the shares are argued to be as good as random. This works like several difference-in-differences comparisons pooled together, so each influential share needs its own parallel-trends argument. It is more believable when shares are tailored to this treatment than when the same shares, such as industry employment, could carry many other shocks. Look for the shares that receive the most weight (Rotemberg weights), and for balance and earlier trends for those shares. Repairs: that table, and estimates that combine the shares differently. Estimates that differ across shares may reflect different effects, not a failed design.
+**Trigger:** the shares are argued to be as good as random. With outcomes in changes, or unit fixed effects, this pools several difference-in-differences comparisons, so each influential share needs its own parallel-trends argument. With levels alone, each must be unrelated to other causes of the level, which is often harder to defend. The route is more believable when shares are tailored to this treatment than when the same shares, such as industry employment, could carry many other shocks. Look for the shares with the most weight (Rotemberg weights), and their balance and earlier trends. Repairs: that table, and estimates that combine the shares differently. Estimates that differ across shares may reflect different effects, not a failed design.
 
 ### SS-04 — Standard errors match the route
 
-**Trigger:** any shift-share design. When the argument rests on the shocks, units with similar shares have related errors wherever they are. In a placebo exercise, tests at the 5 percent level with robust errors rejected up to 55 percent of the time. Look for exposure-robust errors or an equivalent regression at the level of the shocks, and use the same approach for the first stage. Then ask whether those errors treat related shocks as independent. When the same industry or origin appears in several periods with persistent shocks, or related industries move together, a robust error with one observation per industry and period can be too small. Repairs: cluster the shocks by industry or origin across periods, or by a broader group such as three-digit industries, and recompute the first-stage F the same way. When the argument rests on the shares, ordinary robust or clustered errors are appropriate; do not ask for exposure-robust ones.
+**Trigger:** any shift-share design. When the argument rests on the shocks, units with similar shares have related instruments, and often related errors, wherever they are. In a placebo exercise, 5 percent tests with robust errors rejected up to 55 percent of the time. Look for exposure-robust errors or an equivalent regression at the level of the shocks, also for the first stage. When shocks persist across periods, or related industries move together, ask whether those errors treat them as independent: a robust error with one observation per industry and period can be too small. Repairs: cluster the shocks by industry or origin across periods, or by a broader group such as three-digit industries. When the argument rests on the shares, ordinary robust or clustered errors are appropriate; do not ask for exposure-robust ones.
 
 ### EX-01 — Random assignment within the right cells
 
-**Trigger:** any examiner design. Name the cells within which assignment is random and check that they are controlled for. Other case characteristics are not needed for validity. Look for balance within cells. With many examiners or controls, balance tests that regress characteristics on a hand-built leniency measure, or that test all examiner indicators jointly, can fail even when assignment is random. Do not treat such a failure as proof.
+**Trigger:** any examiner design. Name the cells within which assignment is random and check that they are controlled for. Other case characteristics are not needed for validity. Look for balance within cells. With many examiners or controls, balance tests that regress characteristics on a hand-built leniency measure, or that test all examiner indicators jointly, can fail even when assignment is random, so a failure is not proof.
 
 ### EX-02 — Estimation with many examiners
 
-**Trigger:** few cases per examiner, or many cell controls relative to the number of examiners. Two-stage least squares on examiner indicators then drifts toward ordinary least squares. A leave-one-out leniency rate combined with many cell controls can be biased the other way. UJIVE deals with both, and the source also treats IJIVE and FEJIV as reasonable. Both biases are roughly proportional to the selection bias in ordinary least squares, and the second is much smaller when the controls are removed before the case is left out, as in IJIVE. Check both points before asking for another estimator. If assignment is in groups, the group should be left out, not only the case. Repairs: one of these estimators beside the reported one. Do not reject the design because a conventional first-stage F is small.
+**Trigger:** few cases per examiner, or many cell controls relative to the number of examiners. Two-stage least squares on examiner indicators then drifts toward ordinary least squares. A leave-one-out leniency rate combined with many cell controls can be biased the other way. UJIVE deals with both; IJIVE and FEJIV are also reasonable. Both biases are roughly proportional to the selection bias in ordinary least squares, and the second is much smaller when the controls are removed before the case is left out, as in IJIVE. Check both points before asking for another estimator. If assignment is in groups, leave out the group, not only the case. Repairs: one of these estimators beside the reported one. Do not reject the design because a conventional first-stage F is small.
 
 ### EX-03 — Examiners who are lenient to some and harsh to others
 
@@ -58,11 +58,11 @@ If a material fact is missing after checking the data section and appendix, clas
 
 ### EX-04 — Examiners who decide more than one thing
 
-**Trigger:** the examiner can affect the outcome in another way, either through a second decision, such as conviction and sentence length, or through how the case is handled, such as how long the decision takes. Ask whether leniency on the focal decision is related to the other channel; for time, that means a regression of processing time on the treatment with the same instrument and controls. If the paper itself reports such a relation, raise the finding and say which way the bias is likely to run. Repairs: show that there is no relation, treat the other channel as a second treatment (which needs strong assumptions of its own), or describe the effect as that of drawing a more lenient examiner.
+**Trigger:** the examiner can affect the outcome in another way, through a second decision (sentence length after conviction) or the handling of the case (how long the decision takes). Ask whether leniency on the focal decision is related to the other channel; for time, regress processing time on the treatment with the same instrument and controls. If the paper itself reports such a relation, raise it and ask whether the decision alone explains it: a conviction that itself lengthens the case violates nothing. Sign the bias only if the channel's own effect on the outcome is clear. Repairs: show no such relation, treat the other channel as a second treatment (which needs strong assumptions), or describe the effect as that of drawing a more lenient examiner.
 
 ### EX-05 — Clustering in examiner designs
 
-**Trigger:** the headline's precision depends on the level of clustering. Current guidance is to cluster at the level at which cases were assigned, such as a shift or a day, and not on the examiner. If each case was assigned separately, for example by rotation within an office and month, that means no clustering: the office-month cells are controls, not clusters. Many published papers cluster on the examiner, and the theory for designs with many examiners is still incomplete. Offer this as a suggestion, not as an error.
+**Trigger:** the headline's precision depends on the level of clustering. Current guidance treats case assignment as the source of chance and clusters at its level, such as a shift or a day, not on the examiner. If each case had its own random draw within an office and month, no clustering is needed: those cells are controls, not clusters. With a fixed rotation, ask whether the order of cases could line up with it. A coarser level needs a reason, such as doubt that draws were independent, or effects that differ by office when the claim goes beyond those studied. Many papers cluster on the examiner, and theory with many examiners is incomplete, so offer this as a suggestion, not as an error.
 
 ## Do not overclaim
 
@@ -74,12 +74,12 @@ If a material fact is missing after checking the data section and appendix, clas
 
 ## Verified canonical sources
 
-All verified 2026-12-24. Where a working-paper version was read, the link leads to it.
+All verified 2026-12-24 or 25; each link leads to the version read.
 
 - Kirill Borusyak, Peter Hull, and Xavier Jaravel (2025), “A Practical Guide to Shift-Share Instruments,” *Journal of Economic Perspectives* 39(1): 181–204. [Working paper](https://www.cemmap.ac.uk/wp-content/uploads/2024/12/CWP2224-A-practical-guide-to-shift-share-instruments-1.pdf). Supports the scope note and SS-01 to SS-04.
-- Kirill Borusyak, Peter Hull, and Xavier Jaravel (2022), “Quasi-Experimental Shift-Share Research Designs,” *Review of Economic Studies* 89(1): 181–213. [arXiv version](https://arxiv.org/pdf/1806.01221). Supports the shift route and incomplete shares.
+- Kirill Borusyak, Peter Hull, and Xavier Jaravel (2022), “Quasi-Experimental Shift-Share Research Designs,” *Review of Economic Studies* 89(1): 181–213. [arXiv version](https://arxiv.org/pdf/1806.01221). Supports the shift route and incomplete shares. Their [2025 review](https://researchonline.lse.ac.uk/id/eprint/123848/) covers few shocks.
 - Rodrigo Adão, Michal Kolesár, and Eduardo Morales (2019), “Shift-Share Designs: Theory and Inference,” *Quarterly Journal of Economics* 134(4): 1949–2010. [arXiv version](https://arxiv.org/pdf/1806.07928). Supports the over-rejection figure and exposure-robust errors.
-- Paul Goldsmith-Pinkham, Isaac Sorkin, and Henry Swift (2020), “Bartik Instruments: What, When, Why, and How,” *American Economic Review* 110(8): 2586–2624. [AEA record](https://www.aeaweb.org/articles?id=10.1257/aer.20181047). Supports the share route (abstract read; details from the 2025 guide).
+- Paul Goldsmith-Pinkham, Isaac Sorkin, and Henry Swift (2020), “Bartik Instruments: What, When, Why, and How,” *American Economic Review* 110(8): 2586–2624. [2019 version](https://paulgp.github.io/papers/bartik_gpss.pdf). Supports the share route.
 - Paul Goldsmith-Pinkham, Peter Hull, and Michal Kolesár (2026), “Leniency Designs: An Operator's Manual,” *Journal of Economic Perspectives* 40(3): 213–240. [arXiv version](https://arxiv.org/pdf/2511.03572). Supports EX-01 to EX-05.
 - Eric Chyn, Brigham Frandsen, and Emily Leslie (2025), “Examiner and Judge Designs in Economics: A Practitioner's Guide,” *Journal of Economic Literature* 63(2): 401–439. [Working paper](https://docs.iza.org/dp17636.pdf). Supports EX-03 to EX-05.
 - Brigham Frandsen, Lars Lefgren, and Emily Leslie (2023), “Judging Judge Fixed Effects,” *American Economic Review* 113(1): 253–277. [AEA record](https://www.aeaweb.org/articles?id=10.1257/aer.20201860). Supports the joint test in EX-03 (abstract read).
