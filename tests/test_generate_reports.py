@@ -1598,6 +1598,7 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertNotIn("What would change the assessment", report)
         landing = MODULE.render_landing_page(FIXTURE, ledger, draft, MODULE.load(FIXTURE / "run.json"), True)
         self.assertEqual(landing.count(summary), 1)
+        self.assertIn("Work through the [revision plan](fix-plan.md) in the order given.", landing)
         # The verdict has already said what a single concern takes.
         self.assertEqual(MODULE.repair_summary(variant("not_assessed", "redesign")), "")
         self.assertEqual(MODULE.repair_summary(variant("reject", "redesign")), "Issue 1 needs a different design.")

@@ -1361,7 +1361,7 @@ def render_landing_page(
         )
         next_number += 1
     reading_order.append(
-        f"{next_number}. Work through the [revision plan](fix-plan.md) from P0 to P2."
+        f"{next_number}. Work through the [revision plan](fix-plan.md) in the order given."
     )
     next_number += 1
     if include_writing:
