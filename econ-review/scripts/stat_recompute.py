@@ -27,6 +27,11 @@ ROUNDING_RULE = "rounding of the printed digits"
 INFINITY = Decimal("Infinity")
 # 1.96 + 0.84: the smallest effect found 80 percent of the time at the 5 percent level.
 DETECTABLE_EFFECT_FACTOR = Decimal("2.8")
+# Goes with the detectable effect, which is too small when people were assigned in groups.
+DETECTABLE_EFFECT_LIMIT = (
+    "Assumes independent observations and no covariates. Otherwise use 2.8 times the paper's own "
+    "standard error, if that error reflects the design."
+)
 
 
 class Range(NamedTuple):
@@ -213,8 +218,9 @@ def two_proportions(check: dict[str, Any]) -> tuple[dict[str, Range], str | None
     standard error: robust with any small-sample correction, pooled under the
     null, and ordinary least squares. The p-value also covers unequal variances,
     a continuity correction, and an exact test, so that a paper is not called
-    wrong for its choice of a standard test. The last result says whether the
-    inputs leave the comparison open.
+    wrong for its choice of a standard test. Every standard error, and so the
+    detectable effect, assumes independent observations. The last result says
+    whether the inputs leave the comparison open.
     """
     statistic = check.get("statistic", "p")
     if statistic not in ("se", "z", "p", "difference"):
@@ -511,6 +517,7 @@ def recompute(check: dict[str, Any]) -> dict[str, Any]:
                 name: {"value": text_of(part.value), "interval": [text_of(part.low), text_of(part.high)]}
                 for name, part in details.items()
             }
+            result["details"]["detectable_effect"]["assumption"] = DETECTABLE_EFFECT_LIMIT
         if note:
             result["note"] = note
         if kind == "grim_mean":

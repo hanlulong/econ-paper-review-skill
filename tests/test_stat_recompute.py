@@ -210,6 +210,8 @@ class StatRecomputeTests(unittest.TestCase):
                 self.assertAlmostEqual(
                     float(details["detectable_effect"]["value"]), 2.8 * 0.0629153, places=5
                 )
+                # In a group-assigned trial this number is too small, so it says what it assumes.
+                self.assertIn("independent observations", details["detectable_effect"]["assumption"])
         self.assertEqual(self.check(**rates, statistic="se", reported="6.3")["status"], "match")
         # The reported standard error may use another usual formula.
         self.assertEqual(

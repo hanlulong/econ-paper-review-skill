@@ -17,7 +17,7 @@ Load this lens whenever the reported object creates a sampling, randomization, d
 | Few clusters, few treated clusters, or highly unequal cluster sizes | Report cluster counts and leverage/size concentration; compare the reported intervals with a jackknife (CV3) variance or a restricted wild cluster bootstrap. With very few treated clusters neither is reliable; ask for an assignment-based or placebo-based procedure, or a narrower claim. |
 | Many estimated coefficients relative to observations, with heteroskedasticity-robust errors | If the headline is only just significant, ask which version of these errors was used. For least squares, the version without a small-sample correction tends to understate the variance. Do not carry the size of that correction over to two-stage least squares. |
 | Repeated observations with persistent outcomes or policy timing | Check whether serial correlation is reflected in the variance estimator or randomization scheme. |
-| A randomized or two-group comparison has a yes-or-no outcome | Recompute the standard error and p-value from the reported rates and group sizes, and give the detectable effect when the result is insignificant. |
+| A randomized or two-group comparison has a yes-or-no outcome | Recompute the standard error and p-value from the reported rates and group sizes, and give the design's detectable effect when the result is insignificant. |
 | Many outcomes, arms, subgroups, horizons, specifications, or model moments | Reconstruct confirmatory families and distinguish preregistered from exploratory analysis; assess familywise or false-discovery control and simultaneous intervals where the claim requires them. |
 | Treatment affects outcome observability, follow-up, employment, survival, or sample inclusion | Check response by assignment and define the observed-sample estimand. Use weighting, bounds, or claim narrowing only under their actual assumptions. |
 | The claim targets a population broader than the recruited, observed, selected, calibrated, or linked sample | Define the sample and target estimands separately. Check overlap and defensible effect modifiers before suggesting weighting or standardization; otherwise narrow the claim. |
@@ -33,11 +33,13 @@ Load this lens whenever the reported object creates a sampling, randomization, d
 
 ### Dependence and clustered inference
 
-Identify the level at which treatment, shocks, sampling, and residual dependence arise. Record the number of clusters, treated clusters, cluster-size concentration, fixed-effects structure, and whether the estimand is supported within clusters. A conventional cluster-robust standard error, a wild cluster bootstrap, and randomization inference answer different questions. Recommend a method only after matching its assumptions to the design.
+Identify the level at which treatment, shocks, sampling, and residual dependence arise. Record the number of clusters, treated clusters, cluster-size concentration, fixed-effects structure, and whether the estimand is supported within clusters. A cluster-robust standard error, a wild cluster bootstrap, and randomization inference answer different questions; match the method to the design.
 
-Start from how units were sampled and how treatment was assigned, not from residual correlation. When units are sampled at random and treatment is assigned independently across units, correlated residuals are not a reason to cluster, and a larger clustered standard error is not evidence that clustering is needed. When assignment is by cluster, cluster at that level. Repeated observations on an individually assigned unit still call for clustering on that unit. Where independence of assignment across finer units is only assumed, as in many observational designs, a coarser level can be defended; ask for the reason rather than calling it an error. Do not request clustering above the level at which assignment or sampling is independent without a stated reason. The guides differ here: Abadie, Athey, Imbens, and Wooldridge tie the level to the design, while MacKinnon, Nielsen, and Webb note that a coarser level may be the safer choice when independence within it is uncertain. Phrase the comment as a question about the design.
+In the design-based view of Abadie, Athey, Imbens, and Wooldridge, the target is the average effect in a given population, and only sampling and assignment are random. If units are sampled at random and treated independently, correlated residuals are not a reason to cluster, nor is a larger clustered standard error. In the model-based view of MacKinnon, Nielsen, and Webb, common in observational work, outcomes also contain random shocks, and what matters is whether regressor times error is correlated across units. Shared shocks cause that only if the regressor moves together within the group and no fixed effect absorbs the shocks. An effect that varies across groups causes it too, if the claim reaches beyond those observed.
 
-Cameron, Gelbach, and Miller develop bootstrap refinements for clustered errors. MacKinnon and Webb show that few treated clusters and unequal cluster sizes can defeat otherwise familiar procedures. Bertrand, Duflo, and Mullainathan document severe over-rejection when serial correlation is ignored in difference-in-differences settings. Use these as conditional diagnostics, not universal numerical thresholds.
+For ordinary panels both views support the same minimum. When assignment is by cluster, cluster there over all periods: a state policy calls for the state, not the state-year. Bertrand, Duflo, and Mullainathan find severe over-rejection when serial correlation is ignored. When units are assigned, or choose, one by one and are observed repeatedly, as in a firm-by-year panel, cluster at least on the unit. Ask for a coarser level, or a second dimension such as time, only with a reason: one of the cases above, clusters sampled from a larger set, or doubt that assignment was independent within it. With enough clusters, a reasoned coarser level can be safer, so ask rather than call it an error.
+
+Cameron, Gelbach, and Miller offer bootstrap refinements; MacKinnon and Webb show that few treated clusters and unequal sizes can defeat familiar procedures.
 
 ### Multiplicity and selective emphasis
 
@@ -54,7 +56,7 @@ Do not stop at “attrition may bias the estimate.” For each plausible story a
 When the outcome is binary, the reported rates and group sizes determine the simple comparison, so a reader can check it without the data. Run the `two_proportions` check in `scripts/stat_recompute.py` with the rates or counts exactly as printed ([verification-protocol.md](verification-protocol.md), “Numerical recomputation”). It returns the standard error, the p-value, and the range that rounding allows.
 
 - If the reported standard error or p-value falls outside that range, first look for covariates, block effects, weights, clustering, or another sample. If the paper describes none of these, ask how the number was computed. With clustered assignment, a standard error close to the simple one is worth a question only if the paper reports no baseline controls or block effects, which can offset the clustering.
-- If the result is insignificant, give the detectable effect the check returns, about 2.8 standard errors for 80 percent power in a 5 percent test, and compare it with the control rate and with an effect that would matter economically. Say plainly when the study could have missed an effect of that size.
+- If the result is insignificant, give the detectable effect, about 2.8 standard errors for 80 percent power in a 5 percent test, and compare it with the control rate and an effect that would matter economically. Say plainly when the study could have missed an effect of that size. The check assumes independent observations; otherwise, or with covariates, use 2.8 times the paper's own standard error (more with few clusters), or give no number if that error ignores the grouping.
 - With few events in a group, prefer an exact test to the normal approximation.
 
 ### Sample-to-target transport
@@ -63,7 +65,7 @@ A randomized effect in the recruited sample need not equal a population effect. 
 
 ### Covariate adjustment in randomized designs
 
-Baseline covariates are not required for identification under valid randomization. Audit whether the adjustment set was prespecified, measured before assignment, prognostic or precision-motivated, and implemented consistently with blocks or assignment probabilities. If heterogeneity by a baseline variable is central, ask for the direct interaction or subgroup contrast and its uncertainty; do not infer that putting that variable in the main-effect control vector tests heterogeneity.
+Baseline covariates are not required for identification under valid randomization, except strata with different treatment probabilities. Audit whether the adjustment set was prespecified, measured before assignment, prognostic or precision-motivated, and implemented consistently with blocks or assignment probabilities. If heterogeneity by a baseline variable is central, ask for the direct interaction or subgroup contrast and its uncertainty; do not infer that putting that variable in the main-effect control vector tests heterogeneity.
 
 ### Outcome and margin completeness
 
@@ -85,7 +87,7 @@ Separate the delta that sets the coefficient exactly to zero from the smallest d
 
 ### Assignment-respecting inference
 
-When treatment was randomized, reconstruct the actual assignment: blocks, clusters, unequal probabilities, rerandomization, saturation, or interference restrictions. Randomization tests must draw from that assignment distribution. Young shows that assignment-respecting tests can materially change conclusions in experimental applications; use this as a reason to verify the implemented design, not to assume conventional inference is wrong.
+When treatment was randomized, reconstruct the actual assignment: blocks, clusters, unequal probabilities, rerandomization, saturation, or interference restrictions. Randomization tests must draw from that distribution. They are exact for the null of no effect on anyone. For a zero average effect they need a large sample and, unless there are two equal arms, usually a studentized statistic; raise this only if a claim rests on that test alone. Young shows that such tests can change conclusions: a reason to verify the design, not to assume conventional inference is wrong.
 
 ## Do not overclaim
 
@@ -114,4 +116,5 @@ Accessed 2026-07-12 unless another date is given.
 - Oster (2019), “Unobservable Selection and Coefficient Stability: Theory and Evidence,” *Journal of Business & Economic Statistics* 37(2), 187–204. [DOI](https://doi.org/10.1080/07350015.2016.1227711)
 - Masten and Poirier (2026), “The Effect of Omitted Variables on the Sign of Regression Coefficients,” *American Economic Review* 116(7), 2685–2710. [arXiv version read](https://arxiv.org/pdf/2208.00552). Accessed 2026-12-24.
 - Ioannidis, Stanley, and Doucouliagos (2017), “The Power of Bias in Economics Research,” *Economic Journal* 127(605), F236–F265. [DOI](https://doi.org/10.1111/ecoj.12461)
+- Wu and Ding (2021), “Randomization Tests for Weak Null Hypotheses in Randomized Experiments,” *Journal of the American Statistical Association* 116(536), 1898–1913. [Corollary 3](https://arxiv.org/pdf/1809.07419). Accessed 2026-12-25.
 - Young (2019), “Channeling Fisher: Randomization Tests and the Statistical Insignificance of Seemingly Significant Experimental Results,” *Quarterly Journal of Economics* 134(2), 557–598. [DOI](https://doi.org/10.1093/qje/qjy029)
