@@ -23,7 +23,7 @@ If a material fact is missing after checking the figure notes and appendix, clas
 
 ### LP-01 — The shock is a surprise
 
-**Trigger:** an observed or constructed shock, or an instrument for one. The regression uses whatever is left of the shock after the controls. Ask whether earlier public information predicts it, and whether other news arrived at the same time. High-frequency monetary policy surprises, for example, have been found to be correlated with data published before the announcement. Look for a regression of the shock on earlier data and for the dates of the largest shocks. Repairs: that regression, the response to the unpredicted part, or controls for the predictors.
+**Trigger:** an observed or constructed shock, or an instrument for one. The regression uses whatever is left of the shock after the controls. Ask whether earlier public information predicts it, and whether other news arrived at the same time. High-frequency monetary policy surprises, for example, have been found to be correlated with data published before the announcement. Look for a regression of the shock on earlier data and for the dates of the largest shocks. Repairs: that regression, the response to the unpredicted part, or controls for the predictors. Say which result is at stake: in that example, removing the predictable part left the effects on asset prices largely unchanged and made the estimated effects on the economy larger.
 
 ### LP-02 — The identifying assumption is defended as economics
 
@@ -31,7 +31,7 @@ If a material fact is missing after checking the figure notes and appendix, clas
 
 ### LP-03 — The VAR contains enough information to recover the shock
 
-**Trigger:** a structural VAR, or a proxy VAR that projects an outside instrument on VAR residuals. Both assume that the shock can be recovered from current and past values of the included variables. This can fail when people learn of a policy, such as a tax change, before it appears in the data. Local projections with the instrument, or a VAR with the instrument ordered first, do not need this for relative responses. Look for forward-looking variables or a discussion of news. Repairs: one of those two alternatives, or added variables that carry the news. Do not raise this for a local projection on an observed shock.
+**Trigger:** a structural VAR, a proxy VAR that uses an outside instrument for VAR residuals, or local projections that get the shock from a timing restriction. All three assume that the shock can be recovered from current and past values of the included variables. This can fail when people learn of a policy, such as a tax change, before it appears in the data. If the paper has an outside instrument, local projections with it, or a VAR with it ordered first, do not need this for relative responses. Look for forward-looking variables or a discussion of news. Repairs: one of those two alternatives where an instrument exists, or added variables that carry the news. Do not raise this for a local projection on an observed shock.
 
 ### LP-04 — VAR intervals at longer horizons
 
@@ -39,7 +39,7 @@ If a material fact is missing after checking the figure notes and appendix, clas
 
 ### LP-05 — Local projections in short, persistent samples
 
-**Trigger:** few time periods, persistent variables, or long horizons. Look for lags of the outcome and the shock among the controls. With these included, heteroskedasticity-robust errors usually do as well as or better than autocorrelation-corrected (HAC) ones. HAC errors already reported are not an error. In short samples the responses are biased, toward zero when they share one sign across horizons, and adding more countries or firms need not help. Repairs: a bias correction, or less weight on the longest horizons.
+**Trigger:** few time periods, persistent variables, or long horizons. Look for lags of the outcome and the shock among the controls. With these included, heteroskedasticity-robust errors usually do as well as or better than autocorrelation-corrected (HAC) ones. HAC errors already reported are not an error. That advice is for a single time series. In a panel, choose the level from [inference-audit.md](../inference-audit.md), and remember that a shock common to all units leaves them dependent within a period. In short samples the responses are biased, toward zero when they share one sign across horizons, and adding more countries or firms need not help. Repairs: a bias correction, or less weight on the longest horizons.
 
 ### LP-06 — Responses that depend on the state of the economy
 
@@ -69,9 +69,9 @@ All verified 2026-12-24. Where a working-paper version was read, the link leads 
 - Mikkel Plagborg-Møller and Christian Wolf (2021), “Local Projections and VARs Estimate the Same Impulse Responses,” *Econometrica* 89(2): 955–980. [Author version](https://par.nsf.gov/servlets/purl/10281002). Supports LP-02 and LP-03.
 - Eric Leeper, Todd Walker, and Shu-Chun Susan Yang (2008), “Fiscal Foresight: Analytics and Econometrics.” [Working paper](https://caepr.indiana.edu/RePEc/inu/caeprp/caepr2008-013.pdf). Supports the role of early news in LP-03. A later version appeared in *Econometrica* in 2013.
 - José Luis Montiel Olea and Mikkel Plagborg-Møller (2021), “Local Projection Inference Is Simpler and More Robust Than You Think,” *Econometrica* 89(4): 1789–1823. [arXiv version](https://arxiv.org/pdf/2007.13888). Supports LP-05.
-- Michael Bauer and Eric Swanson (2023), “A Reassessment of Monetary Policy Surprises and High-Frequency Identification,” *NBER Macroeconomics Annual* 37: 87–155. [Working paper](https://publikationen.ub.uni-frankfurt.de/files/61799/IMFS_WP_165.pdf). Supports LP-01.
+- Michael Bauer and Eric Swanson (2023), “A Reassessment of Monetary Policy Surprises and High-Frequency Identification,” *NBER Macroeconomics Annual* 37: 87–155. [Author version](https://www.michaeldbauer.com/files/MPS.pdf). Supports LP-01.
 - Michal Kolesár and Mikkel Plagborg-Møller (2025), “Dynamic Causal Effects in a Nonlinear World: The Good, the Bad, and the Ugly,” *Journal of Business & Economic Statistics* 43(4): 737–754. [arXiv version](https://arxiv.org/pdf/2411.10415). Supports LP-02 and the note on linear responses.
 - Edward Herbst and Benjamin Johannsen (2024), “Bias in Local Projections,” *Journal of Econometrics* 240(1): 105655. [Working paper](https://www.federalreserve.gov/econres/feds/files/2020010pap.pdf). Supports LP-05.
 - Sílvia Gonçalves, Ana María Herrera, Lutz Kilian, and Elena Pesavento (2024), “State-Dependent Local Projections,” *Journal of Econometrics* 244(2): 105702. [Working paper](https://www.dallasfed.org/~/media/documents/research/papers/2023/wp2302.pdf). Supports LP-06.
 - Atsushi Inoue and Lutz Kilian (2026), “The Conventional Impulse Response Prior in VAR Models with Sign Restrictions,” *Journal of Applied Econometrics* 41(3): 310–322. [Working paper](https://www.dallasfed.org/~/media/documents/research/papers/2025/wp2516.pdf). Supports LP-07 and describes the opposing view of Baumeister and Hamilton (2015).
-- Òscar Jordà and Alan Taylor (2025), “Local Projections,” *Journal of Economic Literature* 63(1): 59–110. [Working paper](https://www.frbsf.org/wp-content/uploads/wp2024-24.pdf). Supports LP-08.
+- Òscar Jordà and Alan Taylor (2025), “Local Projections,” *Journal of Economic Literature* 63(1): 59–110. [Working paper](https://www.frbsf.org/wp-content/uploads/wp2024-24.pdf). Supports LP-08 and the panel note in LP-05.

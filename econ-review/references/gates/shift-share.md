@@ -54,15 +54,15 @@ If a material fact is missing after checking the data section and appendix, clas
 
 ### EX-03 — Examiners who are lenient to some and harsh to others
 
-**Trigger:** the estimate is read as an average effect for marginal cases. It is enough that, for each case, more lenient examiners are on average more likely to grant the treatment. Agreement in the ranking of examiners for every case is needed only for marginal-treatment-effect curves. Raise this only with a concrete reason to expect specialization. A positive first stage in relevant subgroups is useful evidence. The formal tests assess exclusion and monotonicity jointly.
+**Trigger:** the estimate is read as an average effect for marginal cases. It is enough that, for each case, more lenient examiners are on average more likely to grant the treatment. Agreement in the ranking of examiners for every case is needed only for marginal-treatment-effect curves. Raise this only with a concrete reason to expect specialization. A positive first stage in relevant subgroups is useful evidence. The best-known formal test takes exclusion and the stricter ranking condition together, so a rejection does not show that the weaker condition fails.
 
 ### EX-04 — Examiners who decide more than one thing
 
-**Trigger:** the same person sets other terms that could affect the outcome, such as conviction and sentence length. Ask whether leniency on the focal decision is related to leniency on the others. Repairs: show that it is not, model the other decision, or describe the effect as that of drawing a more lenient examiner.
+**Trigger:** the same person sets other terms that could affect the outcome, such as conviction and sentence length. Ask whether leniency on the focal decision is related to leniency on the others. Repairs: show that it is not, model the other decision (which needs strong assumptions of its own), or describe the effect as that of drawing a more lenient examiner.
 
 ### EX-05 — Clustering in examiner designs
 
-**Trigger:** the headline's precision depends on the level of clustering. Current guidance is to cluster at the level at which cases were assigned, such as a shift or a day, and not on the examiner. Many published papers cluster on the examiner, and the theory for designs with many examiners is still incomplete. Offer this as a suggestion, not as an error.
+**Trigger:** the headline's precision depends on the level of clustering. Current guidance is to cluster at the level at which cases were assigned, such as a shift or a day, and not on the examiner. If each case was assigned separately, that means no clustering. Many published papers cluster on the examiner, and the theory for designs with many examiners is still incomplete. Offer this as a suggestion, not as an error.
 
 ## Do not overclaim
 
