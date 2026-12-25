@@ -157,33 +157,30 @@ class GenerateFixPlanTests(unittest.TestCase):
         expected_closure = MODULE.without_self_reference(first["fix"]["resolved_when"], first["id"])
         self.assertIn(f"- **Done when:** {expected_closure}", output)
 
-    def test_action_gives_the_first_repair_and_points_to_the_comment_for_the_rest(self) -> None:
-        pointer = "See Comment 3 for the rest."
+    def test_action_gives_the_first_repair_and_leaves_the_rest_to_the_comment(self) -> None:
         for what, how, expected in (
-            ("State a tie-breaking rule.", "Revise Proposition 1 and its proof.", f"State a tie-breaking rule. {pointer}"),
+            ("State a tie-breaking rule.", "Revise Proposition 1 and its proof.", "State a tie-breaking rule."),
             # A step that contains the first repair takes its place, as it does in the report.
             ("Revise Proposition 1.", "Revise Proposition 1 and its proof.", "Revise Proposition 1 and its proof."),
             ("Report the clustering level.", "Report the clustering level.", "Report the clustering level."),
             ("", "Cluster by state.", "Cluster by state."),
             # "Table 1" is not contained in "Table 10".
-            ("Correct Table 1.", "Correct Table 10.", f"Correct Table 1. {pointer}"),
+            ("Correct Table 1.", "Correct Table 10.", "Correct Table 1."),
         ):
             with self.subTest(what=what, how=how):
                 fix = {"what": what, "how": how}
-                self.assertEqual(MODULE.combined_action(fix, "SE-01", None, "Comment 3"), expected)
+                self.assertEqual(MODULE.combined_action(fix, "SE-01", None), expected)
         with self.assertRaisesRegex(ValueError, "SE-01"):
             MODULE.combined_action({"what": " ", "how": None}, "SE-01")
 
-    def test_every_step_is_in_the_plan_or_in_the_comment_it_names(self) -> None:
+    def test_every_step_is_in_the_plan_or_in_the_comment(self) -> None:
         def change(row: dict) -> None:
             row["minimum_repair"] = "Report both estimates. Correct Table 1."
             row["fix"]["how"] = "Correct Table 1 and its note. Cluster by state. Then discuss the gap."
 
-        item, _ = self.plan_item("LOGIC-01", change)
-        self.assertIn(
-            "- [ ] **Action:** Report both estimates. Correct Table 1 and its note. "
-            "See Comment 1 for the rest.\n", item,
-        )
+        item, top = self.plan_item("LOGIC-01", change)
+        self.assertIn("- [ ] **Action:** Report both estimates. Correct Table 1 and its note.\n", item)
+        self.assertIn("the comment gives the evidence, the reasons, and every step.", top)
         ledger = MODULE.load(FIXTURE / "findings.json")
         row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
         change(row)
@@ -191,8 +188,6 @@ class GenerateFixPlanTests(unittest.TestCase):
             constructive_feedback(row),
             "Report both estimates. Correct Table 1 and its note. Cluster by state. Then discuss the gap.",
         )
-        item, _ = self.plan_item("WRT-01", lambda row: row["fix"].update(how="Read the page aloud."))
-        self.assertIn("See editing comment 1 for the rest.\n", item)
 
     def plan_item(self, finding_id: str, change) -> tuple[str, str]:
         """Render the fixture after *change*; return the item and the text before the items."""
@@ -216,9 +211,7 @@ class GenerateFixPlanTests(unittest.TestCase):
 
         item, _ = self.plan_item("LOGIC-01", change)
         self.assertIn(
-            "- [ ] **Action:** Run the shock under both rules, or drop the claim about the rule. "
-            "See Comment 1 for the rest.\n",
-            item,
+            "- [ ] **Action:** Run the shock under both rules, or drop the claim about the rule.\n", item,
         )
         # Older ledgers have no minimum repair.
         self.assertEqual(MODULE.combined_action({"what": "Report the size.", "how": ""}, "NUM-01", None), "Report the size.")

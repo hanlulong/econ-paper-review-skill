@@ -197,26 +197,24 @@ def without_self_reference(value: Any, finding_id: str) -> str:
     )
 
 
-def combined_action(
-    fix: dict[str, Any], finding_id: str, minimum_repair: Any = None, comment: str = "the comment",
-) -> str:
-    """Give the minimum repair, and name the comment that has the remaining steps.
+def combined_action(fix: dict[str, Any], finding_id: str, minimum_repair: Any = None) -> str:
+    """Give the minimum repair.
 
     The comment's Suggestions print the minimum repair and then every step of
-    ``fix.how`` that adds something. The plan does not print those steps again.
-    ``fix.what`` stands in for the minimum repair in older ledgers.
+    ``fix.how`` that adds something. The introduction of the plan says so, and
+    the plan does not print those steps again. ``fix.what`` stands in for the
+    minimum repair in older ledgers.
     """
     what = split_sentences(str(minimum_repair or fix.get("what") or ""))
     how = split_sentences(str(fix.get("how") or ""))
     first = what or how
     if not first:
         raise ValueError(f"{finding_id} fix.what or fix.how must state an author action")
-    printed = merge_sentences(what + how)
     # A step that says all of the minimum repair, and more, takes its place.
-    action = [step for step in printed if step in first or any(restates(sentence, step) for sentence in first)]
-    if len(action) < len(printed):
-        action.append(f"See {comment.replace('Editing', 'editing')} for the rest.")
-    return " ".join(action)
+    return " ".join(
+        step for step in merge_sentences(what + how)
+        if step in first or any(restates(sentence, step) for sentence in first)
+    )
 
 
 def reject_generic_plan_text(row: dict[str, Any]) -> None:
@@ -400,7 +398,7 @@ def render(review_dir: Path) -> str:
     for row in rows:
         finding_id, fix = str(row.get("id")), row.get("fix", {})
         actions[finding_id] = without_self_reference(
-            combined_action(fix, finding_id, row.get("minimum_repair"), labels_by_id[finding_id]), finding_id,
+            combined_action(fix, finding_id, row.get("minimum_repair")), finding_id,
         )
         if finding_id not in listed_copyedits:
             replacements[finding_id] = replacement_text(fix, actions[finding_id])
