@@ -919,7 +919,7 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
         report = MODULE.ReviewDocument(
             "Referee report",
             "# Referee report\n\n## Detailed Comments (2)\n\n"
-            "### 1. Section 2: Names\n<!-- finding_id: LOGIC-01 -->\n\n**Issue**: The name 户 appears.\n\n"
+            "### 1. Section 2: Names\n<!-- finding_id: LOGIC-01 -->\n\n**Issue**: The name 户口 appears.\n\n"
             "### 2. Section 3: Formula\n<!-- finding_id: LOGIC-02 -->\n\n"
             "**Issue**: " + r"$\mathrm{" + "a" * 90 + "}$ is long.\n",
             "referee_report",
@@ -929,7 +929,7 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
             self.render(report)
         problems = [line for line in str(caught.exception).splitlines() if line.startswith("- ")]
         self.assertEqual(len(problems), 2, problems)
-        self.assertRegex(problems[0], r"^- report\.md, LOGIC-01: missing glyph: .*户.*Latin letters")
+        self.assertRegex(problems[0], r"^- report\.md, LOGIC-01: missing glyph: .*户 .*, 口 .*Latin letters")
         self.assertRegex(problems[1], r"^- report\.md, LOGIC-02: a line runs .* into the margin; shorten or split")
 
     def test_an_issue_its_quotation_and_the_concern_start_on_one_page(self) -> None:
