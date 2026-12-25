@@ -124,7 +124,7 @@ Use the richest source without weakening visual verification:
 
 Never normalize mathematical text with NFKC. It can collapse distinctions among symbols, superscripts, compatibility glyphs, and formatting. The ingester preserves raw UTF-8 block content and records Unicode codepoints and warnings.
 
-Poppler can emit XML 1.0-forbidden control characters in its bounding-box XHTML when a PDF font has a damaged or missing Unicode map. The ingester removes only those forbidden characters from the temporary XML parser input so that layout parsing can continue. `ingestion.json.parser_repairs` records the exact count, affected codepoints, raw XHTML hash, parser-input hash, and repair policy. A nonzero count is also disclosed in the quality warnings. This repair does not normalize, guess, or replace a mathematical symbol; the copied PDF and rendered page remain authoritative, and any affected transcription still requires visual verification. The symbols themselves are often real ones, such as a minus sign or ε in an older math font, so the sentence in `manuscript.md` reads as if they were never printed. `unreadable_glyphs` in the page record therefore keeps every affected line with a box (□) where each symbol stood, its block, and the symbol its font suggests when the font is known. Read that record or the render before calling notation undefined or a formula wrong.
+Poppler can emit XML 1.0-forbidden control characters in its bounding-box XHTML when a PDF font has a damaged or missing Unicode map. The ingester removes only those forbidden characters from the temporary XML parser input so that layout parsing can continue. `ingestion.json.parser_repairs` records the exact count, affected codepoints, raw XHTML hash, parser-input hash, and repair policy. A nonzero count is also disclosed in the quality warnings. This repair does not normalize, guess, or replace a mathematical symbol; the copied PDF and rendered page remain authoritative, and any affected transcription still requires visual verification. The symbols themselves are often real ones, such as a minus sign or ε in an older math font, so the sentence in `manuscript.md` reads as if they were never printed. `unreadable_glyphs` in the page record therefore keeps every affected line with a box (□) where each symbol stood, its block, and the symbol its font suggests when the font is known. That suggestion is a hint, not a reading: confirm it on the render. Read that record or the render before calling notation undefined or a formula wrong.
 
 The canonical page transcription preserves Poppler's logical block order. It
 does not impose a global top-to-bottom/left-to-right sort, because that
@@ -133,7 +133,7 @@ operations sort locally for their own purpose without changing reading order.
 
 ## Tables
 
-Table detection is a candidate generator, not verification. The module attempts geometry-based grid extraction and also creates a caption-driven crop when no grid is recovered. A grid with almost no text and no table caption beside it is a plot frame; it is left out, and a quality warning names the page. For every table:
+Table detection is a candidate generator, not verification. The module attempts geometry-based grid extraction and also creates a caption-driven crop when no grid is recovered. A grid with almost no text is taken for a plot frame unless the closest caption is a table caption; it is left out, and a quality warning names the page. For every table:
 
 - inspect the complete crop or page render;
 - recover multi-level headers, spanners, panels, row labels, notes, units, and continuation pages;
@@ -141,6 +141,7 @@ Table detection is a candidate generator, not verification. The module attempts 
 - do not infer that an extraction blank is a manuscript blank;
 - omit CSV as an authoritative representation when the table is nonrectangular;
 - link the verified table audit to the ingestion object and source anchor.
+- settle its row in `coverage.json.source_inventory`. `bounded` in `ingestion.json` means that the program could not read the table, not that you cannot. When your table audit inspected the crop and matched it to the exhibit, mark the row `covered`. Mark a sentence or a plot that was taken for a table `false_positive` and say so in `reason`.
 
 If detection misses a table, add a manual render crop and audit record; never conclude that the paper has no tables from the candidate inventory alone.
 
@@ -157,7 +158,7 @@ Generic PDF extraction cannot guarantee correct mathematical semantics, especial
 - use TeX source when supplied and compare the compiled form with the PDF;
 - otherwise inspect the saved equation crop and treat `raw_unicode` only as a search/navigation candidate;
 - manually record a transcription only after checking subscripts, superscripts, accents, brackets, operators, equation numbers, line breaks, and signs;
-- keep unresolved formulas `bounded`; do not quote or derive from corrupted text;
+- keep unresolved formulas `bounded`; do not quote or derive from corrupted text. An equation that you did read on the render may be `covered` in `coverage.json.source_inventory`: give it an equation coverage unit and write the equation as you read it in `reason`;
 - reconcile the symbol inventory with the later term/variable map. Operators, accents and digits need no row. For every other emitted symbol candidate, retain its codepoints and block-derived occurrence anchors, then adjudicate it as a mapped term, standard unambiguous notation, prose noise, extraction artifact, or non-load-bearing notation with a paper-specific reason. Mapped terms record first-use and definition anchors, domain, units, normalization, and every material reuse; an actually undefined term records a scope-anchored checked absence rather than a fabricated definition. The symbol inventory holds single characters only: add a candidate for every economic term, abbreviation and multi-character variable name that the map needs, with an empty `codepoints` list and the anchors where it occurs.
 
 Pay special attention to Latin/Greek lookalikes, `l/1`, `O/0`, `v/ν`, minus/hyphen, multiplication/letter x, primes, accents, and missing superscripts or subscripts. A machine confidence value never authorizes a quotation.
@@ -170,9 +171,9 @@ A page with a few replacement characters or private-use glyphs keeps its native
 text. When Tesseract is available, its reading is saved beside the native text,
 and the page warning shows both readings of each affected line. The pieces of tall
 brackets and braces (U+F8E5 to U+F8FE) are drawn correctly and are not counted.
-Symbols that Poppler drops from the text layer do not start OCR; they are
-recorded in `unreadable_glyphs`. All of these require render verification even
-when OCR appears cleaner.
+Symbols that Poppler drops from the text layer count toward that fifth, but a few
+of them do not start OCR; they are recorded in `unreadable_glyphs`. All of these
+require render verification even when OCR appears cleaner.
 
 Margin line numbers, as in a manuscript under submission, are left out of
 `manuscript.md` so that sentences read through. Each page record lists them in

@@ -1044,8 +1044,19 @@ def validate_source_inventory_closure(
             errors.append(
                 f"PDF object {object_id} cannot use excluded; adjudicate it as covered, duplicate, false_positive, or bounded"
             )
-        if canonical.get("ingestion_status") == "bounded" and state != "bounded":
+        # A page or block without usable text stays bounded. A table, figure or
+        # equation is bounded in the ingestion only because a program could not
+        # read it; the reviewer who reads it on the page image can settle it.
+        extractor_bounded = canonical.get("ingestion_status") == "bounded"
+        if extractor_bounded and state != "bounded" and object_type not in required_unit_type:
             errors.append(f"bounded ingestion object {object_id} must remain bounded")
+        if (
+            extractor_bounded and state == "covered" and object_type == "pdf_equation"
+            and not str(row.get("reason") or "").strip()
+        ):
+            errors.append(
+                f"covered {object_id} requires a reason that says what the equation reads on the page image"
+            )
         if canonical.get("parser_uncertain") is True and state != "bounded":
             errors.append(
                 f"parser-uncertain source object {object_id} must be bounded"
@@ -1131,6 +1142,19 @@ def validate_source_inventory_closure(
                     errors.append(
                         f"source inventory {row.get('id')} omits audit {audit_id} coverage unit"
                     )
+                if extractor_bounded and (
+                    audit.get("render_status") != "inspected"
+                    or not any(
+                        asset.get("source_object_id") == object_id
+                        and isinstance(asset.get("visible_identity"), dict)
+                        and asset["visible_identity"].get("status") == "matched"
+                        for asset in audit.get("rendered_assets", []) if isinstance(asset, dict)
+                    )
+                ):
+                    errors.append(
+                        f"{object_id} was not read by the extractor; it is covered only when audit {audit_id} "
+                        "inspected its crop and matched it to the exhibit, otherwise keep it bounded"
+                    )
         elif audit_id is not None:
             errors.append(
                 f"source inventory {row.get('id')} may not attach a rendered-audit record"
@@ -1160,6 +1184,12 @@ def validate_source_inventory_closure(
                 errors.append(
                     f"rendered audit {audit_id} references noncanonical PDF object {object_id}"
                 )
+            elif (
+                isinstance(row, dict) and row.get("state") == "bounded"
+                and isinstance(audit.get("assessment_boundary"), dict)
+            ):
+                # The audit looked at the crop and says what it could not settle.
+                continue
             elif (
                 not isinstance(row, dict)
                 or row.get("state") != "covered"
