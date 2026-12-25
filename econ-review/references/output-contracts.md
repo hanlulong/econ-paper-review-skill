@@ -273,7 +273,7 @@ Use this structure:
 [State the claim, evidence delivered, exact gap, and decision consequence. The generator closes with the upgrade condition, so write it as an instruction to the author, and "See Comments 1, 2 and 9." Keep stable links in hidden metadata.]
 
 ## Other major issues
-- **Comment 7: [title].** [What the repair would achieve: `fix.publishability`, not the Issue or the Concern.]
+- **Comment 7: [title].**
 
 [Generated: first every posture-material finding not already grouped above, then every other critical or major comment, so the opening reaches all of them.]
 <!-- linked_finding_ids: LOGIC-02, EMP-01 -->
@@ -325,7 +325,7 @@ Set `N` to the actual number of surviving substance-channel comments, normally `
 
 The generator builds `{location}` from the section, exhibit, and page of the displayed evidence. A missing section comes from the anchor or its coverage unit. The generator leaves out an exhibit, numbered section, abstract, introduction, or conclusion that the title already names ("Table 1 reports a mean above the maximum"), unless only a page would be left.
 
-Use the field meanings in [comment-style.md](comment-style.md). `Concern` diagnoses without repeating `Issue`; `Suggestions` starts with the minimum defensible repair and omits recommendation signposting. Keep `fix.what`, `fix.how`, and the full resolution condition distinct in `findings.json`. For critical and major findings, state the paper-specific consequence. `evidence_boundary` stays in the ledger: the generator adds it to `Concern`, and leaves out a closing contrast ("the paper establishes X; it does not establish Y") whose second half the comment already states. For an inherent data limit, say explicitly that the concern is claim scope rather than the data constraint and lead with a no-new-data repair.
+Use the field meanings in [comment-style.md](comment-style.md). `Concern` diagnoses without repeating `Issue`; `Suggestions` starts with the minimum defensible repair and omits recommendation signposting. Keep `fix.what`, `fix.how`, and the full resolution condition distinct in `findings.json`. For critical and major findings, state the paper-specific consequence. `evidence_boundary` stays in the ledger: the generator adds it only to the `Concern` of a critical or major comment, and leaves out a closing contrast ("the paper establishes X; it does not establish Y") whose second half the comment already states. For an inherent data limit, say explicitly that the concern is claim scope rather than the data constraint and lead with a no-new-data repair.
 
 Apply the clarity register in [comment-style.md](comment-style.md). Each comment must stand on its own and walk the author through the full chain from evidence to concern to repair. Open with the concrete problem, gloss reviewer-introduced non-obvious acronyms and load-bearing specialist terms, explain what a named diagnostic checks, identify the paper-specific conclusion or object at risk, and explain why the suggested change is sufficient. Use natural, collegial prose; remove machine-like audit narration and compressed shorthand. Merge overlapping repair prose rather than concatenating it. These are semantic requirements; automated lints intentionally cover only high-confidence surface failures.
 
@@ -400,23 +400,23 @@ Start with: “Objective: improve the paper for [venue/tier or intended audience
 
 Use:
 
-- **P0 — before submission:** every critical and every other essential issue, with all critical items first and then dependency ordered without crossing the severity boundary.
-- **P1 — strengthens the paper:** major correctable items in order of importance.
-- **P2 — optional polish:** minor items only.
+- **P0 — essential before submission:** every critical and every other essential issue, with all critical items first and then dependency ordered without crossing the severity boundary.
+- **P1 — substantive revision:** every other substantive comment, minor ones included, in order of importance (`posture_material` and `revision_value`).
+- **P2 — copyediting and optional polish:** every comment with the role `polish`.
 
 Include every active detailed comment exactly once in P0, P1, or P2. No critical finding may depend on a lower-severity finding that would have to precede it; merge the shared root cause or raise the prerequisite, and never leave the dependency out. A long exhaustive review may therefore have a long fix plan. These are reviewer repair tiers. The author's separate P0/P1/P2 choices in Review Desk remain personal implementation priorities and never rewrite severity or `importance_rank`.
 
 Render the author action as a Markdown task checkbox while retaining a stable finding-ID heading for reconciliation. At the top, say in which order to work through the priority levels that occur, and that a later review compares each revision with its **Done when** condition. Keep Review Desk controls, disposition vocabulary, export filenames, and agent-handoff instructions in the reader landing page and viewer rather than repeating them in the revision plan or PDF. User priority is a planning override and never changes referee severity.
 
-The plan keeps this order strictly. It and the opening of `report.md` name the critical and major comments whose repair can change the results, which the author settles before rewording a number or a claim. Only the opening of `report.md` then names the major comments that are short to fix (`minutes` or `hours`, no prerequisite, no new analysis). The plan gives the main repair and leaves the evidence, the reasons, and the further steps to the comment with the same number. A line without a value is left out.
+The plan is printed in this order. It and the opening of `report.md` name the critical and major comments whose repair can change the results, which the author settles before rewording a number or a claim. The plan gives the main repair and leaves the evidence, the reasons, and the further steps to the comment with the same number. A line without a value is left out.
 
 For each item include:
 
 - finding ID;
 - `Where`: the displayed location and every readable entry of `related_locations`;
-- `Action`: `minimum_repair`, and the number of the comment that has the remaining steps when `fix.how` adds any. The comment prints `minimum_repair` and then `fix.how`, so a reference in `fix.how` such as "the first option" must point into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
-- `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it. Keep `fix.patch` null when the right wording depends on a result that is not known yet;
-- `Narrower claim`: `fix.claim_narrowing_alternative`, what the paper could claim instead;
+- `Action`: `minimum_repair`. The comment prints `minimum_repair` and then `fix.how`, so a reference in `fix.how` such as "the first option" must point into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
+- `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it. Keep `fix.patch` null, or leave a marked slot, when the right wording depends on a result that is not known yet;
+- `Narrower claim`: `fix.claim_narrowing_alternative`, when the repair is to narrow the claim;
 - prerequisite items, following the computation: a repair that reports results of a new solution or estimate depends on the item that changes it. An error that can be corrected now has no prerequisite, even if later analysis may change the number again; say so in `fix.how`;
 - estimated effort (`minutes`, `hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
 - decisive completion evidence;

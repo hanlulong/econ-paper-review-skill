@@ -26,6 +26,7 @@ EXAMPLES = ASSETS / "examples"
 CONTRACTS = SKILL / "references" / "output-contracts.md"
 sys.path.insert(0, str(SCRIPTS))
 
+from generate_fix_plan import bucket  # noqa: E402
 from generate_reports import technical_verdict  # noqa: E402
 
 GENERATED = {
@@ -296,6 +297,21 @@ class QualityRuleTests(unittest.TestCase):
                     self.assertIn(phrase, text)
         # The old wording led to a recommendation argued from what another one would need.
         self.assertNotIn("is not the next one down", reference("editorial-synthesis.md"))
+
+    def test_the_priority_levels_in_the_contract_are_the_ones_used(self) -> None:
+        levels = {
+            level: set(re.findall(r"`([a-z_]+)`", line)) & enum(
+                "findings", "$defs", "finding", "properties", "decision_role"
+            )
+            for line in section(CONTRACTS.read_text(encoding="utf-8"), "`fix-plan.md`").splitlines()
+            for level in re.findall(r"^- \*\*(P[012]) ", line)
+        }
+        self.assertEqual({"P1": {"posture_material", "revision_value"}, "P2": {"polish"}}, {
+            level: roles for level, roles in levels.items() if roles
+        })
+        for level, roles in levels.items():
+            for role in roles:
+                self.assertEqual(level, bucket({"decision_role": role, "severity": "minor"}))
 
     def test_no_reference_asks_for_length_without_limit(self) -> None:
         for name, text in instructions().items():
@@ -631,6 +647,8 @@ class ExamplePackageTests(unittest.TestCase):
         with example("full") as package:
             with edited(package, "findings.json") as value:
                 finding = value["findings"][0]
+                finding["repairability"] = "claim_narrowing"
+                finding["fix"]["strategy"] = "narrow_claim"
                 for field, mark in {**marks["Revision plan"][1], "fix.how": marks["Report"][1]["fix.how"]}.items():
                     owner = finding["fix"] if field.startswith("fix.") else finding
                     owner[field.removeprefix("fix.")] = mark
