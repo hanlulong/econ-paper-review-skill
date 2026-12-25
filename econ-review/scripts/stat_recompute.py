@@ -140,6 +140,20 @@ def two_sided_p(statistic: Decimal, df: Decimal | None) -> Decimal:
     return Decimal(1.0 - front * _beta_fraction(b, a, y) / b)
 
 
+def exact_p(x1: int, n1: int, x0: int, n0: int) -> Decimal:
+    """Two-sided Fisher exact p-value: all tables no more likely than the observed one."""
+    def ways(n: int, k: int) -> float:
+        return math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)
+
+    successes = x1 + x0
+    logs = [
+        ways(n1, k) + ways(n0, successes - k) - ways(n1 + n0, successes)
+        for k in range(max(0, successes - n0), min(n1, successes) + 1)
+    ]
+    observed = logs[x1 - max(0, successes - n0)]
+    return Decimal(min(1.0, sum(math.exp(value) for value in logs if value <= observed + 1e-7)))
+
+
 def p_range(statistic: Range, *, value_df: Decimal | None, low_df: Decimal | None,
             high_df: Decimal | None) -> Range:
     sizes = [abs(statistic.low), abs(statistic.high)]
@@ -194,8 +208,11 @@ def two_proportions(check: dict[str, Any]) -> tuple[dict[str, Range], str | None
     """Compare a yes-or-no outcome between two groups.
 
     The ranges cover the rounding of the inputs and the usual formulas for the
-    standard error: robust, pooled under the null, and ordinary least squares.
-    The last result says whether the inputs leave the comparison open.
+    standard error: robust with any small-sample correction, pooled under the
+    null, and ordinary least squares. The p-value also covers unequal variances,
+    a continuity correction, and an exact test, so that a paper is not called
+    wrong for its choice of a standard test. The last result says whether the
+    inputs leave the comparison open.
     """
     statistic = check.get("statistic", "p")
     if statistic not in ("se", "z", "p", "difference"):
@@ -262,8 +279,11 @@ def two_proportions(check: dict[str, Any]) -> tuple[dict[str, Range], str | None
     spread = [
         variance for p1 in grid1 for p0 in grid0 for variance in variances(p1, p0)
     ]
-    # Small-sample corrections divide by the sample size less two.
-    correction = (total / (total - 2)).sqrt()
+    # Small-sample corrections raise the standard error by at most this factor:
+    # division by the sample size less two, or HC2 and HC3 within each group.
+    correction = max(
+        (total / (total - 2)).sqrt(), *(n / (n - 1) for n in (n1, n0) if n > 1),
+    )
     se = Range(
         variances(treated.value, control.value)[0].sqrt(), min(spread).sqrt(),
         max(spread).sqrt() * correction,
@@ -273,8 +293,9 @@ def two_proportions(check: dict[str, Any]) -> tuple[dict[str, Range], str | None
     )
 
     # The ratio rises with the treated rate and falls with the control rate.
-    def ratios(p1: Decimal, p0: Decimal) -> list[Decimal]:
+    def ratios(p1: Decimal, p0: Decimal, shrink: Decimal = Decimal(0)) -> list[Decimal]:
         gap = p1 - p0
+        gap = max(abs(gap) - shrink, Decimal(0)).copy_sign(gap)
         found = []
         for variance in variances(p1, p0):
             if variance:
@@ -284,8 +305,30 @@ def two_proportions(check: dict[str, Any]) -> tuple[dict[str, Range], str | None
         return found
 
     z = Range(
-        difference.value / se.value if se.value else Decimal(0),
+        ratios(treated.value, control.value)[0],
         min(ratios(treated.low, control.high)), max(ratios(treated.high, control.low)),
+    )
+    # A continuity correction moves the groups half a person closer.
+    half_person = half * (1 / n1 + 1 / n0)
+    closest = Range(
+        z.value, min(ratios(treated.low, control.high, half_person)),
+        max(ratios(treated.high, control.low, half_person)),
+    )
+    exact_values = [
+        exact_p(int(round(p1 * n1)), int(n1), int(round(p0 * n0)), int(n0))
+        for p1, p0 in {
+            (treated.low, control.high), (treated.value, control.value), (treated.high, control.low),
+        }
+    ] if total <= 100_000 else []
+    p = Range(
+        two_sided_p(z.value, None),
+        min(p_range(z, value_df=None, low_df=None, high_df=None).low, *exact_values, Decimal(1)),
+        max(
+            p_range(
+                closest, value_df=None, low_df=None, high_df=max(min(n1, n0) - 1, Decimal(1)),
+            ).high,
+            *exact_values, Decimal(0),
+        ),
     )
     cells = min(
         treated.value * n1, (1 - treated.value) * n1, control.value * n0, (1 - control.value) * n0,
@@ -299,7 +342,7 @@ def two_proportions(check: dict[str, Any]) -> tuple[dict[str, Range], str | None
         "difference": difference,
         "se": se,
         "z": z,
-        "p": p_range(z, value_df=None, low_df=None, high_df=total - 2),
+        "p": p,
         "detectable_effect": Range(factor * se.value, factor * se.low, factor * se.high),
     }, note, note is not None
 
@@ -314,6 +357,8 @@ def text_of(number: Decimal) -> str:
     """Write a number plainly, with at most 15 significant digits."""
     if not number.is_finite():
         return "unbounded"
+    if 0 < abs(number) < Decimal("1e-9"):
+        return f"{number:.3E}"
     if number != number.to_integral_value():
         with localcontext() as context:
             context.prec = 15

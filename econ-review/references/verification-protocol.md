@@ -133,7 +133,7 @@ Omit `reported` to compute a value the paper does not give. Read the status with
 - `unresolved`: the printed digits, or a missing input, cannot settle it. This is not an error in the paper.
 - `recomputed`: nothing was reported to compare with.
 
-An explicit `tolerance` replaces the rounding rule for a single number. Do not run `p_from_t` or `stars` on p-values from a bootstrap, randomization inference, or a multiple-testing adjustment, and do not call a covariate-adjusted, weighted, or clustered estimate wrong because it differs from `two_proportions`.
+The `two_proportions` ranges already cover the usual standard errors, unequal variances, a continuity correction, and an exact test, so a mismatch does not come from the choice among them. An explicit `tolerance` replaces the rounding rule for a single number. Do not run `p_from_t` or `stars` on p-values from a bootstrap, randomization inference, or a multiple-testing adjustment, and do not call a covariate-adjusted, weighted, or clustered estimate wrong because it differs from `two_proportions`.
 
 For `grim_mean`, supply the reported mean, integer sample size, and displayed precision, but omit `reported`: the script tests compatibility with an integer-valued total. Neither `match` nor `mismatch` establishes a manuscript error without reconciling rounding conventions, missingness, weights, non-integer outcomes, and the exact analysis sample.
 

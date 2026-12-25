@@ -207,6 +207,33 @@ class StatRecomputeTests(unittest.TestCase):
             self.check(**counts, statistic="se", reported="0.0635")["status"], "match"
         )
 
+    def test_two_proportions_accepts_every_standard_test(self) -> None:
+        counts = {
+            "type": "two_proportions", "treated_count": 22, "treated_n": 30,
+            "control_count": 339, "control_n": 400,
+        }
+        # In order: a t-test with unequal variances, a continuity-corrected test, an exact
+        # test, and standard errors with the HC2 and HC3 corrections.
+        for statistic, reported in (
+            ("p", "0.185"), ("p", "0.166"), ("p", "0.119"), ("se", "0.0841"), ("se", "0.0854"),
+        ):
+            with self.subTest(statistic=statistic, reported=reported):
+                self.assertEqual(
+                    self.check(**counts, statistic=statistic, reported=reported)["status"], "match"
+                )
+        # An exact test does not rescue a p-value that no test gives.
+        table = {**counts, "treated_count": 54, "treated_n": 120, "control_count": 42, "control_n": 120}
+        self.assertEqual(self.check(**table, reported="0.147")["status"], "match")
+        self.assertEqual(self.check(**table, reported="0.04")["status"], "mismatch")
+        self.assertEqual(self.check(**table, reported="0.30")["status"], "mismatch")
+        self.assertAlmostEqual(float(MODULE.exact_p(3, 4, 1, 4)), 34 / 70, places=12)
+
+    def test_two_proportions_without_variation_is_not_reported_as_no_difference(self) -> None:
+        result = self.check(
+            type="two_proportions", treated_count=120, treated_n=120, control_count=0, control_n=120,
+        )
+        self.assertEqual((result["recomputed"], result["details"]["z"]["value"]), ("0", "unbounded"))
+
     def test_two_proportions_stays_open_when_the_inputs_cannot_settle_it(self) -> None:
         groups = {"type": "two_proportions", "treated_n": 50, "control_n": 50, "percent": True}
         impossible = self.check(**groups, treated_rate="45.0", control_rate="30.0", reported="0.01")
