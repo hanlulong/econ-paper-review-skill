@@ -251,12 +251,47 @@ class FreshPackageTests(PreflightTestCase):
                 self.finalize(target)
                 self.assertEqual(contents(target), first)
 
+    def drop_writing_comments(self, target: Path) -> None:
+        self.edit(target, "findings.json", lambda ledger: ledger.update(
+            findings=[row for row in ledger["findings"] if row.get("report_channel") != "writing"],
+        ))
+        self.edit(target, "run.json", lambda run: (
+            run["counts"].update(minor=0),
+            run["finding_granularity"].update(
+                unique_defect_count=1, occurrence_count=2, evidence_record_count=1,
+            ),
+        ))
+        self.edit(target, "evidence/verification.json", lambda value: value.update(
+            records=[row for row in value["records"] if row["finding_id"] != "WRT-01"],
+        ))
+        self.edit(target, "synthesis.json", lambda value: value.update(writing_finding_count=0))
+
+    def test_quick_review_whose_writing_comments_are_gone_has_no_editing_report(self) -> None:
+        target = self.draft()
+        make_quick(target)
+        self.finalize(target)
+        opening = "This is a quick review. It looks for the main problems and does not list every one."
+        self.assertIn(f"\n\n{opening}\n\n## Overall assessment", (target / "report.md").read_text(encoding="utf-8"))
+        self.drop_writing_comments(target)
+        self.assertEqual(self.preflight(target), [])
+        self.assertTrue((target / "editing-comments.md").exists())  # The preflight changes nothing.
+        self.finalize(target)
+        self.assertFalse((target / "editing-comments.md").exists())
+        self.assertNotIn("editing-comments.md", (target / "review-manifest.json").read_text(encoding="utf-8"))
+        self.assertIn(
+            f"\n\n{opening} It did not check the writing.\n\n## Overall assessment",
+            (target / "report.md").read_text(encoding="utf-8"),
+        )
+        self.assertIn("This review did not check the writing.", (target / "README.md").read_text(encoding="utf-8"))
+
     def test_quick_review_keeps_an_opening_its_reviewer_wrote(self) -> None:
         target = self.draft()
         make_quick(target)
         (target / "editing-comments.md").write_text(
             "# Editing comments\n\nThe draft reads well.\n", encoding="utf-8"
         )
+        FINALIZER.finalize(target, renderer="reportlab")
+        self.drop_writing_comments(target)
         FINALIZER.finalize(target, renderer="reportlab")
         text = (target / "editing-comments.md").read_text(encoding="utf-8")
         self.assertIn("The draft reads well.", text)

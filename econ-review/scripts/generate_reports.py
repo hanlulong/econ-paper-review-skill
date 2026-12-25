@@ -1396,6 +1396,8 @@ def source_coverage(run: dict[str, Any]) -> str:
 
 # Without an editing pass, "0 editing comments" would read as if the text were clean.
 WRITING_NOT_CHECKED = "This review did not check the writing."
+# A reader who gets only the report or the PDF does not see the README.
+QUICK_REVIEW = "This is a quick review. It looks for the main problems and does not list every one."
 
 
 def render_landing_page(
@@ -2109,12 +2111,14 @@ def render_report(
     posture_rationale = required_text(synthesis, "posture_rationale", "synthesis.json")
     convincingness = required_text(synthesis, "convincingness", "synthesis.json")
     strengths = string_list(synthesis, "strengths", "synthesis.json")
+    quick = run is not None and run.get("mode") == "quick"
     upgrade_conditions = string_list(synthesis, "upgrade_conditions", "synthesis.json")
     lines = [
         "# Referee Report",
         "",
         review_navigation(include_writing),
         "",
+        *([QUICK_REVIEW + ("" if include_writing else " It did not check the writing."), ""] if quick else []),
         "## Overall assessment",
         "",
         overall_assessment,
@@ -2692,6 +2696,21 @@ QUICK_WRITING_PREAMBLE = (
 )
 
 
+def has_writing_report(review_dir: Path, ledger: dict[str, Any], run: dict[str, Any]) -> bool:
+    """Say whether the review delivers editing comments.
+
+    A quick review does so for its editing comments, or for an opening that its
+    reviewer wrote. The standard opening that an earlier run left is neither.
+    """
+    if run.get("mode") == "full" or active_rows(ledger, "writing"):
+        return True
+    path = review_dir / "editing-comments.md"
+    if not path.exists():
+        return False
+    opening = without_navigation(path.read_text(encoding="utf-8")).split("## Detailed Editing Comments", 1)[0]
+    return opening.split() != QUICK_WRITING_PREAMBLE.split()
+
+
 def render_legacy_writing_report(
     review_dir: Path, ledger: dict[str, Any], *, quick: bool = False,
 ) -> str:
@@ -2762,9 +2781,8 @@ def main() -> int:
         contract = ledger.get("schema_version")
         if contract not in {"0.3", "0.4"} or synthesis.get("review_contract_version") not in {"0.3", "0.4"}:
             raise ValueError("generate_reports.py requires the v0.3 or v0.4 contract")
-        writing_rows = active_rows(ledger, "writing")
         writing_path = args.review_dir / "editing-comments.md"
-        include_writing = bool(run.get("mode") == "full" or writing_rows or writing_path.exists())
+        include_writing = has_writing_report(args.review_dir, ledger, run)
         writing_audit_path = args.review_dir / "evidence" / "writing.json"
         writing_audit = load(writing_audit_path) if writing_audit_path.exists() else None
         external_sources_path = args.review_dir / "evidence" / "external-sources.json"
@@ -2832,6 +2850,10 @@ def main() -> int:
         }
         if include_writing:
             outputs[writing_path] = render_writing_report(args.review_dir, ledger, writing_audit, run)
+        elif writing_path.exists():
+            if args.check:
+                raise ValueError(f"{writing_path} has no editing comments and is not part of this review")
+            writing_path.unlink()
         for destination, output in outputs.items():
             if args.check:
                 existing = destination.read_text(encoding="utf-8") if destination.exists() else None

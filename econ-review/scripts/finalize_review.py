@@ -750,9 +750,14 @@ def finalize(review_dir: Path, *, renderer: str = "auto", all_errors: bool = Fal
         binary_commit_paths = ["paper-review.pdf"]
         if (staged / profile_relative).exists():
             binary_commit_paths.append(profile_relative)
+        # A quick review loses its editing report with its last editing comment.
+        dropped_paths = [
+            relative for relative in (profile_relative, "editing-comments.md") if not (staged / relative).exists()
+        ]
         rollback_paths = list(dict.fromkeys(
             text_commit_paths
             + binary_commit_paths
+            + dropped_paths
             + [profile_relative, "finalization.json", TIMING_STATE_NAME]
         ))
         previous = {
@@ -765,10 +770,10 @@ def finalize(review_dir: Path, *, renderer: str = "auto", all_errors: bool = Fal
                 atomic_write_text(review_dir, relative, (staged / relative).read_text(encoding="utf-8"))
             for relative in binary_commit_paths:
                 atomic_write_bytes(review_dir, relative, safe_read_bytes(staged, relative))
-            if profile_relative not in binary_commit_paths:
-                stale_profile = review_dir / profile_relative
-                if stale_profile.exists() and not stale_profile.is_symlink():
-                    stale_profile.unlink()
+            for relative in dropped_paths:
+                stale = review_dir / relative
+                if stale.exists() and not stale.is_symlink():
+                    stale.unlink()
             timing_state = review_dir / TIMING_STATE_NAME
             if timing_completed and timing_state.exists():
                 timing_state.unlink()
