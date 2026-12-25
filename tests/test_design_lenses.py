@@ -63,8 +63,7 @@ class DesignLensTests(unittest.TestCase):
             # An instrument tied to earlier shocks fails in local projections too.
             "LP-03": ("related only to the current shock of interest, not to earlier shocks",),
             # With a persistent outcome and shock and no lags, robust errors fail in long samples too.
-            "LP-05": ("in a sample of any length", "Without them, robust errors can be much too small",
-                      "the lags are not enough"),
+            "LP-05": ("in a sample of any length", "Without them, robust errors can be much too small"),
             # A lagged state built with later data passes if only its date is checked.
             "LP-06": ("Hodrick-Prescott", "centered moving average", "do not assert which way"),
             # A competing shock with the same signs is a larger problem than the prior.
@@ -88,7 +87,8 @@ class DesignLensTests(unittest.TestCase):
         }
         spares = {
             "LP-01": ("ask for them in a minor comment at most",),
-            "LP-05": ("Persistence alone is not enough", "explains little of the outcome hardly needs them"),
+            "LP-05": ("Persistence alone is not enough", "explains little of the outcome hardly needs them",
+                      "HAC errors already reported are not an error"),
             "LP-06": ("A constant threshold does not raise this point",),
             "LP-07": ("Leaving the main outcome unrestricted is not a defect", "a frequentist one has no prior to ask about"),
             "LP-08": ("clearly labelled 68 percent band is not a finding", "so do not assume the direction",
