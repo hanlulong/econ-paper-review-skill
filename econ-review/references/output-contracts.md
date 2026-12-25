@@ -2,12 +2,14 @@
 
 Use `findings.json` as the canonical detailed state. Paths in this reference are relative to the canonical package root, which new runs place at `review/supporting/`. Contract v0.4 adds source-grounded evidence, compositional audit burdens, canonical paper order, structured verification/computation/external-source records, and fail-closed finalization while retaining the v0.3 referee presentation. Derive `synthesis.json`, the substance `report.md`, companion `editing-comments.md`, unified `fix-plan.md`, and deterministic `paper-review.pdf` from canonical state. Existing v0.1–v0.3 reviews remain valid under their declared contracts without migration.
 
-The clean parent delivery contains only `review/README.md`, `review/paper-review.pdf`, `review/reports/`, and `review/supporting/`. The PDF is the primary reader artifact and includes only author-facing documents indexed by `review-manifest.json`: the referee report, editing comments when present, revision plan, prior-round progress when present, and a deliberately written plain-language supplementary summary when it materially helps the author. Coverage matrices, source ledgers, package checks, raw JSON, anchors, hashes, schemas, gates, and receipts remain under `supporting/` for later agents and validation. Selecting the whole parent folder in Review Desk still works because the viewer discovers the nested review state automatically.
+The clean parent delivery contains only `review/README.md`, `review/paper-review.pdf`, `review/reports/`, `review/supporting/`, and any Review Desk files the author saved there for the next round (`review-actions.json`, `revision-tasks.json`, `revision-agent-brief.md`, `revision-response.json`), which finalization leaves in place. Any other file in the folder stops finalization before it changes anything. The PDF is the primary reader artifact and includes only author-facing documents indexed by `review-manifest.json`: the referee report, editing comments when present, revision plan, prior-round progress when present, and a deliberately written plain-language supplementary summary when it materially helps the author. Coverage matrices, source ledgers, package checks, raw JSON, anchors, hashes, schemas, gates, and receipts remain under `supporting/` for later agents and validation. Selecting the whole parent folder in Review Desk still works because the viewer discovers the nested review state automatically.
 
 The installed schemas and validator support v0.4, v0.3, v0.2, and legacy v0.1. New reviews use v0.4. Select the contract explicitly in `run.json`; never relabel an existing review merely to obtain a new presentation or trust marker. Current full v0.4 finalizations use receipt schema v0.3 and carry `structured_audit_v02` plus `burden_coverage_v02`; they require candidates, claims, analytical-audit, coverage, external-sources, and writing schemas v0.1, v0.2, v0.2, v0.2, v0.4, and v0.4 respectively, plus figures v0.2 whenever figures are present and tables v0.2 whenever tables are present. Current quick finalizations use receipt schema v0.2 without either full-review gate. Immutable v0.4 receipt schemas v0.1 and v0.2 remain readable and verifiable under the guarantees that created them; they do not acquire the newer trust claim unless regenerated.
 
 ## Contents
 
+- [Files to write by hand](#files-to-write-by-hand)
+- [Rules that join the files](#rules-that-join-the-files)
 - [`README.md`, run state, actions, and manifest](#readmemd--v03v04-start-here-page)
 - [Prior-round reconciliation](#prior-round-reconciliation--optional-v04-round-state)
 - [`paper-review.pdf` and the clean reader delivery](#paper-reviewpdf-and-reader-delivery)
@@ -16,6 +18,88 @@ The installed schemas and validator support v0.4, v0.3, v0.2, and legacy v0.1. N
 - [Revision plan](#fix-planmd)
 - [Evidence files](#evidence-files)
 - [Ship gate](#ship-gate)
+
+## Files to write by hand
+
+All paths are under `review/supporting/`. Schemas are in `assets/`, and a finished example of every file is in `assets/examples/quick/` or `assets/examples/full/` ([which one to open](../assets/examples/README.md)). Open the example of the file you are about to write, copy its structure, and replace every value.
+
+| File | Quick | Full | Help |
+|---|---|---|---|
+| a copy of the manuscript, for example `sources/paper.md` | yes | yes | for a PDF, `scripts/pdf_ingestion.py` makes it |
+| `run.json` | yes | yes | `run.schema.json` |
+| `evidence/source-manifest.json` | yes | yes | `scripts/propose_source_inventory.py` prints anchors and hashes for Markdown and LaTeX |
+| `evidence/reconstruction.md` | yes | yes | |
+| `evidence/claims.json` | `claim_families` only | yes, schema v0.2 | `scripts/propose_source_bindings.py` prints exact text and locators. `claims.schema.json` describes the full file; a quick file needs only `schema_version`, `review_id`, and `claim_families` with `id` and `anchor_ids` |
+| `evidence/external-sources.json` | yes; may record that no search was made | yes, schema v0.4 | `scripts/capture_external_source.py` writes each source record |
+| `evidence/computations.json` | yes; may be an empty list | yes; may be an empty list | `computations.schema.json` |
+| `findings.json` | yes | yes | `findings.schema.json` |
+| `synthesis.json` | yes | yes | `synthesis.schema.json` |
+| `evidence/verification.json` | yes | yes | `verification.schema.json` |
+| `evidence/candidates.json` | no | yes | `candidates.schema.json` |
+| `evidence/coverage.json` | no | yes | `scripts/propose_source_inventory.py` prints the `source_inventory` rows |
+| `evidence/reader-claim-audit.md` | no | yes | |
+| `evidence/figures.md` and `figures.json` | no | yes | rows to copy: `assets/examples/exhibit-rows.json` |
+| `evidence/tables.md` and `tables.json` | no | yes | rows to copy: `assets/examples/exhibit-rows.json` |
+| `evidence/analytical-audit.md` and `analytical-audit.json` | no | yes | `analytical-audit.schema.json` |
+| `evidence/writing.md` and `writing.json` | no | yes | `writing.schema.json` |
+
+Never write these by hand; the finalizer writes them from the files above, and they do not need to exist before it runs: `README.md`, `report.md`, `editing-comments.md`, `fix-plan.md`, `paper-review.pdf`, `review-manifest.json`, `finalization.json`, `evidence/sources.md`, `evidence/verification.md`, `evidence/coverage.md`, `evidence/round-reconciliation.md`, `evidence/pdf-render-profile.json`, and everything in `review/` outside `supporting/`. To change what they say, change the file they are made from.
+
+## Rules that join the files
+
+Each file can match its schema and the package can still fail. These are the rules that connect one file to another. Rules marked *full* apply only in full mode.
+
+**Sources and anchors**
+
+- Paths in the package are relative to it, so the manuscript is copied in. Its ID, path, and SHA-256 are the same in `source-manifest.json` and `run.json.assessment_boundary.sources`.
+- An anchor counts characters, not bytes, from zero in the decoded text. Its hash is the SHA-256 of that stretch of text in UTF-8.
+- Use one anchor of kind `scope` for each complete source. Only a `scope` anchor supports a statement that something is missing.
+- Every JSON, Markdown, and text file is UTF-8 with LF line ends.
+
+**Evidence and verification**
+
+| Evidence `type` | `representation` | It also needs | `check_type` in `verification.json` |
+|---|---|---|---|
+| `quote`, `equation`, `table_cell`, `code` | `verbatim` or `normalized_transcription`; `reviewer_observation` for a description | `anchor_id`. A verbatim `content` is the whole text of the anchor, so make a narrower anchor instead of quoting part of one | `exact_source_span` |
+| `figure` | `reviewer_observation` | `anchor_id` | `source_hash` |
+| one of the above, joining two or more passages | `composite_comparison` | `anchor_ids` instead of `anchor_id`; `content` starts with `[Reviewer comparison]` | the same type, with one check for each anchor |
+| `absence_scope` | `checked_absence` | the `scope` anchor, and `scope_checked` listing the sections and words searched | `checked_absence` |
+| `computation` | `computed_result` | `computation_id`; the computation names the finding in `finding_ids` | `computation` |
+| `literature` | `reviewer_observation` | `source_record_id` and `support_record_id`; `content` repeats that record's `proposition`; the record names the finding in `finding_ids` | `external_source` |
+
+- Every evidence row, including a computation or a literature record, needs at least one filled field in `locator`. It names the place in the manuscript that the evidence is about.
+- `verification.json` has one record for each active finding and one check for each evidence row, with the same IDs.
+
+**Findings, run, and synthesis**
+
+- Links go both ways. If a finding names a claim or a candidate, that row names the finding, and if a coverage, exhibit, analytical, or writing row names a finding, the finding is active and verified.
+- `critical` requires `potentially_dispositive`. `essential` is `true` exactly when the role is `potentially_dispositive`. Findings in the writing channel are `minor` or `info`. Only an objective writing correction may have the counterargument result `not_applicable`.
+- `related_locations` includes the first location. Its entries over all active findings add up to `run.json.finding_granularity.occurrence_count`, and the counts by severity match the findings.
+- `run.json.telemetry` must exist. `review_timing.py` creates it; add the names of the `passes` you completed and `agents_spawned`.
+- Every critical or major finding belongs to a principal concern or to `other_major_finding_ids`. At least one strength is required.
+- Every statement in `synthesis.json` appears word for word in one `support_mappings` row. A strength maps to claims only.
+
+**Claims and terms** (*full*)
+
+- An occurrence repeats the `text` and `locator` of its anchor. The `anchor_ids` of a claim family are the anchors of its occurrences, no more and no fewer.
+- A term's `label` must appear in the text of its first-use anchor, and `first_use` repeats that anchor's locator. The matching row in `terminology_inventory` uses the same anchors.
+- A clear reader or term row cites the `scope` anchor as `checked_absence` in addition to its direct support.
+- A claim with `literature_facing: true` appears in `external-sources.json.frontier_audit.claim_assessments`.
+
+**Coverage and candidates** (*full*)
+
+- `coverage.json.dimensions` always contains `contribution-literature`, `reader-clarity`, `claim-consistency`, `terms-variables`, `review-tone`, `writing-typography`, and `language-mechanics`; none of these may be `not_applicable`.
+- The claims audit adds `economic-argument-chain`, `intervention-comparison-content`, `cross-result-coherence`, `evidence-object-completeness`, `magnitude-plausibility`, and `population-claim-transport`. The analytical audit adds `partition-regime`, `measure-algebra`, `assumption-implementation`, `derived-number-traceability`, `comparison-harmonization`, `timing-test-semantics`, and `availability-exclusivity`. These may be `not_applicable` with a reason.
+- `branches_applied` lists every `branch` that a dimension uses, including `universal`.
+- Each row in `run.json.activated_burdens` has a row in `coverage.json.burden_audits`. `logical_validity`, `technical_validity`, and `methodological_validity` are always decided, and each is its own parent.
+- `candidates.json` has completed `source_order`, `cross_unit`, and `saturation` passes, plus `low_count_recovery` with fewer than 30 substantive findings. The last two cover every unit and every active burden, and each saturation pass has its row in `coverage.json.second_sweep.rounds`.
+
+**Literature**
+
+- `stable_id` is one of the source's identifiers, written as `scheme:value`, for example `doi:10.1000/xyz`.
+- When only the abstract was read, `proposition` repeats the saved excerpt word for word.
+- Write the finding before you run the capture tool for a source that supports it, because the tool checks `finding_ids`.
+- For an undated manuscript, use the review date as the cutoff with status `estimated`, and say so in `basis`.
 
 ## `README.md` — v0.3/v0.4 start-here page
 
@@ -313,10 +397,10 @@ Do not convert an unfixable issue into a long task list. State the portfolio cho
 - `evidence/analytical-audit.json`: schema-valid analytical ledgers covering all seven domains, with every adverse state mapped to an active finding and every bounded or inapplicable domain explained. New or re-finalized full reviews use analytical-audit schema v0.2. Every typed locator has a `record_ref` that appears directly in the entry's evidence references and reconciles the locator's source, locator, and representation-appropriate content to one canonical anchor, finding-evidence, computation, or external-source record. A bounded v0.2 entry or check propagates to the domain and reciprocal coverage dimension. Legacy v0.1 ledgers remain validator-compatible under older contracts and immutable v0.4 receipt-schema-v0.1 packages, and must still contain substantive source-specific evidence.
 - `evidence/writing.md`: readable language-mechanics, consistency, style, and optional venue audit. Routine bibliography and citation-accuracy checking is outside the default editing comments; load-bearing source support stays substantive.
 - `evidence/writing.json`: schema-valid assessment, terminology and exhibit summaries; section and redundancy audits; mechanics corrections; consistency groups; style suggestions; and optional dated evidence-backed venue candidates. Current source-derived rows cite canonical evidence and coverage units: issue occurrences bind exact or normalized text to anchors, while checked-clean mechanics and consistent terminology use scope anchors with `checked_absence`. Only active, passed finding evidence can support an adverse row. Citation accuracy and source-support verification stay in the substantive source audit, not this writing artifact. Review-contract and writing-audit versions are independent; current full runs use writing schema v0.4, while legacy packages retain their declared versions.
-- `evidence/coverage.md`: deterministic rendering of source units, source-inventory closure, the activated-burden audit, applicable audit dimensions, saturation rounds, and bounded areas.
+- `evidence/coverage.md` (generated): rendering of source units, source-inventory closure, the activated-burden audit, applicable audit dimensions, saturation rounds, and bounded areas.
 - `evidence/coverage.json`: schema-valid source/anchor-bound units, an exact audit row for every activated burden, extensible descriptive lens tags, applicable structured dimensions, finding mappings, and saturation-loop state. `second_sweep.rounds` retains every complete sweep, its candidate pass, coverage units, and new retained findings; `saturation_reached` is true only when the final round covers every non-excluded unit and active burden and adds none. Aggregate refuted, bounded, merged, and new-finding counts reconcile to `candidates.json`. Current full reviews also partition every syntax-derived Markdown/LaTeX heading or environment and every authenticated PDF page, block, table, figure, and equation in `source_inventory`; covered objects map to source-bound units and covered PDF tables/figures map reciprocally to rendered-audit rows. Duplicate, false-positive, bounded, and non-substantive outline exclusions are explicit object decisions, never silent omissions. A source-wide scope anchor can support checked absence but cannot certify granular coverage. Every internal source and anchor is covered; a code-range anchor requires a typed code unit. Supplied code, a supplied data dictionary, or a supplied-code capability state (`not_permitted`, `static_only`, or `executed`) activates a reproducibility or computational-validity burden whose audit covers all units derived from those materials. This exhaustive artifact is full-mode only; quick mode records the trigger and active burden without claiming full unit coverage. Family and branch tags are routing metadata only; activated burdens control scope.
-- `evidence/sources.md`: deterministic rendering of the external-source ledger, including actual queries, verified records, supported propositions, access dates, closest-paper comparisons, and structured boundaries.
-- `evidence/verification.md`: pass/fail matrix and corrections made.
+- `evidence/sources.md` (generated): rendering of the external-source ledger, including actual queries, verified records, supported propositions, access dates, closest-paper comparisons, and structured boundaries.
+- `evidence/verification.md` (generated): pass/fail matrix from `evidence/verification.json`.
 - `finalization.json`: v0.4 receipt listing the exact version/mode/source gate set and hashes of every finalized canonical/generated artifact, including `paper-review.pdf`. It is produced only by the fail-closed finalizer, after per-file atomic replacement and ordinary-failure rollback; it does not assert filesystem-wide multi-file atomicity. Current full receipts use schema v0.3 and include `structured_audit_v02` plus `burden_coverage_v02`; current quick receipts use schema v0.2 and include neither. Immutable schema-v0.1 and schema-v0.2 receipts retain only their original guarantees.
 
 Any claimed numerical mismatch must link to an auditable recomputation input/output (use `scripts/stat_recompute.py` for its supported identities) and the exact manuscript locator. Hand arithmetic is not verification. Conditional inference findings must record which reconstructed fact activated the check; absence of an irrelevant conventional diagnostic is not a finding.

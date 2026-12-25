@@ -18,10 +18,12 @@ Read [pdf-backends.md](pdf-backends.md) before installing, invoking, or adding a
 
 ## Local command
 
+`REVIEW_PYTHON` and `SKILL_ROOT` stand for the absolute paths resolved at startup. Write the paths themselves into every command: shell variables do not survive from one tool call to the next. Keep the quotes, because the managed runtime path contains a space on macOS.
+
 Run the dependency check once:
 
 ```bash
-python3 "$SKILL_ROOT/scripts/pdf_ingestion.py" doctor
+"$REVIEW_PYTHON" "$SKILL_ROOT/scripts/pdf_ingestion.py" doctor
 ```
 
 The command exits nonzero when a required Poppler command is absent or an
@@ -29,12 +31,16 @@ installed core Python distribution is missing or outside the version range in
 `requirements-core.txt`. Optional Docling, MarkItDown, and Mathpix-adapter
 dependencies are reported as `compatible`, `unavailable`, or `unsupported`
 against their separate manifests; an optional mismatch does not fail the core
-doctor but cannot be selected as an available backend.
+doctor but cannot be selected as an available backend. If the check reports a
+missing Python package, first make sure the command ran with `REVIEW_PYTHON`;
+then offer the repair path in `SKILL.md`. Do not install packages into another
+Python by hand.
 
-For a PDF-only manuscript, create the source package before reconstruction:
+For a PDF-only manuscript, create the source package before reconstruction. The
+second argument is the package folder, `review/supporting`, not `review`:
 
 ```bash
-python3 "$SKILL_ROOT/scripts/pdf_ingestion.py" ingest manuscript.pdf review \
+"$REVIEW_PYTHON" "$SKILL_ROOT/scripts/pdf_ingestion.py" ingest manuscript.pdf review/supporting \
   --review-id REVIEW-ID --source-id SRC-01 --ocr auto
 ```
 
@@ -44,19 +50,15 @@ language or a multilingual manuscript, pass a safe plus-separated list such as
 fingerprint. This option changes prose OCR only and never promotes mathematical
 or exhibit transcription.
 
-This writes `review/evidence/pdf-ingestion/SRC-01/` atomically. Each PDF source receives a separate default directory and source-qualified block, object, and anchor IDs. Use `--role appendix` or `--role supplement` for additional sources; the default role is `manuscript`. Rerunning is idempotent only when the source hash, review/source identity, role, extraction configuration, requested proposal state, complete toolchain fingerprint, and object-detector source contract match. Thus a classifier implementation change cannot silently reuse stale candidate crops. A changed or invalid existing package requires `--force`. Legacy v0.1 and v0.2 ingestion packages remain independently verifiable under their recorded fingerprint rules. Validate a package with:
+This writes `review/supporting/evidence/pdf-ingestion/SRC-01/` atomically. Each PDF source receives a separate default directory and source-qualified block, object, and anchor IDs. Use `--role appendix` or `--role supplement` for additional sources; the default role is `manuscript`. Rerunning is idempotent only when the source hash, review/source identity, role, extraction configuration, requested proposal state, complete toolchain fingerprint, and object-detector source contract match. Thus a classifier implementation change cannot silently reuse stale candidate crops. A changed or invalid existing package requires `--force`. Legacy v0.1 and v0.2 ingestion packages remain independently verifiable under their recorded fingerprint rules. Validate a package with:
 
 ```bash
-python3 "$SKILL_ROOT/scripts/pdf_ingestion.py" check review/evidence/pdf-ingestion/SRC-01
+"$REVIEW_PYTHON" "$SKILL_ROOT/scripts/pdf_ingestion.py" check review/supporting/evidence/pdf-ingestion/SRC-01
 ```
 
-Here `SKILL_ROOT` is the absolute directory containing the loaded `SKILL.md`,
-whether Claude Code installed it under `.claude/skills` or Codex installed it
-under `.agents/skills`. A `.codex/skills` copy is a legacy migration source, not
-the current Codex destination. Install core Python dependencies with
-`python3 -m pip install -r "$SKILL_ROOT/requirements-core.txt"`; the optional
-Docling, MarkItDown, and Mathpix environments use the corresponding manifests
-beside it. Both `ingest` and `check` repeat the core version check before
+The managed runtime holds the core packages. The optional Docling, MarkItDown,
+and Mathpix packages must be installed into that same runtime from the
+corresponding `requirements-*.txt` manifest, and only when the user asks. Both `ingest` and `check` repeat the core version check before
 processing a package, and explicit optional modes fail closed when their
 installed version is outside the declared contract. `auto` records an
 unsupported Docling installation as
@@ -77,7 +79,7 @@ The only implemented external path is the optional Mathpix premium proposal. It 
 - `objects/figures/`: caption-driven crops that preserve vector and composite figures through rendering.
 - `objects/equations/`: rendered crops plus raw glyph candidates; generic PDF text is never labeled verified LaTeX.
 - `ingestion.json`: hashes, tool versions, the current candidate-detector source digest, per-page methods and warnings, typed blocks/objects, symbol occurrences, and quality state.
-- `source-manifest.generated.json`: a valid single-source manifest that can seed or be merged into `review/evidence/source-manifest.json` after checking source-ID and anchor-ID uniqueness. A current ingestion creates one typed anchor for every canonical block and exactly one `scope` anchor over the complete authenticated Markdown extraction. The package checker re-derives every block anchor's kind, span, and hash and binds the scope anchor to the source ID, full character range, and Markdown SHA-256. Older block-only generated manifests remain package-verifiable for compatibility, but they do not provide the source-wide anchor required by a new full-review coverage contract; rerun the same ingestion with `--force` before merging such a source into a new review.
+- `source-manifest.generated.json`: a valid single-source manifest that can seed or be merged into `review/supporting/evidence/source-manifest.json` after checking source-ID and anchor-ID uniqueness. A current ingestion creates one typed anchor for every canonical block and exactly one `scope` anchor over the complete authenticated Markdown extraction. The package checker re-derives every block anchor's kind, span, and hash and binds the scope anchor to the source ID, full character range, and Markdown SHA-256. Older block-only generated manifests remain package-verifiable for compatibility, but they do not provide the source-wide anchor required by a new full-review coverage contract; rerun the same ingestion with `--force` before merging such a source into a new review.
 - `reconciliation/page-packets.json`: a deterministic routing manifest linking each page render and adjacent-page context to selected/native/OCR text, stable blocks, object crops, normalized backend candidates, and material disagreement signals. It contains no adjudication decision and cannot rewrite canonical Markdown.
 - `proposals/docling/`: optional local Markdown, structured JSON, referenced images, and a sanitized run log. The proposal is attempted by `--semantic-backend auto` when locally available or required by `--semantic-backend docling`.
 - `proposals/markitdown.md`: optional local Markdown written only when `--markitdown-proposal` is explicitly requested and the installed command satisfies `requirements-markitdown.txt`.
@@ -91,9 +93,9 @@ Persist inspected scope in a separate `reconciliation-decisions.json` that
 conforms to `assets/pdf-reconciliation-decisions.schema.json`. Validate it with:
 
 ```bash
-python3 "$SKILL_ROOT/scripts/pdf_reconciliation.py" \
-  review/evidence/pdf-ingestion/SRC-01 \
-  review/evidence/pdf-ingestion/SRC-01/reconciliation-decisions.json
+"$REVIEW_PYTHON" "$SKILL_ROOT/scripts/pdf_reconciliation.py" \
+  review/supporting/evidence/pdf-ingestion/SRC-01 \
+  review/supporting/evidence/pdf-ingestion/SRC-01/reconciliation-decisions.json
 ```
 
 Each decision must identify its block or object, page, exact evidence hashes,

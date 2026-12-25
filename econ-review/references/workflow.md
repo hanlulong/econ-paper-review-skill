@@ -22,7 +22,7 @@
 | Counterargument | Required for reported major risks | Independent refutation where available for critical/major; fairness check for every minor |
 | Synthesis | Up to 3 central risks in the bounded pass | Normally a few root-cause essentials, with every independently or cumulatively dispositive concern preserved, plus every surviving detailed comment ranked 1..N |
 | Verification | Required | Required for every detailed comment, line by line |
-| Outputs | Current-contract core (`run.json`, `findings.json`, `synthesis.json`, `report.md`, `fix-plan.md`); `editing-comments.md` when writing findings exist or writing analysis is requested | Complete current-contract package, including structured source/verification records, `synthesis.json`, and `editing-comments.md` |
+| Outputs | The quick column of [Files to write by hand](output-contracts.md#files-to-write-by-hand); the finalizer writes the reports from them | The full column of the same table; the finalizer writes the reports from them |
 
 Do not market `quick` as a low-quality review. Make it narrower and explicit about what was not assessed. Its categorical risk label is technical or revision risk when no venue or broad tier supplies a publication bar; in that case publication posture remains `Not assessed`.
 
@@ -33,6 +33,13 @@ Contract v0.4 adds a source-grounded trust spine and fail-closed finalization wi
 ## Stage state
 
 Record each stage as `pending`, `in_progress`, `passed`, `bounded`, `failed`, or `not_applicable`. Use `bounded` when the stage ran but missing inputs or tools limited its conclusion.
+
+Which states the finalizer accepts depends on the mode:
+
+- full mode: `audit`, `counterargument`, `synthesis`, `verification`, and `delivery` must read `passed`. `intake`, `reconstruction`, and `frontier` may read `bounded`. A limit found during the audit, such as an unreadable exhibit or code that was not supplied, does not make the whole stage `bounded`. Record it in the affected `coverage.json` row and in `assessment_boundary`, and mark the stage `passed` once everything else is done.
+- quick mode: any stage may read `bounded`, and `frontier` may read `not_applicable` when no literature search was agreed.
+
+Enter `stage_status.delivery: passed` and `verification_passed: true` immediately before the finalizer runs, once every other stage is done. Leave `status` at `draft`; the finalizer changes it to `complete`.
 
 For full mode, record `comment_policy.minimum_target`, deprecated aggregate `maximum: null`, `substance_maximum: 100`, `writing_maximum: 30`, and whether exhaustive coverage passed. The channel maxima are author-facing publication capacities, not discovery limits: continue candidate generation through source and burden closure even after reaching either number. Never pad toward a capacity or suppress a distinct survivor to stay below it. Merge only a true shared root cause while retaining every material location. If independently defensible survivors still exceed a channel capacity, preserve them, record the overflow, and pause completion for explicit user resolution.
 
@@ -99,6 +106,7 @@ For a confidential or unpublished manuscript, default outbound search to `deiden
 
 ## Parsing degradation
 
+- For a LaTeX paper in several files, the paper is the root file plus every file it pulls in through `\input`, `\include`, `\subfile`, or `\import`. Register each included file that holds text, tables, or equations as its own source, and read them in the order in which the root file includes them. Do not review text that is commented out, inside `\iffalse` or a `comment` environment, or in a `\todo{}` note, and leave out old drafts and response letters that the root file does not include. When a compiled PDF is available, it decides what is part of the paper.
 - For every PDF source, use the local verified-transcription workflow in [pdf-ingestion.md](pdf-ingestion.md). It creates the Markdown reading surface, complete page renders, candidate object crops, symbol warnings, hashes, and page/bounding-box provenance. Validate the package before using its source-manifest fragment.
 - Prefer source TeX or structured text when it preserves equations and tables better than PDF extraction.
 - If the manuscript is supplied only as `.docx`, keep it read-only and use a reliable Word-to-PDF conversion when available. Compare extracted text with the rendered PDF; if faithful rendering is unavailable, ask for a PDF export and mark equations, tables, figures, and layout as bounded rather than inferring them from document XML.

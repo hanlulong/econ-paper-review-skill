@@ -349,6 +349,7 @@
     "tests/test_upgrade_review_v03.py",
     "tests/test_validate_review.py",
     "tests/test_validate_review_actions.py",
-    "tests/test_validate_revision_handoff.py"
+    "tests/test_validate_revision_handoff.py",
+    "tests/test_written_instructions.py"
   ]
 }

@@ -23,7 +23,7 @@ Never translate `ready_for_recheck` into canonical `resolved` without reopening 
 
 When the user supplies a handoff:
 
-1. Run `python3 "$SKILL_ROOT/scripts/validate_review_actions.py" <review-actions.json>`, which validates the schema, unique IDs, history order, and timestamps.
+1. Run `"$REVIEW_PYTHON" "$SKILL_ROOT/scripts/validate_review_actions.py" <review-actions.json>`, which validates the schema, unique IDs, history order, and timestamps.
 2. Compare `source_review_id`, source manuscript hashes when available, and the source fingerprint with the prior review package. Report mismatches; do not silently discard the file.
 3. Reconcile entries only by exact stable `finding_id`. A review round belongs to the same lineage only when it reviews a revision of the same manuscript and intentionally retains `run.review_id`; unrelated papers or fresh review exercises must use a new review ID. Retain a finding ID only when the underlying issue is the same, even if its wording or rank changes. Assign a new ID when the diagnosis materially changes. List unmatched prior entries and new current findings separately.
 4. For `ready_for_recheck`, inspect any note, the manuscript, exhibits, appendix, and affected claim family. Set the canonical finding to `resolved` only after the repair and its `resolved_when` condition pass.
