@@ -1055,8 +1055,8 @@ def order_of_work(ledger: dict[str, Any], synthesis: dict[str, Any]) -> str:
 
 # What a repair takes, from the lightest to the heaviest.
 REPAIR_SENTENCES = {
-    "claim_narrowing": "Rewording the claim would settle {issues}.",
-    "within_current_design": "The paper can fix {issues} within its present design.",
+    "claim_narrowing": "The claims can be narrowed to meet {issues}.",
+    "within_current_design": "{issues} can be corrected with the data or model in hand{outcome}.",
     "additional_analysis": "{issues} need{s} new analysis.",
     "unclear": "It is not yet clear how {issues} can be fixed.",
     "new_evidence": "{issues} need{s} evidence that the paper does not have.",
@@ -1081,11 +1081,23 @@ def recommendation(posture_key: str, run: dict[str, Any] | None) -> str:
     return POSTURE[posture_key]
 
 
-def repair_summary(synthesis: dict[str, Any]) -> str:
+def linked_rows(ledger: dict[str, Any], concerns: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    linked = principal_finding_ids({"principal_concerns": concerns})
+    return [row for row in active_rows(ledger, "substance") if row.get("id") in linked]
+
+
+def corrected_outcome(ledger: dict[str, Any], concerns: list[dict[str, Any]]) -> str:
+    """Warn that correcting an error does not promise the result that the paper reports."""
+    serious = any(row.get("severity") in {"critical", "major"} for row in linked_rows(ledger, concerns))
+    return ", but the conclusion may have to change" if serious else ""
+
+
+def repair_summary(ledger: dict[str, Any], synthesis: dict[str, Any]) -> str:
     """Say once for all principal concerns what their repairs take.
 
     A single concern of a review without a recommendation needs no such line:
-    the technical verdict has just said it.
+    the technical verdict has just said it. Nothing is said about a concern
+    that a narrower claim would meet, but only after other work on it.
     """
     concerns = [row for row in synthesis.get("principal_concerns") or [] if isinstance(row, dict)]
     grouped: dict[str, list[int]] = {}
@@ -1097,11 +1109,18 @@ def repair_summary(synthesis: dict[str, Any]) -> str:
         grouped.setdefault(repairability, []).append(index)
     if len(concerns) == 1 and synthesis.get("review_posture") == "not_assessed":
         return ""
+    first = settle_first(ledger, synthesis)
+    if "claim_narrowing" in grouped:
+        grouped["claim_narrowing"] = [
+            number for number in grouped["claim_narrowing"]
+            if not first.intersection(concerns[number - 1].get("finding_ids") or [])
+        ]
     sentences = [
         REPAIR_SENTENCES[repairability].format(
             issues=numbered("issue", numbers), s="s" if len(numbers) == 1 else "",
+            outcome=corrected_outcome(ledger, [concerns[number - 1] for number in numbers]),
         )
-        for repairability, numbers in grouped.items()
+        for repairability, numbers in grouped.items() if numbers
     ]
     return " ".join(sentence[:1].upper() + sentence[1:] for sentence in sentences)
 
@@ -1160,23 +1179,42 @@ def technical_verdict(
     verdict = "The main claim is not yet supported." if decisive else "The main claim is not yet fully supported."
     decisive = decisive or concerns
     order = list(REPAIR_SENTENCES)
+    heavier = [row for row in decisive if row.get("repairability") != "claim_narrowing"]
+    mixed = 0 < len(heavier) < len(decisive)
     needed = max(
         (str(row.get("repairability")) for row in decisive),
         key=lambda value: order.index(value) if value in order else -1,
     )
-    concern_words = "main concern" if len(decisive) == 1 else "main concerns"
+    concern_words = ("other " if mixed else "") + "main concern" + ("s" if len(heavier or decisive) > 1 else "")
     text = " ".join(f"{row.get('rationale')} {row.get('upgrade_condition')}" for row in decisive)
     new_work = "a new solution of its model" if _NEW_SOLUTION.search(text) else "new analysis"
+    waits = any(row.get("id") in settle_first(ledger, synthesis) for row in linked_rows(ledger, decisive))
     needs = {
-        "claim_narrowing": f"Rewording the claim would settle the {concern_words}.",
-        "within_current_design": f"The paper can fix the {concern_words} within its present design.",
+        "claim_narrowing": "The paper must narrow its claim, and the result may change." if waits
+        else f"The claim can be narrowed to meet the {concern_words}.",
+        "within_current_design": f"The {concern_words} can be corrected with the data or model in hand"
+        f"{corrected_outcome(ledger, heavier)}.",
         "additional_analysis": f"The paper needs {new_work}, not only rewording, and the result may change.",
         "unclear": f"It is not yet clear how the {concern_words} can be fixed.",
         "new_evidence": "The paper needs new evidence or a narrower claim.",
         "redesign": "The paper needs a different design or a narrower claim.",
         "no_clear_fix": f"There is no clear way to fix the {concern_words} in the present paper.",
     }.get(needed, "")
+    if mixed and needed == "additional_analysis":
+        needs = f"The paper must narrow its claim and also needs {new_work}, and the result may change."
+    elif mixed and needed not in {"new_evidence", "redesign"}:  # These two name the narrower claim.
+        needs = f"The paper must narrow its claim. {needs}"
     return verdict, f"{needs} This assessment leaves out {left_out}.".strip() if left_out else needs
+
+
+def opening_verdict(
+    ledger: dict[str, Any], synthesis: dict[str, Any], set_aside: Iterable[dict[str, Any]],
+) -> str:
+    """Return the first lines of both READMEs. A recommendation already gives the verdict."""
+    if synthesis.get("review_posture") == "not_assessed":
+        return " ".join(technical_verdict(ledger, synthesis, set_aside)).strip()
+    left_out = set_aside_phrase(set_aside)
+    return f"This review leaves out {left_out}." if left_out else ""
 
 
 def canonical_manifest(
@@ -1400,13 +1438,11 @@ def render_landing_page(
         )
 
     set_aside = set_aside_comments(review_dir, run).values()
+    verdict = opening_verdict(ledger, synthesis, set_aside)
     lines = [
         "# Start here: paper review",
         "",
-        *(
-            [" ".join(technical_verdict(ledger, synthesis, set_aside)).strip(), ""]
-            if posture_key == "not_assessed" else []
-        ),
+        *([verdict, ""] if verdict else []),
         f"**Recommendation:** {recommendation(posture_key, run)}",
         "",
         "The Markdown reports and revision plan contain the full review; the local Review Desk is optional.",
@@ -1434,7 +1470,7 @@ def render_landing_page(
         lines.append(
             f"{index}. [{title}](report.md#{markdown_anchor(index, title)})"
         )
-    if summary := repair_summary(synthesis):
+    if summary := repair_summary(ledger, synthesis):
         lines.extend(["", summary])
     other_major = (
         len(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
@@ -2120,9 +2156,9 @@ def render_report(
     if not concerns:
         lines.extend([no_blocking_issue(left_out), ""])
     else:
-        if summary := repair_summary(synthesis):
+        if summary := repair_summary(ledger, synthesis):
             lines.extend([summary, ""])
-        if left_out:
+        if left_out and posture_key != "not_assessed":  # The verdict has said it.
             lines.extend([f"This section leaves out {left_out}.", ""])
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"

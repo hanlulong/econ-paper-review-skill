@@ -27,9 +27,8 @@ from safe_io import (  # noqa: E402
 from generate_pdf_report import build_professional_pdf, paper_identity  # noqa: E402
 from generate_reports import (  # noqa: E402
     WRITING_NOT_CHECKED,
+    opening_verdict,
     recommendation,
-    set_aside_phrase,
-    technical_verdict,
 )
 from latex_pdf_renderer import LatexRenderError  # noqa: E402
 from round_reconciliation import PRIOR_ROUND_DIR, set_aside_comments  # noqa: E402
@@ -96,11 +95,7 @@ def delivery_readme(review_dir: Path) -> str:
     posture = recommendation(posture_key, run)
     mode = str(run.get("mode") or "review").title()
     set_aside = set_aside_comments(review_dir, run).values()
-    left_out = set_aside_phrase(set_aside)
-    if posture_key == "not_assessed":
-        verdict = " ".join(technical_verdict(findings, synthesis, set_aside)).strip()
-    else:
-        verdict = f"This review leaves out {left_out}." if left_out else ""
+    verdict = opening_verdict(findings, synthesis, set_aside)
     verdict_line = f"**{verdict}**\n\n" if verdict else ""
     paper_title, _, assessment_date = paper_identity(review_dir, run)
     writing_line = (

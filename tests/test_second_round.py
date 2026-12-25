@@ -347,11 +347,26 @@ class LaterRoundTests(unittest.TestCase):
             write(package / "synthesis.json", synthesis)
             text = DELIVERY.delivery_readme(package)
             self.assertIn("Recommendation: Strong R&R.", text)
-            self.assertEqual(shown, "**This review leaves out 1 major comment that the author set aside.**" in text)
+            left_out = "This review leaves out 1 major comment that the author set aside."
+            self.assertEqual(shown, f"**{left_out}**" in text)
+            supporting = REPORTS.render_landing_page(
+                package, read(package / "findings.json"), synthesis, read(package / "run.json"), True,
+            )
+            self.assertEqual(shown, f"\n\n{left_out}\n\n**Recommendation:** Strong R&R\n" in supporting)
 
     def test_the_verdict_with_an_open_concern_says_what_it_leaves_out(self) -> None:
         package = self.rounds[0] / "supporting"
         ledger, synthesis = read(package / "findings.json"), read(package / "synthesis.json")
+        # The report says it once: in the verdict, or beside a recommendation under the issues.
+        for posture, sentence in (
+            ("not_assessed", " This assessment leaves out 1 major comment that the author set aside.\n"),
+            ("weak_r_and_r", "\n\nThis section leaves out 1 major comment that the author set aside.\n"),
+        ):
+            report = REPORTS.render_report(
+                ledger, {**synthesis, "review_posture": posture}, set_aside=[{"severity": "major"}],
+            )
+            self.assertIn(sentence, report)
+            self.assertEqual(1, report.count("that the author set aside"))
         plain = " ".join(REPORTS.technical_verdict(ledger, synthesis))
         self.assertEqual(plain, " ".join(REPORTS.technical_verdict(ledger, synthesis, [{"severity": "minor"}])))
         self.assertEqual(
