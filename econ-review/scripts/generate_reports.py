@@ -147,11 +147,6 @@ def counted(count: int, singular: str, plural: str | None = None) -> str:
     return f"{count} {singular if count == 1 else (plural or singular + 's')}"
 
 
-def manifest_slug(value: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
-    return slug or "document"
-
-
 def load(path: Path) -> dict[str, Any]:
     value = strict_json_load(path)
     if not isinstance(value, dict):
@@ -2161,13 +2156,17 @@ def render_report(
             for value in outcomes
         )
         excluded = outcomes.count("user_excluded")
+        earlier = sum(
+            row.get("outcome") == "user_excluded" for row in round_reconciliation.get("closed_findings") or []
+        )
         lines.extend([
             "",
             "## Progress since the prior review",
             "",
             f"The independent recheck finds {counted(resolved, 'prior comment')} resolved, "
             f"{counted(remaining, 'prior comment')} still active, and "
-            f"{counted(excluded, 'prior comment')} set aside by the author. "
+            f"{counted(excluded, 'prior comment')} set aside by the author"
+            f"{f' in this round and {earlier} in earlier rounds' if earlier else ''}. "
             f"The fresh review pass identifies {counted(len(new_finding_ids), 'new issue')}. "
             "See [What changed since the prior review](evidence/round-reconciliation.md) "
             "for the finding-by-finding evidence.",
@@ -2455,10 +2454,9 @@ def render_current_writing_report(
         "## Terminology, definitions, and notation",
         "",
         required_text(writing_audit, "terminology_summary", "evidence/writing.json"),
-        "",
-        "| Object | Status | Preferred form | Variants checked | Locations checked | Related comments |",
-        "|---|---|---|---|---|---|",
     ])
+    consistent: list[str] = []
+    to_change: list[str] = []
     for index, row in enumerate(consistency_rows):
         if not isinstance(row, dict):
             raise ValueError(f"evidence/writing.json.consistency_groups[{index}] must be an object")
@@ -2473,7 +2471,10 @@ def render_current_writing_report(
             ),
             f"evidence/writing.json.consistency_groups[{index}].locations_checked",
         )
-        lines.append(
+        if row.get("status") == "consistent" and not row.get("finding_ids"):
+            consistent.append(" ".join(str(row.get("object")).split()))
+            continue
+        to_change.append(
             "| "
             + " | ".join([
                 markdown_cell(row.get("object")),
@@ -2485,6 +2486,15 @@ def render_current_writing_report(
             ])
             + " |"
         )
+    if to_change:
+        lines.extend([
+            "",
+            "| Object | Status | Preferred form | Variants checked | Locations checked | Related comments |",
+            "|---|---|---|---|---|---|",
+            *to_change,
+        ])
+    if consistent:
+        lines.extend(["", f"Checked and used consistently: {'; '.join(consistent)}."])
 
     lines.extend([
         "",

@@ -103,14 +103,10 @@ def delivery_readme(review_dir: Path) -> str:
         if (review_dir / "editing-comments.md").is_file()
         else ""
     )
+    later_round = (review_dir / "evidence" / "round-reconciliation.md").is_file()
     round_line = (
         "- [Round progress](reports/round-progress.md) - independent recheck of prior comments and new findings.\n"
-        if (review_dir / "evidence" / "round-reconciliation.md").is_file()
-        else ""
-    )
-    round_pdf_text = (
-        ", prior-round progress"
-        if (review_dir / "evidence" / "round-reconciliation.md").is_file()
+        if later_round
         else ""
     )
     date_line = f"Assessment date: {assessment_date}\n\n" if assessment_date else ""
@@ -128,9 +124,9 @@ def delivery_readme(review_dir: Path) -> str:
         + "Start with [paper-review.pdf](paper-review.pdf). It combines "
         + combined_contents(
             "the referee report",
+            *(["prior-round progress"] if later_round else []),
             *(["the editing comments"] if writing_line else []),
             "the revision plan",
-            *(["prior-round progress"] if round_pdf_text else []),
         )
         + " in one formatted document.\n\n"
         + "## Other reader files\n\n"

@@ -387,6 +387,16 @@ class LaterRoundTests(unittest.TestCase):
             "- **Reread.** The proposition was reread",
         ):
             self.assertIn(text, second)
+        # The report counts the comments set aside before this round, as its verdict does.
+        for review, counted in zip(self.rounds[1:], (
+            "1 prior comment set aside by the author. ",
+            "0 prior comments set aside by the author in this round and 1 in earlier rounds. ",
+        )):
+            self.assertIn(counted, (review / "reports/referee-report.md").read_text(encoding="utf-8"))
+            self.assertIn(
+                "the referee report, prior-round progress, the editing comments, and the revision plan",
+                " ".join((review / "README.md").read_text(encoding="utf-8").split()),
+            )
         # Nothing was satisfied: one comment is unchanged and the other set aside.
         self.assertNotIn("condition satisfied", second)
         self.assertNotIn("Put off by the author", third)

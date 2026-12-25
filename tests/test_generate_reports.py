@@ -1088,6 +1088,25 @@ class GenerateReportsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, rf"{kind}\[0\]\.finding_ids names LOGIC-09"):
                     MODULE.render_current_writing_report(ledger, draft, run)
 
+    def test_the_terminology_table_lists_only_what_needs_a_change(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
+        run = MODULE.load(FIXTURE / "run.json")
+        row = writing["consistency_groups"][0]
+        table = "| Object | Status |"
+        report = MODULE.render_current_writing_report(ledger, writing, run)
+        self.assertNotIn(table, report)
+        self.assertIn("\n\nChecked and used consistently: equilibrium action.\n\n## Tables and figures", report)
+        writing["consistency_groups"] += [
+            {**row, "object": "payoff"},
+            {**row, "object": "tie rule", "status": "issue", "finding_ids": ["WRT-01"]},
+        ]
+        report = MODULE.render_current_writing_report(ledger, writing, run)
+        self.assertIn(table, report)
+        self.assertIn("| tie rule | issue |", report)
+        self.assertNotIn("| payoff |", report)
+        self.assertIn("Checked and used consistently: equilibrium action; payoff.", report)
+
     def test_structured_style_and_redundancy_rows_are_rendered(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
