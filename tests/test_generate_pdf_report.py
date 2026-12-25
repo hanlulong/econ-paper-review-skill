@@ -465,6 +465,31 @@ class GeneratePdfReportTests(unittest.TestCase):
         }
         self.assertEqual(addresses, {doi})
 
+    def test_text_after_a_one_line_equation_keeps_its_format_in_the_reportlab_pdf(self) -> None:
+        for equation in ("$$Y_t = C_t$$", "\\[Y_t = C_t\\]", "$$\nY_t = C_t\n$$"):
+            with self.subTest(equation=equation), tempfile.TemporaryDirectory() as temporary:
+                target = self.copy_fixture(temporary)
+                report = target / "report.md"
+                report.write_text(
+                    report.read_text(encoding="utf-8")
+                    + f"\n\n## Rendering check\n\n{equation}\n\n"
+                    + "The **next** paragraph cites [a page](https://example.org/p\u00e4per).\n",
+                    encoding="utf-8",
+                )
+                output = Path(temporary) / "equation.pdf"
+                output.write_bytes(MODULE.build_pdf(target, output, page_size="letter", font_dir=None))
+                reader = PdfReader(output)
+                text = " ".join(" ".join((page.extract_text() or "") for page in reader.pages).split())
+                addresses = [
+                    annotation.get_object()["/A"]["/URI"]
+                    for page in reader.pages
+                    for annotation in page.get("/Annots") or []
+                    if "/URI" in annotation.get_object().get("/A", {})
+                ]
+                self.assertIn("Y_t = C_t", text)
+                self.assertIn("The next paragraph cites a page.", text)
+                self.assertEqual(addresses, ["https://example.org/p%C3%A4per"])
+
     def test_cover_omits_internal_mode_audience_and_recommendation_cards(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             target = self.copy_fixture(temporary)

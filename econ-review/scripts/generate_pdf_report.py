@@ -750,10 +750,11 @@ def markdown_flowables(
             math_lines = [stripped]
             index += 1
             terminator = "$$" if stripped.startswith("$$") else "\\]"
-            while index < len(lines) and not lines[index].strip().endswith(terminator):
+            closed = len(stripped) > 2 and stripped.endswith(terminator)
+            while not closed and index < len(lines) and not lines[index].strip().endswith(terminator):
                 math_lines.append(_clean_text(lines[index]))
                 index += 1
-            if index < len(lines):
+            if not closed and index < len(lines):
                 math_lines.append(_clean_text(lines[index]))
                 index += 1
             flowables.append(Preformatted("\n".join(math_lines), style_map["code"], maxLineLength=100))
