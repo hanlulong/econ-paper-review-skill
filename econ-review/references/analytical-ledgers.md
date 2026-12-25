@@ -40,6 +40,7 @@ For every load-bearing rate, share, index, growth rate, elasticity, hazard, norm
 - unit, scale, sign convention, transform domain, base period, and normalization;
 - fixed or changing weights, chaining rule, entry/exit, and composition effects;
 - handling of zeros, missing values, censoring, interpolation, rounding, trimming, and numerical failures;
+- for an outcome that can be zero and enters as log(1+Y), log(c+Y), or the inverse hyperbolic sine: the units of Y, the share of zeros by comparison group, and whether the variation of interest moves observations across zero. If it does, the coefficient is not a percentage effect and depends on the units. Multiplying Y by 100 and re-estimating shows how much; repairs are the level effect as a percent of the comparison mean (for example by Poisson regression), separate estimates for the two margins, or a stated value for moving off zero. This is not a finding when zeros are absent or trivial, when nothing moves across zero, or when the variable is only a control ([Chen and Roth, 2024](https://arxiv.org/pdf/2212.06080), read 2026-12-24);
 - mapping from raw record to person, household, firm, market, model state, or aggregate object;
 - for bounded or discrete outcomes, feasible support, floor or ceiling, and whether a stated marginal effect or counterfactual remains inside that support for the relevant comparison;
 - for extensive/intensive pairs, which margin is measured, reported, and used in the economic interpretation.

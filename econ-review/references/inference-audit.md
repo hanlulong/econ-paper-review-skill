@@ -7,7 +7,7 @@ Load this lens whenever the reported object creates a sampling, randomization, d
 | Reconstructed fact | Conditional check |
 |---|---|
 | Errors may be dependent within groups, time, space, markets, networks, or common shocks | Reconstruct the assignment/sampling level and the dependence process before judging the covariance estimator. |
-| Few clusters, few treated clusters, or highly unequal cluster sizes | Report cluster counts and leverage/size concentration; assess small-sample corrections or an appropriate cluster bootstrap. Do not prescribe a wild bootstrap without checking treated-cluster support and cluster-size balance. |
+| Few clusters, few treated clusters, or highly unequal cluster sizes | Report cluster counts and leverage/size concentration; compare the reported intervals with a jackknife (CV3) variance or a restricted wild cluster bootstrap. With very few treated clusters neither is reliable; ask for an assignment-based or placebo-based procedure, or a narrower claim. |
 | Repeated observations with persistent outcomes or policy timing | Check whether serial correlation is reflected in the variance estimator or randomization scheme. |
 | Many outcomes, arms, subgroups, horizons, specifications, or model moments | Reconstruct confirmatory families and distinguish preregistered from exploratory analysis; assess familywise or false-discovery control and simultaneous intervals where the claim requires them. |
 | Treatment affects outcome observability, follow-up, employment, survival, or sample inclusion | Check response by assignment and define the observed-sample estimand. Use weighting, bounds, or claim narrowing only under their actual assumptions. |
@@ -25,6 +25,8 @@ Load this lens whenever the reported object creates a sampling, randomization, d
 ### Dependence and clustered inference
 
 Identify the level at which treatment, shocks, sampling, and residual dependence arise. Record the number of clusters, treated clusters, cluster-size concentration, fixed-effects structure, and whether the estimand is supported within clusters. A conventional cluster-robust standard error, a wild cluster bootstrap, and randomization inference answer different questions. Recommend a method only after matching its assumptions to the design.
+
+The level of clustering follows sampling and assignment, not residual correlation. When units are sampled at random and treatment is assigned independently across units, correlated residuals are not a reason to cluster, and a larger clustered standard error is not evidence that clustering is needed. When assignment is by cluster, cluster at that level. Repeated observations on an individually assigned unit still call for clustering on that unit. Where independence of assignment across finer units is only assumed, as in many observational designs, a coarser level can be defended; ask for the reason rather than calling it an error. Do not request clustering above the level at which assignment or sampling is independent without a stated reason. The guides differ here: Abadie, Athey, Imbens, and Wooldridge tie the level to the design, while MacKinnon, Nielsen, and Webb note that a coarser level may be the safer choice when independence within it is uncertain. Phrase the comment as a question about the design.
 
 Cameron, Gelbach, and Miller develop bootstrap refinements for clustered errors. MacKinnon and Webb show that few treated clusters and unequal cluster sizes can defeat otherwise familiar procedures. Bertrand, Duflo, and Mullainathan document severe over-rejection when serial correlation is ignored in difference-in-differences settings. Use these as conditional diagnostics, not universal numerical thresholds.
 
@@ -60,6 +62,8 @@ Activate a threshold-heaping or discontinuity check only when the manuscript or 
 
 Coefficient stability after controls is informative only through an explicit relationship between selection on observables and unobservables. If an Oster-style exercise is used, report the baseline and controlled coefficients and R-squared values, the chosen maximum R-squared, the target coefficient or identified set, and the sensitivity parameter. Treat conventional parameter choices as sensitivity scenarios, not pass/fail rules.
 
+Separate the delta that sets the coefficient exactly to zero from the smallest delta that can reverse its sign. The second can be much smaller and cannot exceed one unless the size of the bias is also limited. If the paper reads a large explain-away delta as robustness of the sign, ask for the identified set over a range of delta, the sign-change value with a stated bias limit, or narrower wording. Raise this only when coefficient stability carries a headline claim. The bound of one holds for every regression, so a sign-change value below one is not by itself evidence of fragility.
+
 ### Assignment-respecting inference
 
 When treatment was randomized, reconstruct the actual assignment: blocks, clusters, unequal probabilities, rerandomization, saturation, or interference restrictions. Randomization tests must draw from that assignment distribution. Young shows that assignment-respecting tests can materially change conclusions in experimental applications; use this as a reason to verify the implemented design, not to assume conventional inference is wrong.
@@ -78,13 +82,16 @@ When treatment was randomized, reconstruct the actual assignment: blocks, cluste
 
 ## Verified primary sources
 
-Accessed 2026-07-12.
+Accessed 2026-07-12 unless another date is given.
 
 - Cameron, Gelbach, and Miller (2008), “Bootstrap-Based Improvements for Inference with Clustered Errors,” *Review of Economics and Statistics* 90(3), 414–427. [DOI](https://doi.org/10.1162/rest.90.3.414)
 - Bertrand, Duflo, and Mullainathan (2004), “How Much Should We Trust Differences-in-Differences Estimates?” *Quarterly Journal of Economics* 119(1), 249–275. [NBER working-paper record](https://www.nber.org/papers/w8841)
 - MacKinnon and Webb (2018), “The Wild Bootstrap for Few (Treated) Clusters,” *Econometrics Journal* 21(2), 114–135. [Journal DOI](https://doi.org/10.1111/ectj.12107)
+- Abadie, Athey, Imbens, and Wooldridge (2023), “When Should You Adjust Standard Errors for Clustering?” *Quarterly Journal of Economics* 138(1), 1–35. [arXiv version read](https://arxiv.org/pdf/1710.02926). Accessed 2026-12-24.
+- MacKinnon, Nielsen, and Webb (2023), “Cluster-Robust Inference: A Guide to Empirical Practice,” *Journal of Econometrics* 232(2), 272–299. [arXiv version read](https://arxiv.org/pdf/2205.03285). Accessed 2026-12-24.
 - Romano and Wolf (2005), “Stepwise Multiple Testing as Formalized Data Snooping,” *Econometrica* 73(4), 1237–1282. [DOI](https://doi.org/10.1111/j.1468-0262.2005.00615.x)
 - Lee (2009), “Training, Wages, and Sample Selection: Estimating Sharp Bounds on Treatment Effects,” *Review of Economic Studies* 76(3), 1071–1102. [Author manuscript](https://www.princeton.edu/~davidlee/wp/resrevision8.pdf)
 - Oster (2019), “Unobservable Selection and Coefficient Stability: Theory and Evidence,” *Journal of Business & Economic Statistics* 37(2), 187–204. [DOI](https://doi.org/10.1080/07350015.2016.1227711)
+- Masten and Poirier (2026), “The Effect of Omitted Variables on the Sign of Regression Coefficients,” *American Economic Review* 116(7), 2685–2710. [arXiv version read](https://arxiv.org/pdf/2208.00552). Accessed 2026-12-24.
 - Ioannidis, Stanley, and Doucouliagos (2017), “The Power of Bias in Economics Research,” *Economic Journal* 127(605), F236–F265. [DOI](https://doi.org/10.1111/ecoj.12461)
 - Young (2019), “Channeling Fisher: Randomization Tests and the Statistical Insignificance of Seemingly Significant Experimental Results,” *Quarterly Journal of Economics* 134(2), 557–598. [DOI](https://doi.org/10.1093/qje/qjy029)
