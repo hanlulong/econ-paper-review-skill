@@ -33,6 +33,7 @@ from generate_reports import (  # noqa: E402
     validate_current_venue_fit,
 )
 from round_reconciliation import validate_round_reconciliation  # noqa: E402
+from source_text import drop_pdf_markers, matches_source_text  # noqa: E402
 from generate_fix_plan import comment_labels as plan_comment_labels  # noqa: E402
 
 try:
@@ -2070,14 +2071,14 @@ def near_duplicate_sentence_pair(value: str) -> tuple[int, int] | None:
 
 
 def normalize_quote(value: str) -> str:
-    value = unicodedata.normalize("NFKC", value).translate(_QUOTE_FOLD)
+    value = unicodedata.normalize("NFKC", drop_pdf_markers(value)).translate(_QUOTE_FOLD)
     return " ".join(value.lower().split())
 
 
 def normalize_source_transcription(value: str) -> str:
     """Normalize source prose without compatibility-folding mathematical glyphs."""
 
-    value = unicodedata.normalize("NFC", value).translate(_QUOTE_FOLD)
+    value = unicodedata.normalize("NFC", drop_pdf_markers(value)).translate(_QUOTE_FOLD)
     return " ".join(value.split())
 
 
@@ -2305,7 +2306,7 @@ def validate_exact_source_binding(
         errors.append(f"{label} anchor {anchor_id} has no readable canonical text span")
         return None
     if representation == "verbatim":
-        if content != canonical:
+        if not matches_source_text(content, canonical):
             errors.append(f"{label} content is not verbatim at canonical anchor {anchor_id}")
     elif representation == "normalized_transcription":
         if not isinstance(content, str) or normalize_source_transcription(
@@ -2436,7 +2437,7 @@ def validate_source_evidence_refs(
             for anchor_id in anchors:
                 canonical_content = context["anchor_content"].get(anchor_id)
                 if representation == "verbatim" and isinstance(canonical_content, str):
-                    if content != canonical_content:
+                    if not matches_source_text(content, canonical_content):
                         errors.append(
                             f"{ref_label} finding evidence is not verbatim at anchor {anchor_id}"
                         )
@@ -7643,7 +7644,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
 
                                 if representation == "verbatim" and isinstance(
                                     canonical_content, str
-                                ) and content != canonical_content:
+                                ) and not matches_source_text(content, canonical_content):
                                     errors.append(
                                         f"{locator_label} is not verbatim at canonical record "
                                         f"{record_kind}:{record_id}"
