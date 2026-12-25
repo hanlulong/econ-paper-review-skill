@@ -277,7 +277,10 @@ class GenerateFixPlanTests(unittest.TestCase):
         quick = {"severity": "critical", "repairability": "within_current_design", "effort": "minutes", "dependencies": []}
         title = MODULE.load(FIXTURE / "findings.json")["findings"][0]["title"]
         _, top = self.plan_item("LOGIC-01", change(**quick))
-        self.assertIn(f"so correct them first:\n\n- Comment 1: {title}\n", top)
+        self.assertIn(
+            "This major point is quick to fix and depends on nothing else, so correct it first:"
+            f"\n\n- Comment 1: {title}\n", top,
+        )
         for other in ({"effort": "days"}, {"dependencies": ["WRT-01"]}, {"repairability": "additional_analysis"}):
             with self.subTest(other=other):
                 ledger = MODULE.load(FIXTURE / "findings.json")

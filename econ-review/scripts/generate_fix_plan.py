@@ -427,7 +427,9 @@ def render(review_dir: Path) -> str:
     listed_copyedits = inventoried_copyedits(review_dir)
     if quick := quick_major_rows(ledger):
         lines.extend([
-            "These major points are quick to fix and depend on nothing else, so correct them first:",
+            "This major point is quick to fix and depends on nothing else, so correct it first:"
+            if len(quick) == 1
+            else "These major points are quick to fix and depend on nothing else, so correct them first:",
             "",
             *(
                 f"- {labels_by_id[str(row.get('id'))]}: {row.get('title') or row.get('issue')}"
