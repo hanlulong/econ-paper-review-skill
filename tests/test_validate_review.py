@@ -1055,6 +1055,41 @@ class ValidateReviewTests(unittest.TestCase):
         ):
             self.assertIn(required, synthesis)
 
+    def test_unknown_gate_name_fails_before_finalization(self) -> None:
+        def gate_errors(names: list[str], *, finalized: bool = False) -> list[str]:
+            with tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp) / "review"
+                shutil.copytree(FIXTURE, target)
+                run_path = target / "run.json"
+                run = json.loads(run_path.read_text(encoding="utf-8"))
+                run["gates_loaded"] = names
+                run_path.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
+                if finalized:
+                    refresh_finalization_receipt(target)
+                else:
+                    (target / "finalization.json").unlink()
+                return [
+                    error for error in MODULE.validate_review(target)
+                    if "gates_loaded" in error
+                ]
+
+        errors = gate_errors(["did", "no-such-gate"])
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("unknown gate: 'no-such-gate'", errors[0])
+        self.assertIn("synthetic-control", errors[0])
+        installed = sorted(path.stem for path in MODULE.GATES_DIR.glob("*.md"))
+        self.assertEqual(
+            installed,
+            ["did", "iv", "lp-svar", "rct", "rdd", "shift-share", "synthetic-control"],
+        )
+        self.assertEqual(gate_errors(installed), [])
+        self.assertEqual(
+            gate_errors(["iv.md", "gates/rdd.md", "references/gates/did.md"]), []
+        )
+        self.assertEqual(gate_errors([]), [])
+        # A package that an earlier release finalized keeps validating.
+        self.assertEqual(gate_errors(["Difference-in-differences"], finalized=True), [])
+
     def test_valid_fixture_passes(self) -> None:
         self.assertEqual(MODULE.validate_review(FIXTURE), [])
 

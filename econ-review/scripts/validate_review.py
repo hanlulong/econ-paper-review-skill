@@ -69,6 +69,7 @@ EVIDENCE_TYPES = {
 }
 FINDING_ID = re.compile(r"^[A-Z][A-Z0-9_-]*-[0-9]{2,}$")
 ASSET_DIR = Path(__file__).resolve().parents[1] / "assets"
+GATES_DIR = Path(__file__).resolve().parents[1] / "references" / "gates"
 ALLOWED_RENDER_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 ASSESSMENT_BOUNDARY_HEADING = re.compile(
     r"^#{1,6}[ \t]+Assessment[ \t-]+Boundar(?:y|ies)\b.*$",
@@ -3142,6 +3143,26 @@ def validate_canonical_text_artifacts(
             )
 
 
+def unknown_gate_errors(run: dict[str, Any]) -> list[str]:
+    """Name every recorded design lens that has no file under references/gates."""
+
+    known = sorted(path.stem for path in GATES_DIR.glob("*.md"))
+    recorded = run.get("gates_loaded")
+    errors: list[str] = []
+    for name in recorded if isinstance(recorded, list) else []:
+        if not isinstance(name, str):
+            continue  # run.schema.json already rejects non-string entries
+        # Accept a bare name or the relative path to the file.
+        stem = re.sub(r"^(?:(?:econ-review/)?references/)?gates/", "", name.strip())
+        if stem.removesuffix(".md") not in known:
+            errors.append(
+                f"run.json.gates_loaded names an unknown gate: {name!r}; "
+                f"use the names of the files that were read ({', '.join(known)}) "
+                "or [] when none applied"
+            )
+    return errors
+
+
 def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[str]:
     errors: list[str] = []
     run = load_json(review_dir / "run.json", errors)
@@ -3176,6 +3197,9 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
         errors,
     )
     require(ledger, {"schema_version", "review_id", "findings"}, "findings.json", errors)
+    if not (review_dir / "finalization.json").exists():
+        # Packages finalized before this check keep validating as delivered.
+        errors.extend(unknown_gate_errors(run))
     run_version = run.get("schema_version")
     ledger_version = ledger.get("schema_version")
     if run_version not in {"0.1", "0.2", "0.3", "0.4"} or ledger_version not in {"0.1", "0.2", "0.3", "0.4"}:
