@@ -31,6 +31,7 @@ from generate_coverage import render as render_coverage  # noqa: E402
 from generate_sources import render as render_sources  # noqa: E402
 from generate_reports import (  # noqa: E402
     contribution_comparison_lines,
+    displayed_passage,
     markdown_cell,
     reader_facing_locator,
     relevant_evidence,
@@ -3250,7 +3251,10 @@ def validate_comment_section_v3(
         try:
             # The generator rejoins the broken lines of a PDF quotation, among
             # other things, so ask it what this evidence looks like in print.
-            as_generated = normalize_quote(relevant_evidence(finding)) == normalize_quote(evidence_block)
+            # Releases before 0.4.0 did not add what the paper leaves out.
+            as_generated = normalize_quote(evidence_block) in {
+                normalize_quote(relevant_evidence(finding)), normalize_quote(displayed_passage(finding)),
+            }
         except (AttributeError, TypeError, ValueError):
             as_generated = False
         if derived_note and not quote_lines:

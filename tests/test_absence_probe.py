@@ -215,6 +215,23 @@ class AbsenceProbeTests(unittest.TestCase):
             )
             self.assertEqual(errors, [])
 
+    def test_report_from_before_0_4_that_quotes_only_the_paper_still_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            finding = load(self.review(temporary) / "findings.json")["findings"][0]
+        finding["evidence"][0]["content"] = "The labor-\nmarket action is unique."
+        block = REPORTS.detail_block(1, finding)
+        self.assertIn(f"> The labor-market action is unique.\n\n{CLAIM}\n", block)
+        for text, valid in (
+            (block, True), (block.replace(f"\n{CLAIM}\n", ""), True),
+            (block.replace(CLAIM, "The paper never says this."), False),
+        ):
+            with self.subTest(valid=valid, text=text[:200]):
+                errors: list[str] = []
+                VALIDATOR.validate_comment_section_v3(
+                    f"## Detailed Comments (1)\n\n{text}\n", "report.md", "Detailed Comments", [finding], errors,
+                )
+                self.assertEqual(not errors, valid, errors)
+
     def test_absence_is_stated_once(self) -> None:
         absence = {
             "id": "EVD-B", "type": "absence_scope", "representation": "checked_absence",
