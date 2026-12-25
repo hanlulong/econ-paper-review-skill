@@ -2293,7 +2293,8 @@ def render_current_writing_report(
     for number, (label, group) in enumerate(printed.items(), start=1):
         lines.extend([f"### {number}. {label}", *group])
     if not printed:
-        lines.extend(["No correction to grammar, spelling, punctuation or cross-references is needed.", ""])
+        start = "Apart from corrections that the author set aside, no" if writing_audit.get("corrections_set_aside") else "No"
+        lines.extend([f"{start} correction to grammar, spelling, punctuation or cross-references is needed.", ""])
 
     style_rows = writing_audit.get("style_suggestions")
     if not isinstance(style_rows, list):

@@ -259,6 +259,8 @@ def printed_writing_audit(audit: dict[str, Any], set_aside: Iterable[str]) -> di
                 row = {**row, "finding_ids": remaining}
             kept.append(row)
         printed[field] = kept
+        if field == "mechanics" and len(kept) < len(rows):
+            printed["corrections_set_aside"] = True  # The report must not call the text clean.
     return printed
 
 

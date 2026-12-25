@@ -511,13 +511,40 @@ class LaterRoundTests(unittest.TestCase):
         self.assertIsNone(written.pop("agent_response_path"))
         self.assertEqual(printed, written)
 
-    def test_printed_reports_leave_out_what_was_set_aside(self) -> None:
-        full = EXAMPLES / "full/evidence"
-        writing = read(full / "writing.json")
-        printed = RECONCILE.printed_writing_audit(writing, {"WRT-01"})
-        self.assertEqual([], [row for row in printed["mechanics"] if "WRT-01" in row["finding_ids"]])
-        self.assertEqual(len(writing["section_audit"]), len(printed["section_audit"]))
-        self.assertEqual(read(full / "writing.json"), writing)
+    def test_an_editing_comment_can_be_set_aside_while_a_major_one_waits(self) -> None:
+        first = self.copy(1).parent
+        decide(first, {
+            "LOGIC-01": ("deferred", "In the next version.", None),
+            "WRT-01": ("not_relevant", "This is our house style.", None),
+        })
+        package = first.parent / "review-round-2/supporting"
+        open_round(package, first, ledgers=EXAMPLES / "full")
+        drop_finding(package, "WRT-01", "ANC-02")
+        candidates = read(package / "evidence/candidates.json")
+        for row in candidates["candidates"]:
+            if row["finding_id"] == "WRT-01":
+                row.update(disposition="user_excluded", disposition_reason="The author set this comment aside.")
+        write(package / "evidence/candidates.json", candidates)
+        writing = read(package / "evidence/writing.json")
+        writing.update(highest_return_finding_ids=[], finding_links=[])
+        write(package / "evidence/writing.json", writing)
+        synthesis = read(package / "synthesis.json")
+        synthesis["writing_finding_count"] = 0
+        write(package / "synthesis.json", synthesis)
+        adjudicate(package, {
+            "LOGIC-01": verdict("failed", "ANC-01", "The claim is unchanged.", "unchanged", "LOGIC-01"),
+            "WRT-01": verdict("passed", "ANC-02", "The same sentence and the same concern.", "user_excluded"),
+        })
+        result = finalize(package)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(["WRT-01"], read(package / "evidence/writing.json")["mechanics"][0]["finding_ids"])
+        editing = (package.parent / "reports/editing-comments.md").read_text(encoding="utf-8")
+        self.assertIn("Apart from corrections that the author set aside, no correction to grammar", editing)
+        self.assertNotIn("Replace “characterize”", editing)
+        # Only critical and major comments change the verdict.
+        self.assertNotIn("set aside", (package.parent / "README.md").read_text(encoding="utf-8"))
+
+    def test_the_literature_section_drops_a_request_that_was_set_aside(self) -> None:
         for review, shown in ((self.rounds[0], True), (self.rounds[1], False)):
             report = (review / "reports/referee-report.md").read_text(encoding="utf-8")
             self.assertEqual(shown, "**Suggested revision:** Cite Example (2024)" in report)
