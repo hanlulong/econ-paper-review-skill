@@ -27,14 +27,14 @@ The author never sees `findings.json`; the reports are generated from it. Write 
 | Heading | section, exhibit and page of the displayed evidence, then `title`. Name one section in `locator.section`, also for a comparison, and list the other places in `related_locations` |
 | `Issue` | `issue` |
 | `Relevant text` | `content` of the evidence row named in `display_evidence_id`, then the `content` of a checked-absence row, without quotation marks |
-| `Concern` | `why_it_matters`, then `reader_effect`, then `evidence_boundary` only where it states a limit the comment has not stated; a later sentence that repeats the issue or an earlier sentence is left out |
+| `Concern` | `why_it_matters`, then `reader_effect`, then, in a critical or major comment, `evidence_boundary` where it states a limit the comment has not stated; a later sentence that repeats the issue or an earlier sentence is left out |
 | `Suggestions` | `minimum_repair`, then the sentences of `fix.how` that add something new |
-| Revision plan, "Action" | `minimum_repair`; when `fix.how` adds steps, the plan names the comment that has them |
+| Revision plan, "Action" | `minimum_repair`; the steps in `fix.how` stay in the comment |
 | Revision plan, "Replace" and "Narrower claim" | `fix.patch`; `fix.claim_narrowing_alternative` |
 | Revision plan, "Done when" | `fix.resolved_when` |
-| Revision plan, "Payoff", and the line under "Other major issues" | `fix.publishability`: one short sentence on what the repair achieves |
+| Revision plan, "Payoff" | `fix.publishability`: one short sentence on what the repair achieves |
 
-`Concern` is therefore three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and a limit that changes what the author should do. `evidence_boundary` may not be empty, but the report leaves out a sentence that the comment already has. When no limit changes what to do, repeat there the sentence of `why_it_matters` that says what the evidence shows. A sentence written only to fill the field ends the comment on a concession.
+`Concern` is therefore three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and a limit that changes what the author should do. `evidence_boundary` may not be empty, but the report leaves out a sentence that the comment already has, and minor and editing comments never print the field. When no limit changes what to do, repeat there the sentence of `why_it_matters` that says what the evidence shows. A sentence written only to fill the field ends the comment on a concession.
 
 These fields are printed too:
 
@@ -42,7 +42,7 @@ These fields are printed too:
 |---|---|
 | `related_locations` | the plan, after the place in the heading |
 | `fix.patch` | only the plan: `before` is the paper's present text and `after` the new one. A comment that mentions "the suggested title" must give the title itself |
-| `fix.claim_narrowing_alternative` | only the plan: the narrower claim, as a sentence for the paper; `null` when no claim is at stake |
+| `fix.claim_narrowing_alternative` | only the plan, and only where narrowing the claim is the repair: the narrower claim, as a sentence for the paper; `null` when no claim is at stake |
 | `fix.effort`, `fix.dependencies` | only the plan; a dependency appears as the comment it names |
 | `rationale`, then `upgrade_condition` (`synthesis.json`) | the opening, for each principal concern: full sentences, the second an instruction that says what to do |
 | `claim_text`, `assessment_note`, `fair_restatement` (`external-sources.json`) | the literature section. `claim_text` is the claim itself in the paper's words, without a lead-in such as "The manuscript presents" |
