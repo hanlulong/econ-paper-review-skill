@@ -44,7 +44,7 @@ language or a multilingual manuscript, pass a safe plus-separated list such as
 fingerprint. This option changes prose OCR only and never promotes mathematical
 or exhibit transcription.
 
-This writes `review/evidence/pdf-ingestion/SRC-01/` atomically. Each PDF source receives a separate default directory and source-qualified block, object, and anchor IDs. Use `--role appendix` or `--role supplement` for additional sources; the default role is `manuscript`. Rerunning is idempotent only when the source hash, review/source identity, role, extraction configuration, requested proposal state, complete toolchain fingerprint, and object-detector source contract match. Thus a classifier implementation change cannot silently reuse stale candidate crops. A changed or invalid existing package requires `--force`. Legacy v0.1 and v0.2 ingestion packages remain independently verifiable under their recorded fingerprint rules. Validate a package with:
+This writes `review/evidence/pdf-ingestion/SRC-01/` atomically. Each PDF source receives a separate default directory and source-qualified block, object, and anchor IDs. Use `--role appendix` or `--role supplement` for additional sources; the default role is `manuscript`. Rerunning is idempotent only when the source hash, review/source identity, role, extraction configuration, requested proposal state, complete toolchain fingerprint, and object-detector source contract match. Thus a classifier implementation change cannot silently reuse stale candidate crops. A changed or invalid existing package requires `--force`. Ingestion packages of v0.1 to v0.3 remain independently verifiable under their recorded fingerprint rules. Validate a package with:
 
 ```bash
 python3 "$SKILL_ROOT/scripts/pdf_ingestion.py" check review/evidence/pdf-ingestion/SRC-01
@@ -116,7 +116,7 @@ Use the richest source without weakening visual verification:
 
 Never normalize mathematical text with NFKC. It can collapse distinctions among symbols, superscripts, compatibility glyphs, and formatting. The ingester preserves raw UTF-8 block content and records Unicode codepoints and warnings.
 
-Poppler can emit XML 1.0-forbidden control characters in its bounding-box XHTML when a PDF font has a damaged or missing Unicode map. The ingester removes only those forbidden characters from the temporary XML parser input so that layout parsing can continue. `ingestion.json.parser_repairs` records the exact count, affected codepoints, raw XHTML hash, parser-input hash, and repair policy. A nonzero count is also disclosed in the quality warnings. This repair does not normalize, guess, or replace a mathematical symbol; the copied PDF and rendered page remain authoritative, and any affected transcription still requires visual verification.
+Poppler can emit XML 1.0-forbidden control characters in its bounding-box XHTML when a PDF font has a damaged or missing Unicode map. The ingester removes only those forbidden characters from the temporary XML parser input so that layout parsing can continue. `ingestion.json.parser_repairs` records the exact count, affected codepoints, raw XHTML hash, parser-input hash, and repair policy. A nonzero count is also disclosed in the quality warnings. This repair does not normalize, guess, or replace a mathematical symbol; the copied PDF and rendered page remain authoritative, and any affected transcription still requires visual verification. The symbols themselves are often real ones, such as a minus sign or ε in an older math font, so the sentence in `manuscript.md` reads as if they were never printed. `unreadable_glyphs` in the page record therefore keeps every affected line with a box (□) where each symbol stood, its block, and the symbol its font suggests when the font is known. Read that record or the render before calling notation undefined or a formula wrong.
 
 The canonical page transcription preserves Poppler's logical block order. It
 does not impose a global top-to-bottom/left-to-right sort, because that
@@ -125,7 +125,7 @@ operations sort locally for their own purpose without changing reading order.
 
 ## Tables
 
-Table detection is a candidate generator, not verification. The module attempts geometry-based grid extraction and also creates a caption-driven crop when no grid is recovered. For every table:
+Table detection is a candidate generator, not verification. The module attempts geometry-based grid extraction and also creates a caption-driven crop when no grid is recovered. A grid with almost no text and no table caption beside it is a plot frame; it is left out, and a quality warning names the page. For every table:
 
 - inspect the complete crop or page render;
 - recover multi-level headers, spanners, panels, row labels, notes, units, and continuation pages;
@@ -144,7 +144,7 @@ Do not infer `no figures` from `pdfimages`: vector figures often have no extract
 
 ## Equations and symbols
 
-Generic PDF extraction cannot guarantee correct mathematical semantics, especially when fonts lack Unicode maps. For each load-bearing equation:
+Generic PDF extraction cannot guarantee correct mathematical semantics, especially when fonts lack Unicode maps. An equation number at the right margin is joined to the equation beside it, and `transcription.equation_number` records it; a page warning lists each number for which no equation was found, so read those from the render. For each load-bearing equation:
 
 - use TeX source when supplied and compare the compiled form with the PDF;
 - otherwise inspect the saved equation crop and treat `raw_unicode` only as a search/navigation candidate;
@@ -156,11 +156,20 @@ Pay special attention to Latin/Greek lookalikes, `l/1`, `O/0`, `v/ν`, minus/hyp
 
 ## OCR and degraded cases
 
-`--ocr auto` invokes local Tesseract only for pages with sparse native text or control glyphs. When OCR is selected, its preserved text—not the damaged native blocks—drives canonical Markdown, while both alternatives remain hashed in the package. OCR-derived prose is low-confidence until checked against the page. OCR does not make equation, symbol, or table transcription complete.
+`--ocr auto` replaces the native text of a page with local Tesseract text only when the native text is sparse or more than a fifth of its characters are unreadable. When OCR is selected, its preserved text—not the damaged native blocks—drives canonical Markdown, while both alternatives remain hashed in the package. Tables, figures and equations found on such a page point to the page's single block. OCR-derived prose is low-confidence until checked against the page. OCR does not make equation, symbol, or table transcription complete.
 
-Replacement characters and private-use glyphs also trigger the automatic OCR
-comparison when Tesseract is available. They remain disclosed and require
-render verification even when OCR appears cleaner.
+A page with a few replacement characters or private-use glyphs keeps its native
+text. When Tesseract is available, its reading is saved beside the native text,
+and the page warning shows both readings of each affected line. The pieces of tall
+brackets and braces (U+F8E5 to U+F8FE) are drawn correctly and are not counted.
+Symbols that Poppler drops from the text layer do not start OCR; they are
+recorded in `unreadable_glyphs`. All of these require render verification even
+when OCR appears cleaner.
+
+Margin line numbers, as in a manuscript under submission, are left out of
+`manuscript.md` so that sentences read through. Each page record lists them in
+`margin_line_numbers` with their height on the page; use them when the reader
+would look for a line number.
 
 The preflight also uses `pypdf` only as a non-executing structural inspector. Encryption fails closed. Document JavaScript, open/additional actions, annotation actions, forms, portfolios, and embedded files are recorded as warnings; no action runs and no attachment is opened. Repeated page-level and annotation-action findings are grouped by type with sorted page ranges, while document-level OpenAction remains a distinct warning.
 
