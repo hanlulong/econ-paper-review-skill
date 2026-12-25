@@ -298,7 +298,7 @@ bash -n scripts/install.sh
 
 ## Benchmark harness
 
-A public-safe six-family synthetic benchmark supplies rubric-only manuscripts for testing core routing, connective issue recall, and clean false-positive traps; additional contract tests cover the newer conditional lenses. Review outputs are not shipped, so a clean checkout reports every case as `not_run` until those packages are generated. The harness is not evidence of superiority; strict end-to-end review results must be reported before making comparative quality claims.
+A public-safe six-family synthetic benchmark supplies rubric-only manuscripts for testing which audits a review runs. It also lists the comments whose words match a seeded problem or a clean trap, as a reading aid that never decides a pass; additional contract tests cover the newer conditional lenses. Review outputs are not shipped, so a clean checkout reports every case as `not_run` until those packages are generated. The harness is not evidence of superiority; strict end-to-end review results must be reported before making comparative quality claims.
 
 ## Release process
 
