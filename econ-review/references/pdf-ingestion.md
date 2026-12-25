@@ -37,7 +37,9 @@ then offer the repair path in `SKILL.md`. Do not install packages into another
 Python by hand.
 
 For a PDF-only manuscript, create the source package before reconstruction. The
-second argument is the package folder, `review/supporting`, not `review`:
+second argument is the package folder, `review/supporting`, not `review`. Settle
+the `review_id` first, because the package stores it and a new one means
+ingesting again:
 
 ```bash
 "$REVIEW_PYTHON" "$SKILL_ROOT/scripts/pdf_ingestion.py" ingest manuscript.pdf review/supporting \

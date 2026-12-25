@@ -5,7 +5,7 @@
   "overall_assessment": "The note gives a clear account of how the agent chooses between two actions. Its main proposition, however, claims a unique action at every parameter value, and that is not true when the two payoffs are equal.",
   "strengths": ["The model is short, and a reader can check the payoff comparison directly."],
   "review_posture": "not_assessed",
-  "posture_rationale": "No journal was named, so no recommendation is given. The main proposition needs a correction that the present model can support.",
+  "posture_rationale": "The main proposition needs a correction that the present model can support.",
   "upgrade_conditions": ["Say in the proposition what happens when the two payoffs are equal."],
   "principal_concerns": [
     {
@@ -44,7 +44,7 @@
       "target_type": "posture_rationale",
       "target_id": null,
       "target_index": null,
-      "statement": "No journal was named, so no recommendation is given. The main proposition needs a correction that the present model can support.",
+      "statement": "The main proposition needs a correction that the present model can support.",
       "claim_ids": [],
       "finding_ids": ["LOGIC-01"],
       "evidence_ids": ["EVD-LOGIC-01-A"]

@@ -73,16 +73,25 @@ If the objection is a missing condition, quote the line where the paper uses tha
 
 For every data-related candidate, record whether it is avoidable handling, an inherent limit paired with claim overreach, an inherent and properly bounded limit, or unclear. Remove the third category from active findings. For unavoidable limits paired with overclaim, verify that the requested remedy narrows or clarifies the claim rather than demands unavailable data.
 
-### Follow each repair literally
+### Check each repair and wording against the whole review
 
-Read `minimum_repair`, `fix.how`, and `resolved_when` as an author would who does exactly what they say. Correct or drop an instruction that:
+Read `minimum_repair`, `fix.how`, and `fix.resolved_when` as an author would who does exactly what they say. Correct or drop an instruction that:
 
 - would put an error into the paper. Interest on domestic debt, for example, is a transfer from the government to households: it enters the government budget but not the aggregate resource constraint;
-- asks for a test whose result would have another explanation. Name that explanation, or choose a test that rules it out;
+- supposes a case that the paper rules out, such as "if debt still falls" when the experiment can only raise it;
+- asks for a test whose result would have another explanation, such as a second change made at the same time or chance in a single draw. Name that explanation, or choose a test that rules it out;
 - asks for an answer that your own computation already gives. State the answer and what it assumes, and ask the author to confirm it;
 - can be met without fixing the problem, or cannot be met after fixing it.
 
-State the assumptions behind any reviewer simulation or rough calculation in the comment itself, and do not present as fact what the paper does not say.
+Then read every sentence you offer for the paper (`fix.patch`, `fix.claim_narrowing_alternative`, `fair_restatement`, and wording inside a repair or a `recommended_change`), and every strength, beside all critical and major comments:
+
+- It asserts no cause, number, sign, or scope that another comment disputes.
+- When it restates a result, it says what survives and not only what is limited, and it keeps the part that is unfavorable to the paper. A sentence on earlier work names the studies that disagree.
+- It fits the sentences that stay around it in the paper.
+
+Assume that the author has made the earlier repairs, and ask whether the later ones still hold. A repair that uses the result of another lists it in `fix.dependencies`. If that prerequisite has a lower severity or plan level (P0 to P2), raise its severity and decision role to those of the item that needs it, or merge a small correction into that item. The preflight refuses the link otherwise; do not leave the dependency out.
+
+When a sentence names several places, such as "the abstract, the introduction, and the conclusion all rely on this number", check each place and name only those that do. State the assumptions behind any reviewer simulation or rough calculation in the comment itself, take both ends of a range from the same case, and do not present as fact what the paper does not say.
 
 ## 2. Verify negative claims
 
@@ -91,9 +100,9 @@ For “the paper does not…” or “the authors fail to…” claims:
 1. Search synonyms and notation variants.
 2. Inspect the main methods/results sections, footnotes, table and figure notes, and relevant appendix sections.
 3. Inspect supplied code or documentation when the claim concerns implementation and permission allows.
-4. Record what you read in the `scope_checked` field of an `absence_scope` evidence item: sections, notes, exhibits, and appendix parts. The report prints it.
+4. Record what you read in the `scope_checked` field of an `absence_scope` evidence item: sections, notes, exhibits, and appendix parts. In its `content`, say in one plain sentence what the paper leaves out: the report prints that sentence.
 5. Run `scripts/query_source.py REVIEW_DIR absence TERM TERM ...` with at least two terms, including a synonym or a notation variant. It searches every supplied source, and for a PDF also the stored text of each page, and lists the pages or sections that mention a term.
-6. Read each place listed. If one answers the point, drop or narrow the finding. If not, record the search on the finding itself, beside `evidence`. One reason may cover several places:
+6. Read each place listed. If one answers the point, drop or narrow the finding. If not, record the search on the finding itself, beside `evidence`. Give whole words, not stems: a term of more than three characters also matches inside a longer word, as `ratio` does in `calibration`, and each such place needs a reason. One reason may cover several places:
 
 ```json
 "absence_probe": {
@@ -105,7 +114,7 @@ For “the paper does not…” or “the authors fail to…” claims:
 }
 ```
 
-The completion preflight repeats the search and stops on a place that has no reason. The report prints the terms, so choose words the author would recognize. Text search cannot reach a table or figure that exists only as an image: read the page image and record `"image_checks": [{"exhibit": "Table 3", "note": "what the image shows"}]`, instead of the terms when the claim is only about that exhibit.
+The completion preflight repeats the search and stops on a place that has no reason. The finalizer lists the search in `evidence/verification.md`; the reports for the author do not show it. Text search cannot reach a table or figure that exists only as an image: read the page image and record `"image_checks": [{"exhibit": "Table 3", "note": "what the image shows"}]`, instead of the terms when the claim is only about that exhibit.
 
 If the search is incomplete, replace the claim with a bounded disclosure question or remove it.
 
@@ -157,12 +166,11 @@ Open every named source. Confirm metadata and the exact claim attributed. Do not
 - Every report issue must cite one or more ledger IDs.
 - Every active ledger item must appear exactly once in `Detailed Comments`, in unique consecutive importance-rank order; that order is globally critical, major, minor, then informational, with decision role used only within a severity tier.
 - Every essential issue must appear as P0 in the fix plan.
-- Every critical issue must be potentially dispositive, essential, and P0; no lower-severity item may precede it within P0 or serve as a lower-severity prerequisite that breaks the global order.
+- Every critical issue must be potentially dispositive, essential, and P0; no lower-severity item may precede it within P0.
 - Every P0/P1/P2 item must map to an active finding, and every active finding must appear in the fix plan.
 - Dismissed or refuted findings must not appear as recommendations.
-- Read the opening, the literature section, and all comments together once. No comment may rely on a number that another calls wrong, give advice that conflicts with another, or date a study differently.
+- Read the opening, the literature section, and all comments together once. No sentence may rely on a number that a comment calls wrong, conflict with the advice of another comment, or date a study differently. Where two comments push an estimate in opposite directions, the review says which way the balance goes, or that it is open.
 - When candidates were merged, the distinct point of each survives in the retained comment, or its disposition says why it was dropped.
-- A plan item that reports results of a new solution or estimate lists the item that produces it as a dependency.
 - Counts and posture must agree across `run.json`, `report.md`, and `findings.json`.
 - Full mode must account for every unit and burden in `evidence/coverage.json`, from which the finalizer writes `coverage.md`, and satisfy the recorded comment policy without truncating verified issues. Author-facing channel capacities never authorize stopping discovery or omitting an active finding; unresolved overflow pauses completion.
 - Full-mode coverage must record reader clarity, cross-section claim consistency, terminology/variable definitions, data-limitation fairness, review tone, and writing/typographical passes.
@@ -172,7 +180,7 @@ Open every named source. Confirm metadata and the exact claim attributed. Do not
 - For each load-bearing evidence object, verify that the prose distinguishes direct evidence, falsification or implication checks, sensitivity, targeted fit, independent validation, numerical diagnostics, and external benchmarks as applicable. A clean diagnostic cannot be described as proving a maintained assumption merely because it fails to reject, and several checks that share the same failure mode cannot be presented as independent triangulation.
 - An experimental treatment is the full arm-differential experience through each outcome. Verify the order of prompts, required responses, routing, checks, delays, and platform features before accepting a component-level attribution. Apply the same compound-comparison rule to models, counterfactuals, robustness comparisons, and theory cases.
 - Every figure in claims-audit-era output must map to one coverage unit and one or more hash-verified rendered assets. At least one inspected asset must visibly identify the declared figure on a declared source page. A crop filename, ordinal position, caption-only inference, or existence check is not semantic verification.
-- The detailed-comment section must follow the reader-decision style: every comment is self-contained, explains the evidence-to-consequence chain in plain language, and makes the repair understandable without consulting a ledger. Critical and major comments end with an observable resolution condition, minor mechanics remain proportionate, and machine-like audit narration, compressed shorthand, repeated boilerplate, and malformed acronyms are absent.
+- The detailed-comment section must follow the reader-decision style: every comment is self-contained, explains the evidence-to-consequence chain in plain language, and makes the repair understandable without consulting a ledger. Critical and major comments have an observable resolution condition, minor mechanics remain proportionate, and machine-like audit narration, compressed shorthand, repeated boilerplate, and malformed acronyms are absent.
 - Every synthesis strength, posture rationale, convincingness judgment, principal concern, and upgrade condition must link to existing claim IDs, finding IDs, and/or evidence IDs. Synthesis cannot create unsupported facts or concerns.
 - Every claimed arithmetic, statistical, algebraic, simulation, or numerical mismatch must resolve to a computation record with immutable inputs, method, tolerance, output, and artifact hash. Computation-to-finding links are reciprocal. A clean audit-only computation is allowed only under computation schema v0.2 when its reciprocal `audit_links` name the analytical or magnitude row that canonically cites it. A prose description of hand arithmetic is insufficient.
 - Every quote-like display must be generated from an evidence record whose representation permits quotation. Reviewer observations, comparisons, computations, and checked absences render as unquoted evidence notes; their typed representation remains available in canonical state without an author-facing bracket label.

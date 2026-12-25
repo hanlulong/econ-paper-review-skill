@@ -346,7 +346,7 @@
         "id": "LIT-CLM-01",
         "internal_claim_ids": ["CLM-01"],
         "claim_type": "contribution",
-        "claim_text": "The manuscript presents uniqueness for every parameter value as its result.",
+        "claim_text": "The equilibrium action is unique for every parameter value.",
         "manuscript_anchor_ids": ["ANC-01"],
         "contribution_dimensions": ["theoretical result"],
         "source_ids_under_assessment": [],
@@ -366,7 +366,7 @@
         "contribution_dimensions": ["theoretical result"],
         "relation_type": "closest_antecedent",
         "source_contribution": "The paper studies choice between two actions and shows that both are optimal when their payoffs are equal.",
-        "overlap": "Both papers ask when a payoff comparison selects one action.",
+        "overlap": "Its two-action choice is the one that the proposition describes.",
         "surviving_difference": "The manuscript places the choice in a signaling model with a public parameter.",
         "assessment_state": "supported",
         "assessment_note": null,
@@ -390,7 +390,7 @@
         "disposition": "material_prior_work",
         "recommended_actions": ["add_citation", "clarify_difference"],
         "recommended_insertion_anchor_ids": ["ANC-01"],
-        "recommended_change": "Cite Example (2024) where the proposition is stated and limit uniqueness to unequal payoffs.",
+        "recommended_change": "Cite Example (2025) where the proposition is stated and limit uniqueness to unequal payoffs.",
         "reasoning": "The earlier result covers the case in which the proposition fails."
       },
       {

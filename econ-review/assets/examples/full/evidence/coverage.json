@@ -4,14 +4,24 @@
   "branches_applied": ["universal", "theory"],
   "units": [
     {
-      "id": "paper",
+      "id": "setup-result",
       "source_id": "SRC-01",
-      "anchor_ids": ["ANC-01", "ANC-02", "ANC-03", "ANC-100", "ANC-101", "ANC-102", "ANC-103"],
+      "anchor_ids": ["ANC-03", "ANC-100", "ANC-101", "ANC-102"],
       "type": "section",
-      "label": "Complete manuscript",
+      "label": "Sections 1 and 2",
+      "status": "findings",
+      "finding_ids": ["LOGIC-01"],
+      "notes": "Section 2 states the case of equal payoffs that the proposition leaves out."
+    },
+    {
+      "id": "proposition",
+      "source_id": "SRC-01",
+      "anchor_ids": ["ANC-01", "ANC-02", "ANC-03", "ANC-103"],
+      "type": "proposition",
+      "label": "Section 3",
       "status": "findings",
       "finding_ids": ["LOGIC-01", "WRT-01"],
-      "notes": "The note contains one short proposition and its interpretation."
+      "notes": "The section holds the proposition and one sentence that interprets it."
     }
   ],
   "dimensions": [
@@ -269,7 +279,7 @@
       "burden_id": "claim_consistency",
       "parent_id": "logical_validity",
       "status": "findings",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result", "proposition"],
       "finding_ids": ["LOGIC-01"],
       "notes": "The global uniqueness language was compared with the stated equality boundary."
     },
@@ -277,7 +287,7 @@
       "burden_id": "logical_validity",
       "parent_id": "logical_validity",
       "status": "findings",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result", "proposition"],
       "finding_ids": ["LOGIC-01"],
       "notes": "The conclusion does not follow at the equality boundary."
     },
@@ -285,7 +295,7 @@
       "burden_id": "technical_validity",
       "parent_id": "technical_validity",
       "status": "findings",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result", "proposition"],
       "finding_ids": ["LOGIC-01"],
       "notes": "The boundary calculation was checked against the stated payoff comparison."
     },
@@ -293,7 +303,7 @@
       "burden_id": "methodological_validity",
       "parent_id": "methodological_validity",
       "status": "checked_no_issue",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result", "proposition"],
       "finding_ids": [],
       "notes": "Within the note's stated static domain, the theoretical comparison is an appropriate way to study uniqueness."
     },
@@ -301,7 +311,7 @@
       "burden_id": "writing_mechanics",
       "parent_id": "communication_integrity",
       "status": "findings",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["proposition"],
       "finding_ids": ["WRT-01"],
       "notes": "The complete prose was checked sentence by sentence for mechanics and stable wording."
     },
@@ -309,7 +319,7 @@
       "burden_id": "source_support",
       "parent_id": "source_support",
       "status": "findings",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result", "proposition"],
       "finding_ids": ["LOGIC-01"],
       "notes": "Earlier work that covers equal payoffs is not cited and narrows the claim."
     },
@@ -317,7 +327,7 @@
       "burden_id": "figure_integrity",
       "parent_id": "exhibit_integrity",
       "status": "not_applicable",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result", "proposition"],
       "finding_ids": [],
       "notes": "The scope anchor confirms that the complete source contains no figure."
     },
@@ -325,7 +335,7 @@
       "burden_id": "computational_validity",
       "parent_id": "computational_validity",
       "status": "findings",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result", "proposition"],
       "finding_ids": ["LOGIC-01"],
       "notes": "One comment rests on a recomputed payoff comparison."
     }
@@ -339,7 +349,7 @@
       "locator": "Heading 1 (level 1): A Boundary Case in a Static Signaling Model",
       "state": "covered",
       "anchor_ids": ["ANC-100"],
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result"],
       "audit_record_id": null,
       "duplicate_of": null,
       "reason": null
@@ -352,7 +362,7 @@
       "locator": "Heading 2 (level 2): 1. Setup",
       "state": "covered",
       "anchor_ids": ["ANC-101"],
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result"],
       "audit_record_id": null,
       "duplicate_of": null,
       "reason": null
@@ -365,7 +375,7 @@
       "locator": "Heading 3 (level 2): 2. Result",
       "state": "covered",
       "anchor_ids": ["ANC-102"],
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result"],
       "audit_record_id": null,
       "duplicate_of": null,
       "reason": null
@@ -378,7 +388,7 @@
       "locator": "Heading 4 (level 2): 3. Proposition",
       "state": "covered",
       "anchor_ids": ["ANC-103"],
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["proposition"],
       "audit_record_id": null,
       "duplicate_of": null,
       "reason": null
@@ -398,7 +408,7 @@
         "id": "SWEEP-01",
         "pass_id": "PASS-04",
         "scope": "All in-scope units and active burdens after the initial discovery passes.",
-        "coverage_unit_ids": ["paper"],
+        "coverage_unit_ids": ["setup-result", "proposition"],
         "new_finding_ids": []
       }
     ]
