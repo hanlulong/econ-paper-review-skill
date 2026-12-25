@@ -40,10 +40,10 @@ Group shared root causes into principal concerns. Count the root-cause concern o
 
 ## 2. Separate buckets
 
-- **Potentially dispositive:** could justify rejection if unresolved. State the affected central claim and repairability. A concern that narrowing a claim settles in full does not belong here unless little contribution would remain.
+- **Potentially dispositive:** could justify rejection if unresolved. State the affected central claim and repairability. A concern that narrowing a claim settles in full does not belong here unless little contribution would remain. A conflict of scale or units in the headline number belongs here when the paper leaves open which value is right; when its own tables settle that, the conflict is posture material.
 - **Posture material:** could change the recommendation independently or cumulatively.
 - **Revision value:** a verified improvement with a realistic repair path that does not determine the posture.
-- **Minor:** useful polish or clarification. Mark objective grammar, notation, and factual corrections as required polish; mark preference-based style alternatives as optional. Never hold the paper hostage over this bucket.
+- **Minor:** useful polish or clarification. Mark objective grammar, notation, and factual corrections as required polish; mark preference-based style alternatives as optional. Never hold the paper hostage over this bucket. An impossible value of a variable that enters the outcome or the treatment is never minor, because the estimates may rest on it.
 
 Do not repeat the same underlying issue across buckets.
 
@@ -79,7 +79,7 @@ Use this order:
 5. `Is the argument convincing?`: which links work, which remain provisional, and what would change the assessment.
 6. `Closest literature and key differences`, when material verified comparisons exist: what each distinct prior work establishes, the meaningful overlap and difference, whether the manuscript's contribution claim survives, and the minimum fair reframing. Mention each intellectual work once and place this section immediately before the detailed comments. The section also names checked studies that contradict a claim, and works that could not be read.
 
-Name the strongest verified consequence in the opening, with its number: the corrected p-value, or the 3.4 percent that the abstract gives as 34. When a critical finding puts a result in doubt, no strength, assessment, or comment may say that the paper "establishes" or "shows" that result; write that it reports it. Let the length follow the paper: a manuscript of a few hundred words gets a short review that leads with what changes its conclusion.
+Name the strongest verified consequence in the opening, with its number and the caveat that goes with it: the corrected p-value, or what a conflict of scale does to the headline number, such as the 3.4 percent that the abstract gives as 34. When two comments push the main estimate in opposite directions, say which way the balance goes, or which check would settle it. When published studies disagree with the paper, or with each other, on its main question, make that a point of its own. When a critical finding puts a result in doubt, no strength, assessment, or comment may say that the paper "establishes" or "shows" that result; write that it reports it. Let the length follow the paper: a manuscript of a few hundred words gets a short review that leads with what changes its conclusion.
 
 Do not imitate any one journal's stock opening or word limit. The transferable standard is accurate reconstruction, decisive prioritization, constructive specificity, and a clear claim-evidence judgment.
 
@@ -94,7 +94,7 @@ Use:
 - `Strong R&R`: the paper is promising and the remaining essential work is clear and feasible.
 - `Accept`: no essential or major issue remains; use rarely in pre-submission review.
 
-When the main effect is not identified, say why the recommendation is not the next one down. Present this as the reviewer's recommendation, not a prediction. Do not imply that an editor has decided the paper. State what evidence or revision would upgrade the recommendation.
+Argue the recommendation from the paper, not from what another recommendation would need. Name the paper's own attempts at the main problem, such as a column with more controls or a placebo table, say why each falls short, and say what part of the result survives. Present this as the reviewer's recommendation, not a prediction. Do not imply that an editor has decided the paper. State what evidence or revision would upgrade the recommendation.
 
 ## 6. Apply the signature test
 
