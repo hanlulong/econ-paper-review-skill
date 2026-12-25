@@ -26,6 +26,9 @@ EXAMPLES = ASSETS / "examples"
 CONTRACTS = SKILL / "references" / "output-contracts.md"
 sys.path.insert(0, str(SCRIPTS))
 
+from generate_fix_plan import bucket  # noqa: E402
+from generate_reports import technical_verdict  # noqa: E402
+
 GENERATED = {
     "README.md", "report.md", "editing-comments.md", "fix-plan.md", "paper-review.pdf",
     "review-manifest.json", "finalization.json", "evidence/sources.md",
@@ -263,6 +266,12 @@ class QualityRuleTests(unittest.TestCase):
                 "name the record that decides",
                 "do not put another stock ending in its place",
                 "about 40 to 60 words",
+                "two to three when the manuscript has only a few hundred words",
+                "Name the step that changes the result (solve again, re-estimate, replace the numbers)",
+                "Record every assumption of a calculation in `tolerance`",
+                "two corrections that push in opposite directions, give the combined result",
+                "a narrower claim that the paper or the cited work supports",
+                "A minor or editing comment does not print the field",
                 "without the comment, so each must be clear alone",
             ),
             "editorial-synthesis.md": (
@@ -271,20 +280,43 @@ class QualityRuleTests(unittest.TestCase):
                 "in opposite directions, say which way the balance goes",
                 "Mention every other principal concern there too",
                 "When published studies disagree",
+                "never part of the point about a claim to be first",
+                "name every comment that changes a headline number",
+                "removes the statistical support of the headline result belongs here too",
+                "explains each problem once, in its comment",
                 "Name the paper's own attempts at the main problem",
             ),
             "verification-protocol.md": (
-                "It asserts no cause, number, sign, or scope that another comment disputes.",
-                "it keeps the part that is unfavorable to the paper",
+                "It asserts only what the paper or the cited work shows",
+                "no cause, number, sign, or scope that another comment disputes",
+                "offer no sentence (in `fair_restatement`, which may not be empty, one with a marked slot)",
+                "The whole sentence, and not only its new half, is true as it would stand in the paper",
+                "read in sequence as the author would paste them, state the finding with its uncertainty",
+                "keep the part that is unfavorable to the paper",
+                "or a result that it does not show",
+                "names what is held fixed and depends on that comment",
+                "computed on that sample depend on it",
+                "carries the assumptions recorded for it in `computations.json`, also in the opening",
                 "Assume that the author has made the earlier repairs",
                 "raise its severity and decision role",
                 "check each place and name only those that do",
                 "supposes a case that the paper rules out",
-                "A sentence on earlier work names the studies that disagree.",
+                "names the studies that disagree and keeps the qualification that the comparison row carries",
             ),
             "literature-frontier.md": (
                 "open every hit whose title or abstract points to no effect or the opposite one",
                 "Keep the conditions that a source attaches to its result",
+                "the reason you record quotes the source's sentence beside the paper's sentence",
+                "Describe at most the three or four closest studies",
+                "does not describe again a study that this section describes",
+                "say in `assessment_note` what must be shown first",
+            ),
+            "output-contracts.md": (
+                "a new solution, estimate, or sample depends on the item that changes it",
+            ),
+            "design-audit.md": (
+                "which agents' problems and equilibrium conditions are displayed, in the text or an appendix, and which only asserted?",
+                "The gap is major when the paper claims that all conditions hold.",
             ),
         }
         for name, phrases in rules.items():
@@ -294,6 +326,21 @@ class QualityRuleTests(unittest.TestCase):
                     self.assertIn(phrase, text)
         # The old wording led to a recommendation argued from what another one would need.
         self.assertNotIn("is not the next one down", reference("editorial-synthesis.md"))
+
+    def test_the_priority_levels_in_the_contract_are_the_ones_used(self) -> None:
+        levels = {
+            level: set(re.findall(r"`([a-z_]+)`", line)) & enum(
+                "findings", "$defs", "finding", "properties", "decision_role"
+            )
+            for line in section(CONTRACTS.read_text(encoding="utf-8"), "`fix-plan.md`").splitlines()
+            for level in re.findall(r"^- \*\*(P[012]) ", line)
+        }
+        self.assertEqual({"P1": {"posture_material", "revision_value"}, "P2": {"polish"}}, {
+            level: roles for level, roles in levels.items() if roles
+        })
+        for level, roles in levels.items():
+            for role in roles:
+                self.assertEqual(level, bucket({"decision_role": role, "severity": "minor"}))
 
     def test_no_reference_asks_for_length_without_limit(self) -> None:
         for name, text in instructions().items():
@@ -438,6 +485,38 @@ class ExamplePackageTests(unittest.TestCase):
             with self.subTest(mode):
                 synthesis = json.loads((EXAMPLES / mode / "synthesis.json").read_text(encoding="utf-8"))
                 self.assertNotIn("journal", synthesis["posture_rationale"])
+                # The report prints the verdict just above it, so the reason uses other words.
+                findings = json.loads((EXAMPLES / mode / "findings.json").read_text(encoding="utf-8"))
+                verdict, reason = (
+                    set(re.findall(r"[a-z]{4,}", text.lower()))
+                    for text in (" ".join(technical_verdict(findings, synthesis)), synthesis["posture_rationale"])
+                )
+                self.assertIn("concern", verdict)
+                self.assertEqual(set(), verdict & reason)
+
+    def test_a_marked_slot_and_a_failed_test_can_be_recorded_as_written(self) -> None:
+        slot = re.search(r"such as `(\[estimate, [^`]+\])`", reference("comment-style.md"))
+        assert slot
+        with example("full") as package:
+            with edited(package, "findings.json") as value:
+                finding = value["findings"][0]
+                self.assertEqual("major", finding["severity"])
+                finding["fix"]["patch"]["after"] = f"The effect is {slot[1]}."
+                finding.update(decision_role="potentially_dispositive", essential=True)
+            with edited(package, "run.json") as value:
+                value["counts"]["essential"] = 1
+            with edited(package, "synthesis.json") as value:
+                value["principal_concerns"][0]["decision_effect"] = "potentially_dispositive"
+            with edited(package, "evidence/external-sources.json") as value:
+                claim = value["frontier_audit"]["claim_assessments"][0]
+                claim["fair_restatement"] = "The rule changes debt by [difference after ten years]."
+            code, output = preflight(package)
+            self.assertEqual(0, code, output)
+            for script in ("generate_reports.py", "generate_fix_plan.py"):
+                self.assertEqual(0, run_script(script, package)[0])
+            self.assertIn("[difference after ten years]", (package / "report.md").read_text(encoding="utf-8"))
+            plan = (package / "fix-plan.md").read_text(encoding="utf-8")
+            self.assertIn(slot[1], plan.split("## P0", 1)[1].split("## P2", 1)[0])
 
     def test_the_full_example_shows_the_wording_the_instructions_ask_for(self) -> None:
         findings = json.loads((EXAMPLES / "full/findings.json").read_text(encoding="utf-8"))["findings"]
@@ -446,6 +525,8 @@ class ExamplePackageTests(unittest.TestCase):
         external = json.loads((EXAMPLES / "full/evidence/external-sources.json").read_text(encoding="utf-8"))
         year = external["sources"][0]["bibliographic_metadata"]["publication_date"][:4]
         audit = external["frontier_audit"]
+        # The style guide rules out a last sentence that only reassures the author.
+        self.assertNotRegex(findings[1]["reader_effect"], r"\bclear\b")
         self.assertIn(f"({year})", audit["candidate_screening"][0]["recommended_change"])
         claims = json.loads((EXAMPLES / "full/evidence/claims.json").read_text(encoding="utf-8"))
         self.assertEqual(
@@ -621,6 +702,8 @@ class ExamplePackageTests(unittest.TestCase):
         with example("full") as package:
             with edited(package, "findings.json") as value:
                 finding = value["findings"][0]
+                finding["repairability"] = "claim_narrowing"
+                finding["fix"]["strategy"] = "narrow_claim"
                 for field, mark in {**marks["Revision plan"][1], "fix.how": marks["Report"][1]["fix.how"]}.items():
                     owner = finding["fix"] if field.startswith("fix.") else finding
                     owner[field.removeprefix("fix.")] = mark

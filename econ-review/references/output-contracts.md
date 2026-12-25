@@ -275,7 +275,7 @@ Use this structure:
 [State the claim, evidence delivered, exact gap, and decision consequence. The generator closes with the upgrade condition, so write it as an instruction to the author, and "See Comments 1, 2 and 9." Keep stable links in hidden metadata.]
 
 ## Other major issues
-- **Comment 7:** [Title.]
+- **Comment 7:** [title].
 
 [Generated: first every posture-material finding not already grouped above, then every other critical or major comment, so the opening reaches all of them.]
 <!-- linked_finding_ids: LOGIC-02, EMP-01 -->
@@ -405,9 +405,9 @@ Start with: “Objective: improve the paper for [venue/tier or intended audience
 
 Use:
 
-- **P0 — before submission:** every critical and every other essential issue, with all critical items first and then dependency ordered without crossing the severity boundary.
-- **P1 — strengthens the paper:** major correctable items in order of importance.
-- **P2 — optional polish:** minor items only.
+- **P0 — essential before submission:** every critical and every other essential issue, with all critical items first and then dependency ordered without crossing the severity boundary.
+- **P1 — substantive revision:** every other comment with the role `posture_material` or `revision_value`, minor ones included, in order of importance.
+- **P2 — copyediting and optional polish:** every comment with the role `polish`.
 
 Include every active detailed comment exactly once in P0, P1, or P2. No critical finding may depend on a lower-severity finding that would have to precede it; merge the shared root cause or raise the prerequisite, and never leave the dependency out. A long exhaustive review may therefore have a long fix plan. These are reviewer repair tiers. The author's separate P0/P1/P2 choices in Review Desk remain personal implementation priorities and never rewrite severity or `importance_rank`.
 
@@ -420,9 +420,9 @@ For each item include:
 - finding ID;
 - `Where`: the displayed location and every readable entry of `related_locations`;
 - `Action`: `minimum_repair`. The comment prints `minimum_repair` and then `fix.how`, so a reference in `fix.how` such as "the first option" must point into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
-- `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it. Keep `fix.patch` null when the right wording depends on a result that is not known yet;
+- `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it. Keep `fix.patch` null, or leave a marked slot, when the right wording depends on a result that is not known yet;
 - `Narrower claim`: `fix.claim_narrowing_alternative`, only where narrowing the claim is the repair (`fix.strategy` is `narrow_claim` or `repairability` is `claim_narrowing`) and the item has no `Replace` line and does not say it in `Action` already;
-- prerequisite items, following the computation: a repair that reports results of a new solution or estimate depends on the item that changes it. An error that can be corrected now has no prerequisite, even if later analysis may change the number again; say so in `fix.how`;
+- prerequisite items, following the computation: a repair that reports results of a new solution, estimate, or sample depends on the item that changes it. A number copied wrongly, such as 34 for 3.4, has no prerequisite, even if later analysis may change it again; say so in `fix.how`;
 - estimated effort (`minutes`, `hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
 - decisive completion evidence;
 - objection preempted and publishability payoff;

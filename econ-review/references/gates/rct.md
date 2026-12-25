@@ -12,12 +12,13 @@ General advice on clustering, multiple tests, attrition, covariates, and randomi
 
 Record:
 
-- the unit and level of assignment, any pairs or strata, the assignment probabilities, and any re-randomization;
+- how participants were recruited;
+- the unit and level of assignment, how the draw was made, any pairs or strata, the assignment probabilities, and any re-randomization. Independent draws rarely give arms of exactly equal size, so equal arms suggest that the numbers were fixed in advance;
 - what each arm received, including the comparison arm;
 - how many were assigned, took up the treatment, and were observed at each follow-up, by arm;
 - the estimand: effect of being assigned, effect on those who took it up, or a contrast between arms;
 - the registration or analysis plan, if any, and its primary outcomes;
-- contact between arms and, for survey experiments, what respondents saw and when they answered.
+- contact between arms and, where the outcome is an answer, what respondents saw, when they answered, and who could see the answers, such as an employer.
 
 Look in the appendix, the registry entry if the paper identifies it, and the survey instrument before calling a fact missing. If a material fact is still missing, classify the judgment `inconclusive_from_text`.
 
@@ -49,11 +50,11 @@ Look in the appendix, the registry entry if the paper identifies it, and the sur
 
 ### RCT-06 — Contact between arms
 
-**Trigger:** treated and control units can meet, compete, or share resources. Name the channel and the direction of the bias before raising this. Look for distance between units, group assignment, varying treatment shares, or a control group out of reach. Repairs: compare controls with more and less exposure, or describe the estimate as relative to an exposed control group.
+**Trigger:** treated and control units can meet, compete, or share resources, as workers in one factory do. Name the channel and the direction of the bias before raising this. Look for distance between units, group assignment, varying treatment shares, or a control group out of reach. Repairs: compare controls with more and less exposure, or describe the estimate as relative to an exposed control group.
 
 ### RCT-07 — Information and survey treatments
 
-**Trigger:** the treatment is information or wording, or the outcome is an answer given soon after it. Check three things. First, the comparison: against a group that receives no information, effects come mostly from people whose beliefs were wrong; against a group that receives different information, they come from the contrast between messages. Either can be right for the question asked. Second, whether a number shown in the treatment could anchor a numerical answer. Third, whether respondents could guess the purpose of a sensitive question. Useful evidence is a delayed follow-up, a real-stakes or behavioral outcome, or a question unrelated to the number shown. Typical demand effects appear modest in standard experimental tasks, so name the reason to expect larger ones here.
+**Trigger:** the treatment is information or wording, or the outcome is an answer given soon after it. Check four things. First, the comparison: against a group that receives no information, effects come mostly from people whose beliefs were wrong; against a group that receives different information, they come from the contrast between messages. Either can be right for the question asked. Second, whether a number shown in the treatment could anchor a numerical answer. Third, whether respondents could guess the purpose of a sensitive question, or expect an employer or sponsor to read the answer. Fourth, whether an encouragement, such as a reminder to save, can by itself change what people report, even when both arms get the same questions. Useful evidence is a delayed follow-up, a real-stakes or behavioral outcome, or a question unrelated to the number shown. Typical demand effects appear modest in standard experimental tasks, so name the reason to expect larger ones here.
 
 ### RCT-08 — Registration and what is reported
 
@@ -66,6 +67,7 @@ Look in the appendix, the registry entry if the paper identifies it, and the sur
 ## Do not overclaim
 
 - Do not read a few significant baseline differences as failed randomization. Joint balance tests with robust errors reject too often when there are many covariates; a randomization-based p-value avoids this.
+- Do not read equal arms, or silence about recruitment or the draw, as a failure of the design. Ask how it was done, in a minor comment unless a headline claim turns on it.
 - Do not call missing registration a flaw by itself, and do not treat analyses outside a plan as misconduct. Label them exploratory.
 - Do not ask for a new arm, a new follow-up, or a larger sample. Ask what the existing data can support.
 - Do not ask for survey weights, a power calculation, or bounds unless a claim depends on them.

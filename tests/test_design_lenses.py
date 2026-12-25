@@ -78,6 +78,10 @@ class DesignLensTests(unittest.TestCase):
             "RD-05": ("or the running variable is discrete",),
             # The bounds are for people observed under either assignment.
             "RCT-03": ("people who would respond in either arm",),
+            # Volunteers in one factory talk to each other.
+            "RCT-06": ("as workers in one factory do",),
+            # A weekly message that urges saving can raise reported saving by itself.
+            "RCT-07": ("change what people report, even when both arms get the same questions", "expect an employer"),
         }
         spares = {
             "LP-01": ("ask for them in a minor comment at most",),
@@ -93,6 +97,14 @@ class DesignLensTests(unittest.TestCase):
                 for phrase in phrases:
                     with self.subTest(name, phrase=phrase):
                         self.assertIn(phrase, bodies[name])
+        trials = lenses()["rct"]
+        facts = trials.split("\n## Required design facts\n", 1)[1].split("\n## ", 1)[0]
+        for fact in ("how participants were recruited", "how the draw was made", "numbers were fixed in advance",
+                     "contact between arms", "who could see the answers"):
+            with self.subTest(fact):
+                self.assertIn(fact, facts)
+        limits = trials.split("\n## Do not overclaim\n", 1)[1]
+        self.assertIn("Do not read equal arms, or silence about recruitment or the draw, as a failure", limits)
         general = (REFERENCES / "inference-audit.md").read_text(encoding="utf-8")
         self.assertIn("Do not carry the size of that correction over to two-stage least squares", general)
 

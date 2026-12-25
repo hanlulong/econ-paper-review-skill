@@ -164,7 +164,7 @@ and do not install or modify TeX Live, MacTeX, MiKTeX, or Tectonic automatically
 
 Contract v0.4 retains the v0.3 two-report presentation and adds a source-grounded trust spine. New runs put canonical state under `review/supporting/`, leaving a clean reader root:
 
-- `review/paper-review.pdf` — primary professional report containing the author-facing referee report, editing comments, revision plan, and prior-round progress when present, with a restrained title page, balanced contents, bookmarks, quotes, tables, and page numbers.
+- `review/paper-review.pdf` — primary professional report containing the author-facing referee report, prior-round progress when present, editing comments, and revision plan, with a restrained title page, balanced contents, bookmarks, quotes, tables, and page numbers.
 - `review/README.md` and `review/reports/` — clean reader map plus Markdown copies of the referee report, editing comments, and revision plan.
 - `review/supporting/report.md` — substance-only referee report; a conventional referee assessment first, an optional deduplicated `## Closest literature and key differences` section after convincingness, then `## Detailed Comments (N)` for every active substance finding.
 - `review/supporting/editing-comments.md` — writing quality, mechanics, terminology, exhibit presentation, optional style improvements, and `## Detailed Editing Comments (N)`. Journal fit remains opt-in.

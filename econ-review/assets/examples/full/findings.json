@@ -178,7 +178,7 @@
       "critique_basis": "reader_clarity",
       "data_limitation": "not_data_related",
       "claim_ids": [],
-      "reader_effect": "The meaning is still clear.",
+      "reader_effect": "The sentence comes directly after the proposition, where readers look for its interpretation.",
       "severity": "minor",
       "essential": false,
       "status": "open",

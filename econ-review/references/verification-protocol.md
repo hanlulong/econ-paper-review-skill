@@ -75,23 +75,24 @@ For every data-related candidate, record whether it is avoidable handling, an in
 
 ### Check each repair and wording against the whole review
 
-Read `minimum_repair`, `fix.how`, and `fix.resolved_when` as an author would who does exactly what they say. Correct or drop an instruction that:
+Read `minimum_repair`, `fix.how`, `fix.resolved_when`, and each `recommended_change` as an author would who does exactly what they say. Correct or drop an instruction that:
 
 - would put an error into the paper. Interest on domestic debt, for example, is a transfer from the government to households: it enters the government budget but not the aggregate resource constraint;
-- supposes a case that the paper rules out, such as "if debt still falls" when the experiment can only raise it;
+- supposes a case that the paper rules out, or a result that it does not show, such as "explain why debt falls" when no debt path is reported;
 - asks for a test whose result would have another explanation, such as a second change made at the same time or chance in a single draw. Name that explanation, or choose a test that rules it out;
 - asks for an answer that your own computation already gives. State the answer and what it assumes, and ask the author to confirm it;
 - can be met without fixing the problem, or cannot be met after fixing it.
 
 Then read every sentence you offer for the paper (`fix.patch`, `fix.claim_narrowing_alternative`, `fair_restatement`, and wording inside a repair or a `recommended_change`), and every strength, beside all critical and major comments:
 
-- It asserts no cause, number, sign, or scope that another comment disputes.
-- When it restates a result, it says what survives and not only what is limited, and it keeps the part that is unfavorable to the paper. A sentence on earlier work names the studies that disagree.
-- It fits the sentences that stay around it in the paper.
+- It asserts only what the paper or the cited work shows, and no cause, number, sign, or scope that another comment disputes. If there is no result to restate, offer no sentence (in `fair_restatement`, which may not be empty, one with a marked slot) and say what must be shown first.
+- A sentence on earlier work names the studies that disagree and keeps the qualification that the comparison row carries.
+- The whole sentence, and not only its new half, is true as it would stand in the paper, and it fits the sentences around it.
+- All sentences offered for one passage, read in sequence as the author would paste them, state the finding with its uncertainty and not only a limitation, and keep the part that is unfavorable to the paper.
 
-Assume that the author has made the earlier repairs, and ask whether the later ones still hold. A repair that uses the result of another lists it in `fix.dependencies`. If that prerequisite has a lower severity or plan level (P0 to P2), raise its severity and decision role to those of the item that needs it, or merge a small correction into that item. The preflight refuses the link otherwise; do not leave the dependency out.
+Assume that the author has made the earlier repairs, and ask whether the later ones still hold. A repair that uses the result of another lists it in `fix.dependencies`. If that prerequisite has a lower severity or plan level (P0 to P2), raise its severity and decision role to those of the item that needs it, or merge a small correction into that item. The preflight refuses the link otherwise; do not leave the dependency out. When a comment says that two policies or changes move together, every later run, baseline, and welfare measure names what is held fixed and depends on that comment. When a comment changes the sample, the tests, bounds, and percentages computed on that sample depend on it.
 
-When a sentence names several places, such as "the abstract, the introduction, and the conclusion all rely on this number", check each place and name only those that do. State the assumptions behind any reviewer simulation or rough calculation in the comment itself, take both ends of a range from the same case, and do not present as fact what the paper does not say.
+When a sentence names several places, such as "the abstract, the introduction, and the conclusion all rely on this number", check each place and name only those that do. Check that every computed figure carries the assumptions recorded for it in `computations.json`, also in the opening, and do not present as fact what the paper does not say.
 
 ## 2. Verify negative claims
 
