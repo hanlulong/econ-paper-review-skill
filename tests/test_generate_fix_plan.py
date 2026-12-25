@@ -305,25 +305,14 @@ class GenerateFixPlanTests(unittest.TestCase):
                     self.assertNotIn("**Claim:**", item)
         self.assertIn("A bounded alternative is: Describe the joint effect.", item)
 
-    def test_quick_major_fixes_come_first(self) -> None:
-        def change(**values):
-            return lambda row: (
-                row.update({key: value for key, value in values.items() if key in {"severity", "repairability"}}),
-                row["fix"].update({key: value for key, value in values.items() if key in {"effort", "dependencies"}}),
-            )
-
-        quick = {"severity": "critical", "repairability": "within_current_design", "effort": "minutes", "dependencies": []}
-        title = MODULE.load(FIXTURE / "findings.json")["findings"][0]["title"]
-        _, top = self.plan_item("LOGIC-01", change(**quick))
-        self.assertIn(
-            "This major point is quick to fix and depends on nothing else, so it can be corrected first:"
-            f"\n\n- Comment 1: {title}\n", top,
-        )
-        for other in ({"effort": "days"}, {"dependencies": ["WRT-01"]}, {"repairability": "additional_analysis"}):
-            with self.subTest(other=other):
-                ledger = MODULE.load(FIXTURE / "findings.json")
-                change(**{**quick, **other})(ledger["findings"][0])
-                self.assertEqual(MODULE.quick_major_rows(ledger), [])
+    def test_plan_does_not_move_a_quick_major_fix_to_the_front(self) -> None:
+        item, top = self.plan_item("LOGIC-01", lambda row: (
+            row.update(severity="major", repairability="within_current_design"),
+            row["fix"].update(effort="minutes", dependencies=[]),
+        ))
+        self.assertIn("- **Effort:** minutes\n", item)
+        for text in ("quick", "depends on nothing else", "corrected first"):
+            self.assertNotIn(text, top)
 
     def test_migration_boilerplate_is_rejected(self) -> None:
         row = copy.deepcopy(MODULE.load(FIXTURE / "findings.json")["findings"][0])

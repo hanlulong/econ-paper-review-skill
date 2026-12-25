@@ -16,7 +16,6 @@ from safe_io import atomic_write_text, strict_json_load  # noqa: E402
 from generate_reports import (  # noqa: E402
     comment_location,
     names_location,
-    quick_major_rows,
     reader_facing_locator,
     restates,
     split_sentences,
@@ -447,18 +446,6 @@ def render(review_dir: Path) -> str:
         if bucket(row) == priority
     ]
     labels_by_id = comment_labels(display_order)
-    if quick := quick_major_rows(ledger):
-        lines.extend([
-            "This major point is quick to fix and depends on nothing else, so it can be corrected first:"
-            if len(quick) == 1
-            else "These major points are quick to fix and depend on nothing else, so they can be corrected first:",
-            "",
-            *(
-                f"- {labels_by_id[str(row.get('id'))]}: {row.get('title') or row.get('issue')}"
-                for row in quick
-            ),
-            "",
-        ])
     bucket_priority = {"P0": 0, "P1": 1, "P2": 2}
     by_id = {row.get("id"): row for row in rows}
     for row in rows:

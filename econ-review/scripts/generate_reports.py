@@ -936,23 +936,6 @@ def comment_numbers(ledger: dict[str, Any], channel: str = "substance") -> dict[
     }
 
 
-def quick_major_rows(ledger: dict[str, Any]) -> list[dict[str, Any]]:
-    """Critical and major comments that take little time and wait for nothing."""
-    closed = {row.get("id") for row in finding_rows(ledger) if row.get("status") == "resolved"}
-
-    def quick(row: dict[str, Any]) -> bool:
-        fix = row.get("fix")
-        return (
-            row.get("severity") in {"critical", "major"}
-            and row.get("repairability") in {"within_current_design", "claim_narrowing"}
-            and isinstance(fix, dict)
-            and fix.get("effort") in {"minutes", "hours"}
-            and not set(fix.get("dependencies") or []) - closed
-        )
-
-    return [row for row in active_rows(ledger, "substance") if quick(row)]
-
-
 def numbered(noun: str, numbers: list[int]) -> str:
     """Name numbered items in prose: "Comment 3", "Comments 1, 2 and 9"."""
     values = [str(number) for number in sorted(set(numbers))]
@@ -963,6 +946,46 @@ def numbered(noun: str, numbers: list[int]) -> str:
 
 def comment_list(numbers: list[int]) -> str:
     return numbered("Comment", numbers)
+
+
+def order_of_work(ledger: dict[str, Any]) -> str:
+    """Say which comments can change the results, and which major ones are short to fix.
+
+    A correction that takes little time is no reason to start with it: its
+    wording may depend on results that another comment changes.
+    """
+    rows = {
+        str(row.get("id")): row for row in active_rows(ledger, "substance")
+        if row.get("severity") in {"critical", "major"}
+    }
+
+    def prerequisites(row: dict[str, Any]) -> set[str]:
+        return set((row.get("fix") or {}).get("dependencies") or []) & set(rows)
+
+    first = {
+        finding_id for finding_id, row in rows.items()
+        if row.get("repairability") not in {"within_current_design", "claim_narrowing"}
+        or (row.get("severity") == "critical" and row.get("repairability") != "claim_narrowing")
+    }
+    while added := {item for finding_id in first for item in prerequisites(rows[finding_id])} - first:
+        first |= added
+    short = [
+        finding_id for finding_id, row in rows.items()
+        if finding_id not in first
+        and row.get("severity") == "major"
+        and (row.get("fix") or {}).get("effort") in {"minutes", "hours"}
+        and not prerequisites(row)
+    ]
+    if not short:
+        return ""
+    numbers = comment_numbers(ledger)
+    text = f"{comment_list([numbers[item] for item in short])} {'is' if len(short) == 1 else 'are'} short to fix."
+    if not first:
+        return text
+    return (
+        f"First settle {comment_list([numbers[item] for item in first])}, because the work can change the results. "
+        + text
+    )
 
 
 # What a repair takes, from the lightest to the heaviest.
@@ -1888,9 +1911,8 @@ def render_report(
         lines.extend(["", "The assessment would improve with these revisions:", ""])
         lines.extend(f"- {value}" for value in upgrade_conditions)
     numbers = comment_numbers(ledger)
-    if quick := [numbers[str(row.get("id"))] for row in quick_major_rows(ledger)]:
-        verb = "is" if len(quick) == 1 else "are"
-        lines.extend(["", f"{comment_list(quick)} {verb} quick to fix and can be corrected first."])
+    if order := order_of_work(ledger):
+        lines.extend(["", order])
     lines.extend(["", "## Issues that could prevent publication", ""])
     concerns = synthesis.get("principal_concerns")
     if not isinstance(concerns, list):
