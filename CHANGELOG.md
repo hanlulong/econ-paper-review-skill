@@ -17,8 +17,10 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
   Since 0.3.0 the report no longer printed the IDs that its own check looks for,
   so finalization failed (#46).
 - `finalize_review.py --preflight` lists every remaining problem at once, names
-  the finding each one belongs to, and changes nothing. A damaged file gives a
-  list of what to fix instead of a crash.
+  the finding each one belongs to, and changes nothing. A problem that occurs in
+  many places is stated once with its count; `--all-errors` prints every place.
+  Preflight also finds layout problems in the PDF and files that block the
+  delivery folder. A damaged file gives a list of what to fix instead of a crash.
 - The finalizer records the delivery step itself and writes every generated
   file. Quick reviews with writing comments no longer need a hand-written
   introduction.
@@ -26,7 +28,9 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
   phrases such as "was written," or "block = 4 quarters" no longer stop
   finalization.
 - Finished reviews record the Econ Review version that wrote them, so later
-  changes in report wording do not invalidate them.
+  changes in report wording do not invalidate them. A review finished by an
+  earlier release stays valid as delivered; finalizing it again applies the
+  current rules, and the command says so.
 - Finalizing into a separate delivery folder no longer deletes your own files
   there. An unknown file stops it before anything is changed.
 - The skill includes a finished quick review and a finished full review as
@@ -41,23 +45,35 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
   although the 0.3.0 notes said it could not.
 - When no journal is named, the report opens with a technical verdict: whether
   the main claim is supported, and whether the paper needs rewording, new
-  analysis or a new solution. The opening leads to every major comment by number.
+  analysis or a new solution. The reason for the missing recommendation stands
+  beside it.
+- The report says which comments to settle first because they can change the
+  results. "Other major issues" gives each comment's number, title and what the
+  repair would achieve instead of repeating the comment.
 - Comments no longer end with a routine "this shows X, not Y" sentence.
-- The revision plan starts each action with the minimum repair, names every
-  place to work on, and puts quick major fixes first.
-- Cited studies carry the year of the published version. Studies that
-  contradict a claim are named, as are related works that could not be read.
+- The revision plan is shorter. Each item gives the main repair, where to make
+  it, replacement wording if there is any, and how to tell that it is done, and
+  points to the comment for the rest.
+- Suggested wording is checked against the whole review. It may not repeat a
+  cause, number, sign or scope that another comment disputes, and it keeps the
+  unfavorable part of a result.
+- Cited studies carry the year of the published version. A study that
+  contradicts a claim is reported with its result, even if only its abstract
+  could be read.
+- Comment headings start with the section, table or figure where the package
+  knows it.
 - A new review cannot recommend Accept while a critical or major comment is
   open, or Reject without a principal concern.
 - In the PDF, significance stars, text after "<", dollar ranges, links and
-  quotations print as written, and long formulas and addresses break across
-  lines. The fallback renderer no longer stops on starred estimates.
+  quotations print as written. Long formulas, commands and addresses break across
+  lines, and a comment's issue, quotation and first lines of explanation stay on
+  one page. The fallback renderer no longer stops on starred estimates.
 
 ### Checking the evidence
 
 - Before a comment says that the paper leaves something out, the review
-  searches the paper for it. The report shows where it looked and which words it
-  searched for.
+  searches the paper for it. The places read and the words searched for are
+  recorded in `evidence/verification.md`.
 - `stat_recompute.py` allows for rounding, so correctly rounded table numbers
   are no longer called a mismatch. It also checks p-values, significance stars,
   confidence intervals, differences, percent changes and two-group comparisons
@@ -67,6 +83,10 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - Working papers dated only to a month or year can count as earlier work.
 - A citation that does not support its sentence now leads to a comment, or is
   named as one that could not be checked.
+
+- Ranges and derived numbers in a comment come from one stated case. When two
+  comments push an estimate in opposite directions, the review says which way the
+  balance goes or which check would settle it.
 
 ### Research designs
 
@@ -89,6 +109,18 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - A table, figure or equation that the program cannot read can be marked as
   covered once the reviewer has read it on the page image.
 
+### Second and later rounds
+
+- `round_reconciliation.py --start` opens the next round from your saved Review
+  Desk decisions. Each round has its own folder, such as `review-round-2`, and
+  finalizing stops before it can overwrite an earlier report.
+- A review can record that the paper still has a problem you chose to set aside,
+  instead of failing to finalize. When you set a critical or major comment aside,
+  the README and the report say so.
+- A comment that was resolved, replaced or set aside cannot come back under the
+  same ID in a later round.
+- When no comments are open, the README, report and revision plan say so.
+
 ### Review Desk
 
 - Decisions are no longer lost when a review is open in two tabs, when a new
@@ -96,6 +128,8 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - Reviews of a paper with an online appendix open, and each quoted passage is
   checked against the document it came from.
 - Comments have the same numbers as in the report.
+- Two similar repair instructions, such as "Correct Table 1." and "Correct
+  Table 10.", are both shown.
 
 ### Setup
 
@@ -107,7 +141,8 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 ### Upgrade notes
 
 - Finalizing an old, unfinished or reopened review with 0.4.0 applies the new
-  checks, including the search behind each comment about something missing.
+  checks, including the search behind each comment about something missing. A
+  comment about something missing also needs one sentence that says so.
 - A PDF that 0.3.3 ingested needs `--force` to be ingested again, and block
   numbers can change. Keep the existing ingestion for a review in progress.
 - Reviews that use the new freedoms may not validate with a 0.3.3 copy.
