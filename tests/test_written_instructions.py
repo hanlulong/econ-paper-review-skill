@@ -301,10 +301,13 @@ class QualityRuleTests(unittest.TestCase):
                 self.assertNotIn("per-comment prose limit", text)
                 self.assertNotIn("to meet a length norm", text)
 
-    def test_the_preflight_is_described_with_its_exception(self) -> None:
-        self.assertIn("except PDF layout", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
+    def test_the_preflight_is_not_said_to_find_every_problem(self) -> None:
+        for name, text in instructions().items():
+            with self.subTest(name):
+                self.assertNotRegex(text, r"lists every (?:remaining )?problem")
+        self.assertIn("PDF layout is checked last", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
         gate = section(CONTRACTS.read_text(encoding="utf-8"), "Ship gate")
-        self.assertIn("The exception is the PDF layout", gate)
+        self.assertIn("The PDF layout is checked last", gate)
         self.assertIn("is for a finished package", gate)
         with example("quick") as package:
             self.assertEqual(0, preflight(package)[0])
