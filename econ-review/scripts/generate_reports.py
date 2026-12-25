@@ -662,10 +662,16 @@ def restated_concern_removed(issue: str, *fields: str) -> str:
     return " ".join(merge_sentences(sentences[1:], kept=sentences[:1], said=split_sentences(issue)))
 
 
+# A line of an evidence note that would be read as part of the report's own layout.
+_COMMENT_LAYOUT_LINE = re.compile(
+    r"^(?:## |### \d+\. |\*\*(?:Issue|Relevant text|Concern|Suggestions|Status)\*\*:).*$", re.MULTILINE,
+)
+
+
 def detail_block(number: int, row: dict[str, Any]) -> str:
     context = finding_context(row)
     finding_id = required_text(row, "id", context)
-    issue = required_text(row, "issue", context)
+    issue = " ".join(required_text(row, "issue", context).split())
     displayed = display_evidence(row)
     locator = displayed.get("locator")
     if not isinstance(locator, dict):
@@ -678,6 +684,8 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
         f"{context}.evidence[0].locator",
     )
     title = optional_text(row, "title", context) or issue
+    if "\n" in title:
+        raise ValueError(f"{context}.title must be one line, because it is the heading of its comment")
     concern = restated_concern_removed(
         issue,
         optional_text(row, "why_it_matters", context),
@@ -686,6 +694,12 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
     )
     if not concern:
         raise ValueError(f"{context} must provide why_it_matters or reader_effect")
+    evidence = relevant_evidence(row)
+    if layout := _COMMENT_LAYOUT_LINE.search(evidence):
+        raise ValueError(
+            f"{context} evidence {displayed.get('id')} content has a line that looks like a heading "
+            f"or field of the report: {layout.group(0)[:60]!r}; write it as part of a sentence"
+        )
     lines = [
         f"### {number}. {heading_location(location)}: {title}",
         f"<!-- finding_id: {finding_id} -->",
@@ -693,7 +707,7 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
         f"**Issue**: {issue}",
         "",
         "**Relevant text**:",
-        relevant_evidence(row),
+        evidence,
         "",
         f"**Concern**: {concern}",
         "",

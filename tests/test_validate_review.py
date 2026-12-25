@@ -3751,6 +3751,80 @@ class ValidateReviewTests(unittest.TestCase):
                 errors,
             )
 
+    def comment_errors(self, change=lambda row: None) -> list[str]:
+        """Generate the fixture's first comment after a change, then validate it."""
+        from generate_reports import detail_block
+
+        ledger = json.loads((FIXTURE / "findings.json").read_text(encoding="utf-8"))
+        row = ledger["findings"][0]
+        change(row)
+        errors: list[str] = []
+        MODULE.validate_comment_section_v3(
+            "## Detailed Comments (1)\n\n" + detail_block(1, row) + "\n",
+            "report.md", "Detailed Comments", [row], errors,
+        )
+        return errors
+
+    def test_ordinary_prose_is_not_boilerplate(self) -> None:
+        for sentence in (
+            "The rule changed after the schedule was written, and the paper does not say so.",
+            "Finding identical payoffs does not imply a unique action.",
+            "The coverage unit in the insurance data is the household.",
+            "In Table 2 the authors fail to reject equality of the two coefficients.",
+            "The abstract says “as written, the rule is unique”, which the proof contradicts.",
+            "The problem isolates one margin and ignores the other.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertEqual(self.comment_errors(lambda row: row.update(why_it_matters=sentence)), [])
+
+    def test_wording_errors_name_the_finding_the_field_and_the_words(self) -> None:
+        def fix_how(text: str):
+            return lambda row: row["fix"].update(how=text)
+
+        cases = (
+            (lambda row: row.update(reader_effect="As written, the claim is too strong."),
+             "(LOGIC-01) uses prohibited boilerplate: As written, (in reader_effect: "),
+            (fix_how("See finding ID 7 for the steps."), "finding ID (in fix.how: "),
+            (fix_how("Inspect coverage unit COV-04 again."), "coverage unit (in fix.how: "),
+            (lambda row: row.update(evidence_boundary="Here the authors fail to define the domain."),
+             "the authors fail to (in evidence_boundary: "),
+            (lambda row: row.update(why_it_matters="The issue is identification at the tie."),
+             "begins Concern with meta-scaffolding: the issue is (in why_it_matters)"),
+            (lambda row: row.update(minimum_repair="I suggest a tie rule."),
+             "begins Suggestions with meta-scaffolding: i suggest (in minimum_repair)"),
+        )
+        for change, expected in cases:
+            with self.subTest(expected=expected):
+                errors = self.comment_errors(change)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn(expected, errors[0])
+
+    def test_generated_evidence_is_accepted_in_every_form(self) -> None:
+        def show(**values):
+            def change(row: dict) -> None:
+                row["evidence"].append({**row["evidence"][0], "id": "EVD-LOGIC-01-B", **values})
+                row["display_evidence_id"] = "EVD-LOGIC-01-B"
+            return change
+
+        note = {"type": "inference", "representation": "reviewer_observation"}
+        cases = {
+            "hyphenated compound": show(content="The labor-\nmarket equilibrium is unique."),
+            "hyphenated word": show(content="The choice is contem-\nporaneous and unique."),
+            "absence beside a quote": show(
+                type="absence_scope", representation="checked_absence", content=None,
+                scope_checked="Sections 1 to 3 and the proof.",
+            ),
+            "bold label": show(**note, content="**Table 3**: 0.12\n**Text**: 0.21"),
+            "quotation in a note": show(**note, content="The two passages differ.\n> unique for every value\nand a tie."),
+        }
+        for name, change in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.comment_errors(change), [])
+        self.assertEqual(self.comment_errors(lambda row: row.update(issue="The table says 0.12.\n### 2. The text says 0.21.")), [])
+        for line in ("## Result", "### 2. Next comment", "**Concern**: none"):
+            with self.subTest(line=line), self.assertRaisesRegex(ValueError, "LOGIC-01 evidence EVD-LOGIC-01-B"):
+                self.comment_errors(show(**note, content=f"The two passages differ.\n{line}"))
+
     def test_v3_problem_cannot_open_with_meta_scaffolding(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "review"

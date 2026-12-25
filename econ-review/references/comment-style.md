@@ -97,7 +97,7 @@ Editing-channel comments use this compact correction form by default. If an appa
 
 ## Lint phrases
 
-Remove these repeated constructions from detailed feedback unless they are inside a manuscript quote:
+Remove these repeated constructions from detailed feedback unless they are inside double quotation marks:
 
 - `As written,`
 - `A careful reader cannot tell whether the stated claim is supported at the precision and scope presented.`
@@ -106,9 +106,11 @@ Remove these repeated constructions from detailed feedback unless they are insid
 - `The checked manuscript supports that defense only to this extent`
 - `A proportionate repair is to`
 - `leading-field verification requires`
-- `the authors fail to`
+- `the authors fail to` (but `fail to reject` is fine)
 - `the authors ignore`
+- `There seems to be an issue` and `The document would benefit from`
+- the workflow terms listed above, such as `finding ID` or `coverage unit` followed by an ID
 
 Also reject malformed leading acronyms such as `vAR`, `iRF`, `hPI`, `sVAR`, and `fOMC`. Re-read the full detailed-comment section for repeated openings and nontechnical sentences before shipping.
 
-In current comments, reject `Concern` openings that merely announce concern and `Suggestions` openings such as `I suggest`, `I recommend`, `To address this issue`, or `A possible fix is`. Reject repeated recommendation sentences; distinct tests, boundaries, and implementation steps are not duplicates.
+In current comments, reject `Concern` openings that merely announce concern, such as `The concern is`, `The problem is`, `The issue is`, or `This matters because`, and `Suggestions` openings such as `I suggest`, `I recommend`, `To address this issue`, or `A possible fix is`. Reject repeated recommendation sentences; distinct tests, boundaries, and implementation steps are not duplicates, even when they differ in one word, such as the sample, the table, or the cluster level.

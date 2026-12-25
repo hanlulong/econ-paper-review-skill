@@ -30,7 +30,9 @@ from generate_coverage import render as render_coverage  # noqa: E402
 from generate_sources import render as render_sources  # noqa: E402
 from generate_reports import (  # noqa: E402
     contribution_comparison_lines,
+    markdown_cell,
     reader_facing_locator,
+    relevant_evidence,
     render_current_writing_report,
     restates,
     split_sentences,
@@ -2124,6 +2126,48 @@ _SUGGESTION_SCAFFOLD_OPENINGS = (
     "a possible fix is",
     "a proportionate repair is",
 )
+# What must follow a banned phrase, where the bare words are ordinary prose:
+# "finding identical payoffs", "the coverage unit is the household", "the
+# authors fail to reject equality".
+_PHRASE_ENDINGS = {
+    "finding ID": r"s?\b",
+    "coverage unit": r"s?\s+(?-i:ID\b|[A-Z]{2,}-?[0-9])",
+    "the authors fail to": r"(?!\s+reject)",
+}
+_CONCERN_FIELDS = ("why_it_matters", "reader_effect", "evidence_boundary")
+_SUGGESTION_FIELDS = ("minimum_repair", "fix.what", "fix.how")
+
+
+def banned_phrases(text: str, phrases: tuple[str, ...]) -> list[tuple[str, re.Match[str]]]:
+    """Find banned phrases that start at a word, so "was written," is not "As written,".
+
+    Quoted text is the manuscript's own wording, or a replacement for it.
+    """
+    text = re.sub(r"“[^”]*”|\"[^\"]*\"", lambda quoted: " " * len(quoted.group()), text)
+    found = []
+    for phrase in phrases:
+        ending = _PHRASE_ENDINGS.get(phrase, "")
+        if match := re.search(rf"(?<!\w){re.escape(phrase)}{ending}", text, re.IGNORECASE):
+            found.append((phrase, match))
+    return found
+
+
+def words_around(match: re.Match[str]) -> str:
+    """Quote a match with the words next to it."""
+    text = match.string
+    start = text.rfind(" ", 0, max(0, match.start() - 30)) + 1
+    end = text.find(" ", match.end() + 30)
+    return repr(" ".join(text[start:end if end >= 0 else None].split()))
+
+
+def ledger_field(finding: dict[str, Any], fields: tuple[str, ...], pattern: re.Pattern[str]) -> str:
+    """Name the findings.json field that holds the text, as "in fix.how"."""
+    fix = finding.get("fix") if isinstance(finding.get("fix"), dict) else {}
+    for field in fields:
+        value = fix.get(field[4:]) if field.startswith("fix.") else finding.get(field)
+        if isinstance(value, str) and pattern.search(" ".join(value.split())):
+            return f"in {field}"
+    return ""
 
 
 def near_duplicate_sentence_pair(value: str) -> tuple[int, int] | None:
@@ -2719,9 +2763,10 @@ def validate_comment_section(
             for evidence in evidence_texts
         ):
             errors.append(f"detailed comment {block_index} quote does not match ledger evidence for {finding_id}")
-        for phrase in prohibited_feedback_phrases:
-            if phrase.lower() in feedback_text.lower():
-                errors.append(f"detailed comment {block_index} uses prohibited boilerplate: {phrase}")
+        for phrase, match in banned_phrases(feedback_text, prohibited_feedback_phrases):
+            errors.append(
+                f"detailed comment {block_index} uses prohibited boilerplate: {phrase} ({words_around(match)})"
+            )
         for acronym in malformed_acronyms:
             if acronym in feedback_text:
                 errors.append(f"detailed comment {block_index} contains malformed acronym {acronym}")
@@ -2825,10 +2870,13 @@ def validate_comment_section_v3(
     )
     malformed_acronyms = ("vAR", "iRF", "hPI", "sVAR", "fOMC")
     prose_by_id: dict[str, str] = {}
+    # Evidence may hold a line such as "**Table 3**: ...". Only these are fields.
+    known_labels = "|".join(map(re.escape, dict.fromkeys(current_labels + early_labels)))
+    field_start = re.compile(rf"^\*\*({known_labels})\*\*:\s*", re.MULTILINE)
 
     for block_index, (block, finding_id) in enumerate(zip(blocks, detail_ids), start=1):
         finding = findings_by_id.get(finding_id, {})
-        field_matches = list(re.finditer(r"^\*\*([^*]+)\*\*:\s*", block, re.MULTILINE))
+        field_matches = list(field_start.finditer(block))
         labels = [match.group(1) for match in field_matches]
         if labels not in (current_labels, archived_labels, early_labels):
             errors.append(
@@ -2878,6 +2926,12 @@ def validate_comment_section_v3(
         }
         evidence_lines = evidence_block.splitlines()
         quote_lines = [line for line in evidence_lines if line.startswith(">")]
+        try:
+            # The generator rejoins the broken lines of a PDF quotation, among
+            # other things, so ask it what this evidence looks like in print.
+            as_generated = normalize_quote(relevant_evidence(finding)) == normalize_quote(evidence_block)
+        except (AttributeError, TypeError, ValueError):
+            as_generated = False
         if derived_note and not quote_lines:
             display_text = evidence_block.strip()
             if not display_text:
@@ -2894,9 +2948,9 @@ def validate_comment_section_v3(
             display_text = "\n".join(
                 re.sub(r"^>\s?", "", line) for line in quote_lines
             ).strip()
-            if not display_text or any(
+            if not as_generated and (not display_text or any(
                 line.strip() and not line.startswith(">") for line in evidence_lines
-            ):
+            )):
                 errors.append(f"detailed comment {block_index} requires one non-empty block quote")
         if f"\n\n**{concern_label}**:" not in block:
             errors.append(
@@ -2917,7 +2971,7 @@ def validate_comment_section_v3(
             )
 
         normalized_display = normalize_quote(without_internal_prefix(display_text))
-        if evidence_texts and not any(
+        if evidence_texts and not as_generated and not any(
             normalized_display in normalize_quote(without_internal_prefix(evidence))
             for evidence in evidence_texts
         ):
@@ -2927,9 +2981,12 @@ def validate_comment_section_v3(
             values.get(label, "") for label in (concern_label, suggestions_label, "Possible fix")
         ).strip()
         prose_by_id[finding_id] = prose
-        for phrase in prohibited_phrases:
-            if phrase.lower() in prose.lower():
-                errors.append(f"detailed comment {block_index} uses prohibited boilerplate: {phrase}")
+        for phrase, match in banned_phrases(prose, prohibited_phrases):
+            field = ledger_field(finding, _CONCERN_FIELDS + _SUGGESTION_FIELDS, match.re)
+            errors.append(
+                f"detailed comment {block_index} uses prohibited boilerplate: {phrase} "
+                f"({field or 'in the report'}: {words_around(match)})"
+            )
         for acronym in malformed_acronyms:
             if acronym in prose:
                 errors.append(f"detailed comment {block_index} contains malformed acronym {acronym}")
@@ -2938,10 +2995,11 @@ def validate_comment_section_v3(
         normalized_problem = problem_text.lower()
         concern_openings = _META_SCAFFOLD_OPENINGS if labels == current_labels else _META_SCAFFOLD_OPENINGS[:4]
         for opening in concern_openings:
-            if normalized_problem.startswith(opening):
+            if match := re.match(rf"{re.escape(opening)}(?!\w)", normalized_problem):
+                field = ledger_field(finding, _CONCERN_FIELDS, re.compile(f"^{match.re.pattern}", re.IGNORECASE))
                 errors.append(
                     f"detailed comment {block_index} ({finding_id}) begins {concern_label} "
-                    f"with meta-scaffolding: {opening}"
+                    f"with meta-scaffolding: {opening} ({field or 'in the report'}); start with the point itself"
                 )
                 break
 
@@ -2949,10 +3007,11 @@ def validate_comment_section_v3(
         normalized_suggestion = suggestion_text.lstrip().lower()
         suggestion_openings = _SUGGESTION_SCAFFOLD_OPENINGS if labels == current_labels else ()
         for opening in suggestion_openings:
-            if normalized_suggestion.startswith(opening):
+            if match := re.match(rf"{re.escape(opening)}(?!\w)", normalized_suggestion):
+                field = ledger_field(finding, _SUGGESTION_FIELDS, re.compile(f"^{match.re.pattern}", re.IGNORECASE))
                 errors.append(
                     f"detailed comment {block_index} ({finding_id}) begins {suggestions_label} "
-                    f"with meta-scaffolding: {opening}"
+                    f"with meta-scaffolding: {opening} ({field or 'in the report'}); start with the repair itself"
                 )
                 break
 
@@ -4236,9 +4295,11 @@ def _collect_review_errors(
                     for evidence in evidence_texts
                 ):
                     errors.append(f"detailed comment {block_index} quote does not match ledger evidence for {finding_id}")
-                for phrase in prohibited_feedback_phrases:
-                    if phrase.lower() in feedback_text.lower():
-                        errors.append(f"detailed comment {block_index} uses prohibited boilerplate: {phrase}")
+                for phrase, match in banned_phrases(feedback_text, prohibited_feedback_phrases):
+                    errors.append(
+                        f"detailed comment {block_index} uses prohibited boilerplate: {phrase} "
+                        f"({words_around(match)})"
+                    )
                 for acronym in malformed_acronyms:
                     if acronym in feedback_text:
                         errors.append(f"detailed comment {block_index} contains malformed acronym {acronym}")
@@ -4374,7 +4435,7 @@ def _collect_review_errors(
             if report_concern_ids != expected_concern_ids:
                 errors.append("report principal concerns must match synthesis.json order exactly")
             for row in concern_rows:
-                if row.get("title") not in concern_block:
+                if str(row.get("title") or "").strip() not in concern_block:
                     errors.append(f"report omits principal concern title {row.get('title')!r}")
                 raw_finding_ids = row.get("finding_ids")
                 for finding_id in raw_finding_ids if isinstance(raw_finding_ids, list) else []:
@@ -8692,7 +8753,18 @@ def _collect_review_errors(
                             section_rows = writing.get("section_audit", [])
                             for row in section_rows if isinstance(section_rows, list) else []:
                                 section_name = row.get("section") if isinstance(row, dict) else None
-                                if isinstance(section_name, str) and normalize_quote(section_name) not in section_block:
+                                if not isinstance(section_name, str):
+                                    continue
+                                # The report prints a cleaned label: no trailing colon, an
+                                # escaped "|", and a page in place of an ingestion block.
+                                try:
+                                    printed_name = markdown_cell(reader_facing_locator(section_name, "section"))
+                                except ValueError:
+                                    printed_name = section_name
+                                if not any(
+                                    normalize_quote(name) in section_block
+                                    for name in (section_name, printed_name)
+                                ):
                                     errors.append(f"editing-comments section audit omits {section_name!r}")
                         if (
                             compare_wording

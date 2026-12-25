@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import hashlib
+import io
 import json
 import shutil
 import sys
@@ -45,6 +48,33 @@ def contents(root: Path) -> dict[str, bytes]:
         path.relative_to(root).as_posix(): path.read_bytes()
         for path in root.rglob("*") if path.is_file()
     }
+
+
+def change_quotation(target: Path, new: str) -> None:
+    """Change the quoted manuscript sentence, its anchors, and every copy of it."""
+    old = "The equilibrium action is unique for every parameter value."
+    paper = target / "synthetic-paper.md"
+    text = paper.read_text(encoding="utf-8")
+    start, growth = text.index(old), len(new) - len(old)
+    text = text.replace(old, new)
+    paper.write_text(text, encoding="utf-8")
+    manifest = read(target / "evidence" / "source-manifest.json")
+
+    def digest(value: str) -> str:
+        return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+    renamed = {manifest["sources"][0]["sha256"]: digest(text)}
+    for anchor in manifest["anchors"]:
+        for key in ("start_char", "end_char"):
+            anchor[key] += growth if anchor[key] > start else 0
+        renamed[anchor["content_sha256"]] = digest(text[anchor["start_char"]:anchor["end_char"]])
+    write(target / "evidence" / "source-manifest.json", manifest)
+    renamed[old] = json.dumps(new, ensure_ascii=False)[1:-1]
+    for path in (*(target / "evidence").glob("*.json"), target / "findings.json", target / "run.json"):
+        content = path.read_text(encoding="utf-8")
+        for before, after in renamed.items():
+            content = content.replace(before, after)
+        path.write_text(content, encoding="utf-8")
 
 
 def make_quick(target: Path) -> None:
@@ -242,6 +272,38 @@ class FreshPackageTests(PreflightTestCase):
         self.edit(target, "evidence/claims.json", add_claim)
         self.finalize(target)
 
+    def test_correct_text_is_neither_refused_nor_cut(self) -> None:
+        # Each of these passed preflight in 0.3.3 and then stopped finalization,
+        # or lost the request for industry clusters without a word.
+        state = "Re-estimate Table 2 with standard errors clustered by state."
+        industry = "Re-estimate Table 2 with standard errors clustered by industry."
+
+        def edit_finding(ledger: dict) -> None:
+            row = ledger["findings"][0]
+            row["why_it_matters"] = "The wage-setting block: equations (3) to (5) inherits the tie."
+            row["reader_effect"] = "Finding identical payoffs after the rule was written, readers doubt uniqueness."
+            row["minimum_repair"] = row["fix"]["what"] = state
+            row["fix"]["how"] = industry
+
+        def edit_sections(writing: dict) -> None:
+            rows = writing["section_audit"]
+            rows.extend(copy.deepcopy(rows[0]) for _ in range(2 - len(rows)))
+            rows[0]["section"] = "Section 3 | Proposition"
+            rows[1]["section"] = "3. Proposition:"
+
+        def edit_title(synthesis: dict) -> None:
+            synthesis["principal_concerns"][0]["title"] += " "
+
+        target = self.draft()
+        self.edit(target, "findings.json", edit_finding)
+        self.edit(target, "evidence/writing.json", edit_sections)
+        self.edit(target, "synthesis.json", edit_title)
+        change_quotation(target, "Household block: the labor-\nmarket equilibrium action is contem-\nporaneous and unique.")
+        self.finalize(target)
+        report = (target / "report.md").read_text(encoding="utf-8")
+        self.assertIn(f"**Suggestions**: {state} {industry}", report)
+        self.assertIn("> Household block: the labor-market equilibrium action is contem-poraneous and unique.", report)
+
     def test_unfinished_verification_is_not_marked_as_passed(self) -> None:
         target = self.draft()
         self.edit(target, "run.json", lambda run: run["stage_status"].update(verification="in_progress"))
@@ -309,7 +371,7 @@ class FailingStateTests(PreflightTestCase):
             "shared payoff": (share_publishability, ("LOGIC-01", "WRT-01", "duplicate payoff")),
             "line break in title": (
                 field("WRT-01", lambda row: row.update(title="One\n\n**Two**: words")),
-                ("WRT-01", "fields must appear"),
+                ("WRT-01", "title must be one line"),
             ),
             "blank repair": (
                 field("WRT-01", lambda row: (
