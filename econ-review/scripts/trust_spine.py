@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import calendar
 import json
 import re
 import unicodedata
@@ -53,6 +54,41 @@ EXTERNAL_METADATA_PROJECTION_FIELDS = (
     "record_status_source_url",
 )
 
+# Optional companions. Working papers are often dated only to the month, so a
+# ledger may say how much of a stored date is known. Absent means the day.
+EXTERNAL_DATE_PRECISION_FIELDS = {
+    "publication_date": "publication_date_precision",
+    "first_public_date": "first_public_date_precision",
+}
+
+RECENT_FRONTIER_ROUTES = (
+    "recent_working_papers", "recent_journals_or_books", "survey_or_handbook",
+)
+
+
+def date_period(value: Any, precision: Any = None) -> tuple[date, date] | None:
+    """Return the first and last day that a date of this precision can mean."""
+    if not isinstance(value, str):
+        return None
+    try:
+        start = date.fromisoformat(value)
+    except ValueError:
+        return None
+    if precision == "year":
+        return date(start.year, 1, 1), date(start.year, 12, 31)
+    if precision == "month":
+        last_day = calendar.monthrange(start.year, start.month)[1]
+        return start.replace(day=1), start.replace(day=last_day)
+    return start, start
+
+
+def _metadata_period(metadata: Any, field: str) -> tuple[date, date] | None:
+    if not isinstance(metadata, dict):
+        return None
+    return date_period(
+        metadata.get(field), metadata.get(EXTERNAL_DATE_PRECISION_FIELDS[field])
+    )
+
 
 def _load(path: Path, errors: list[str]) -> Any:
     try:
@@ -84,6 +120,40 @@ def _canonical_external_identifier(value: str) -> str:
     return normalized.rstrip("/")
 
 
+_IDENTIFIER_PREFIXES = {
+    "doi": (
+        "https://doi.org/", "http://doi.org/", "https://dx.doi.org/",
+        "http://dx.doi.org/", "doi.org/", "doi:",
+    ),
+    "openalex": ("https://openalex.org/", "openalex:"),
+    "repec": ("repec:",),
+    "arxiv": ("https://arxiv.org/abs/", "http://arxiv.org/abs/", "arxiv:"),
+    "ssrn": (
+        "https://ssrn.com/abstract=", "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=", "ssrn:",
+    ),
+    "isbn": ("isbn:",),
+}
+
+
+def bare_identifier(scheme: Any, value: str) -> str:
+    """Drop the prefix that repeats an identifier's own scheme, as in ``RePEc:nbr:...``."""
+    result = value.strip()
+    prefixes = _IDENTIFIER_PREFIXES.get(scheme, ()) if isinstance(scheme, str) else ()
+    while matched := next(
+        (prefix for prefix in prefixes if result.casefold().startswith(prefix)), None
+    ):
+        result = result[len(matched):].strip()
+    return result
+
+
+def _prefixed_identifier(value: str) -> str:
+    """Write ``value`` as ``scheme:identifier`` when its prefix names the scheme."""
+    for scheme in _IDENTIFIER_PREFIXES:
+        if (bare := bare_identifier(scheme, value)) != value.strip():
+            return f"{scheme}:{bare}".rstrip("/")
+    return value.strip().rstrip("/")
+
+
 def external_metadata_projection(source: dict[str, Any]) -> dict[str, Any]:
     """Return the exact metadata projection required by the v0.4 trust contract."""
 
@@ -92,7 +162,9 @@ def external_metadata_projection(source: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("external source has no bibliographic_metadata object")
     return {
         field: source.get("title") if field == "title" else metadata.get(field)
-        for field in EXTERNAL_METADATA_PROJECTION_FIELDS
+        for field in EXTERNAL_METADATA_PROJECTION_FIELDS + tuple(
+            field for field in EXTERNAL_DATE_PRECISION_FIELDS.values() if field in metadata
+        )
     }
 
 
@@ -110,6 +182,18 @@ def validate_external_metadata_support(
     field_support = metadata.get("field_support_record_ids")
     field_support = field_support if isinstance(field_support, dict) else {}
     expected_metadata_fields = external_metadata_projection(source)
+    for field_name, precision_field in EXTERNAL_DATE_PRECISION_FIELDS.items():
+        if precision_field in metadata and precision_field not in field_support:
+            errors.append(
+                f"external source {source_id} metadata field {precision_field} has no support record"
+            )
+        period = _metadata_period(metadata, field_name) if precision_field in metadata else None
+        if period and metadata.get(field_name) != period[0].isoformat():
+            errors.append(
+                f"external source {source_id} {field_name} is known only to the "
+                f"{metadata.get(precision_field)}; store the first day of that period, "
+                f"{period[0].isoformat()}"
+            )
     for field_name, support_id in field_support.items():
         owner, record = support_by_id.get(support_id, (None, None))
         if not isinstance(record, dict):
@@ -151,6 +235,11 @@ def validate_external_metadata_support(
                 f"external source {source_id} metadata field {field_name} is absent from its canonical JSON support projection"
             )
             continue
+        precision_field = EXTERNAL_DATE_PRECISION_FIELDS.get(field_name)
+        if precision_field and projection.get(precision_field) != metadata.get(precision_field):
+            errors.append(
+                f"external source {source_id} {precision_field} does not match its metadata field support record"
+            )
         if projection[field_name] != expected_metadata_fields.get(field_name):
             label = "ordered authors" if field_name == "authors" else field_name.replace("_", " ")
             errors.append(
@@ -158,6 +247,7 @@ def validate_external_metadata_support(
             )
 
     identifier_candidates = set()
+    expected_identifiers: list[str] = []
     for identifier in metadata.get("identifiers", []):
         if not isinstance(identifier, dict):
             continue
@@ -167,22 +257,25 @@ def validate_external_metadata_support(
             continue
         candidate = value if scheme == "other" else f"{scheme}:{value}"
         identifier_candidates.add(_canonical_external_identifier(candidate).casefold())
-    stable_id = _canonical_external_identifier(str(source.get("stable_id") or "")).casefold()
-    if stable_id not in identifier_candidates:
+        expected = value if scheme == "other" else f"{scheme}:{bare_identifier(scheme, value)}"
+        expected_identifiers.append(expected)
+        identifier_candidates.add(_prefixed_identifier(expected).casefold())
+    declared_id = str(source.get("stable_id") or "")
+    if not identifier_candidates & {
+        _canonical_external_identifier(declared_id).casefold(),
+        _prefixed_identifier(declared_id).casefold(),
+    }:
         errors.append(
-            f"external source {source_id} stable identifier is not one of its source-verified identifiers"
+            f"external source {source_id} stable identifier is not one of its source-verified identifiers: "
+            f"stable_id is {declared_id!r}, expected {' or '.join(expected_identifiers) or 'a listed identifier'}"
         )
 
-    first_public = metadata.get("first_public_date")
-    publication = metadata.get("publication_date")
-    if isinstance(first_public, str) and isinstance(publication, str):
-        try:
-            if date.fromisoformat(first_public) > date.fromisoformat(publication):
-                errors.append(
-                    f"external source {source_id} first-public date is after its publication date"
-                )
-        except ValueError:
-            pass
+    first_public = _metadata_period(metadata, "first_public_date")
+    publication = _metadata_period(metadata, "publication_date")
+    if first_public and publication and first_public[0] > publication[1]:
+        errors.append(
+            f"external source {source_id} first-public date is after its publication date"
+        )
     if not any(
         record.get("proposition_kind") == "bibliographic_metadata"
         and record.get("support_state") == "supported"
@@ -657,10 +750,13 @@ def _validate_frontier_v04(
         if (
             screening.get("materiality") == "material"
             and screening.get("screening_scope") != "full_text"
-            and screening.get("disposition") != "unresolved"
         ):
             errors.append(
-                f"material candidate screening {screening_id} requires full-text screening or an unresolved disposition"
+                f"material candidate screening {screening_id} requires full-text screening. Read the full "
+                "text, or record the candidate as open: materiality and disposition 'unresolved', "
+                "citation_status 'unknown', recommended_actions ['resolve_access'], its ID in "
+                "search_closure.unresolved_candidate_ids, and status 'bounded' with a boundary in "
+                "both frontier_audit and search_closure"
             )
         if screening.get("materiality") == "material" and screening.get("disposition") in {
             "background", "version_duplicate", "excluded", "unresolved",
@@ -827,25 +923,28 @@ def _validate_frontier_v04(
                     f"external source {source_id} appears in multiple work families: {work_owner[source_id]}, {work_id}"
                 )
             work_owner[source_id] = str(work_id)
-        dates = []
+        periods: list[tuple[date, date]] = []
         unverified_date_sources: list[str] = []
         for source_id in members & set(source_by_id):
             metadata = source_by_id[source_id].get("bibliographic_metadata")
             if isinstance(metadata, dict) and isinstance(metadata.get("first_public_date"), str):
                 if metadata.get("first_public_date_status") != "verified":
                     unverified_date_sources.append(source_id)
-                try:
-                    dates.append(date.fromisoformat(metadata["first_public_date"]))
-                except ValueError:
-                    pass
+                if period := _metadata_period(metadata, "first_public_date"):
+                    periods.append(period)
         if work.get("resolution_status") == "resolved" and unverified_date_sources:
             errors.append(
                 f"resolved work family {work_id} contains unverified first-public dates: "
                 + ", ".join(sorted(unverified_date_sources))
             )
-        if work.get("resolution_status") == "resolved" and dates:
-            expected = min(dates).isoformat()
-            if work.get("first_public_date") != expected:
+        if work.get("resolution_status") == "resolved" and periods:
+            expected = min(periods)[0].isoformat()
+            # A date known only to the month may coincide with a full date inside
+            # that month. Accept any member date that no other member precedes.
+            earliest_end = min(end for _, end in periods)
+            if work.get("first_public_date") not in {
+                start.isoformat() for start, _ in periods if start <= earliest_end
+            }:
                 errors.append(
                     f"work family {work_id} first_public_date must equal its earliest verified member date {expected}"
                 )
@@ -933,7 +1032,7 @@ def _validate_frontier_v04(
     for screening in screening_rows:
         source = source_by_id.get(screening.get("source_id"), {})
         metadata = source.get("bibliographic_metadata") if isinstance(source, dict) else None
-        first_public = metadata.get("first_public_date") if isinstance(metadata, dict) else None
+        first_public = _metadata_period(metadata, "first_public_date")
         temporal = screening.get("temporal_relation")
         if isinstance(cutoff, dict) and cutoff.get("status") == "unresolved" and temporal != "unknown":
             errors.append(
@@ -947,16 +1046,22 @@ def _validate_frontier_v04(
             errors.append(
                 f"candidate screening {screening.get('id')} cannot resolve timing from an unresolved first-public date"
             )
-        if cutoff_date and isinstance(first_public, str):
-            try:
-                first_date = date.fromisoformat(first_public)
-            except ValueError:
-                continue
-            if temporal == "predates_cutoff" and first_date >= cutoff_date:
+        if cutoff_date and first_public:
+            earliest, latest = first_public
+            if temporal in {"predates_cutoff", "postdates_cutoff"} and earliest < latest and (
+                earliest <= cutoff_date <= latest
+            ):
+                errors.append(
+                    f"candidate screening {screening.get('id')} cannot be placed before or after the cutoff "
+                    f"{cutoff_date.isoformat()}: its first-public date is known only to the "
+                    f"{metadata.get('first_public_date_precision')}, and the cutoff falls inside it. "
+                    "Use contemporaneous or unknown, or find the exact day"
+                )
+            elif temporal == "predates_cutoff" and earliest >= cutoff_date:
                 errors.append(
                     f"candidate screening {screening.get('id')} is marked pre-cutoff but its first-public date is later"
                 )
-            if temporal == "postdates_cutoff" and first_date <= cutoff_date:
+            elif temporal == "postdates_cutoff" and latest <= cutoff_date:
                 errors.append(
                     f"candidate screening {screening.get('id')} is marked post-cutoff but its first-public date is earlier"
                 )
@@ -1140,6 +1245,7 @@ def _validate_frontier_v04(
                 errors.append(
                     f"search closure {direction} chaining uses query logs from the wrong discovery route: "
                     + ", ".join(wrong_route_logs)
+                    + f" (accepted route: {expected_route})"
                 )
     recent = closure.get("recent_frontier_coverage")
     if isinstance(recent, dict):
@@ -1148,14 +1254,16 @@ def _validate_frontier_v04(
         wrong_route_logs = sorted(
             log_id
             for log_id in set(recent.get("query_log_ids", [])) & set(log_by_id)
-            if family_by_id.get(log_by_id[log_id][0], {}).get("discovery_route") not in {
-                "recent_working_papers", "recent_journals_or_books", "survey_or_handbook",
-            }
+            if family_by_id.get(log_by_id[log_id][0], {}).get("discovery_route")
+            not in RECENT_FRONTIER_ROUTES
         )
         if wrong_route_logs:
             errors.append(
                 "recent-frontier coverage uses query logs from the wrong discovery route: "
                 + ", ".join(wrong_route_logs)
+                + "; cite logs whose query family has discovery_route "
+                + ", ".join(RECENT_FRONTIER_ROUTES[:-1])
+                + f", or {RECENT_FRONTIER_ROUTES[-1]}"
             )
         searched_through = recent.get("searched_through")
         if assessment_date and isinstance(searched_through, str):
@@ -1591,7 +1699,7 @@ def _validate_external_support_records(
                 ).casefold()
                 if proposition_text != excerpt_text:
                     errors.append(
-                        f"external support record {support_id} abstract proposition must match the captured statement"
+                        f"external support record {support_id} abstract proposition must match the captured statement word for word"
                     )
             if state == "supported" and access_scope == "metadata":
                 if proposition_kind != "bibliographic_metadata":

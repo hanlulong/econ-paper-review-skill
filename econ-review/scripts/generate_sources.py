@@ -31,6 +31,29 @@ def values(items: Any) -> str:
     return "; ".join(cell(item) for item in items)
 
 
+def first_public(metadata: Any) -> Any:
+    """Show a month-only date as a month, not as an invented first day."""
+    if not isinstance(metadata, dict):
+        return None
+    value = metadata.get("first_public_date")
+    length = {"year": 4, "month": 7}.get(metadata.get("first_public_date_precision"))
+    return value[:length] if length and isinstance(value, str) else value
+
+
+def family_first_public(row: dict[str, Any], sources: list[dict[str, Any]]) -> Any:
+    """Show a work family's date only as precisely as the member that supplies it."""
+    value = row.get("first_public_date")
+    members = row.get("member_source_ids")
+    shown = {
+        first_public(source.get("bibliographic_metadata"))
+        for source in sources
+        if source.get("id") in (members if isinstance(members, list) else [])
+        and isinstance(source.get("bibliographic_metadata"), dict)
+        and source["bibliographic_metadata"].get("first_public_date") == value
+    }
+    return max(shown, key=lambda item: len(str(item)), default=value)
+
+
 def boundary_lines(boundary: Any) -> list[str]:
     if not isinstance(boundary, dict):
         return []
@@ -250,7 +273,7 @@ def render(payload: dict[str, Any]) -> str:
                         raise ValueError("external-sources.json work families must be objects")
                     lines.append("| " + " | ".join([
                         cell(row.get("id")), cell(row.get("canonical_title")), values(row.get("member_source_ids")),
-                        cell(row.get("preferred_source_id")), cell(row.get("first_public_date")),
+                        cell(row.get("preferred_source_id")), cell(family_first_public(row, sources)),
                         cell(row.get("resolution_status")).replace("_", " "), cell(row.get("resolution_basis")),
                     ]) + " |")
 
@@ -336,7 +359,7 @@ def render(payload: dict[str, Any]) -> str:
             ])
             lines.append("| " + " | ".join([
                 cell(row.get("id")), values(author_names), cell(row.get("title")),
-                cell(row.get("stable_id")), type_or_venue, cell(metadata.get("first_public_date")),
+                cell(row.get("stable_id")), type_or_venue, cell(first_public(metadata)),
                 cell(metadata.get("work_family_id")), cell(metadata.get("record_status")).replace("_", " "),
                 cell(row.get("accessed_at")), capture_text,
             ]) + " |")

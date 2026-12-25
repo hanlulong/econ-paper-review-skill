@@ -77,7 +77,7 @@ Use this order:
 3. `Issues that could prevent publication`: principal concerns mapped to active findings.
 4. `Other major issues`: every posture-material finding not already grouped above. The generator prints the title, the issue, and the comment number, and adds every remaining critical or major comment, so no major point is missing from the opening.
 5. `Is the argument convincing?`: which links work, which remain provisional, and what would change the assessment.
-6. `Closest literature and key differences`, when material verified comparisons exist: what each distinct prior work establishes, the meaningful overlap and difference, whether the manuscript's contribution claim survives, and the minimum fair reframing. Mention each intellectual work once and place this section immediately before the detailed comments.
+6. `Closest literature and key differences`, when material verified comparisons exist: what each distinct prior work establishes, the meaningful overlap and difference, whether the manuscript's contribution claim survives, and the minimum fair reframing. Mention each intellectual work once and place this section immediately before the detailed comments. The section also names checked studies that contradict a claim, and works that could not be read.
 
 Name the strongest verified consequence in the opening, with its number: the corrected p-value, or the 3.4 percent that the abstract gives as 34. When a critical finding puts a result in doubt, no strength, assessment, or comment may say that the paper "establishes" or "shows" that result; write that it reports it. Let the length follow the paper: a manuscript of a few hundred words gets a short review that leads with what changes its conclusion.
 

@@ -23,12 +23,14 @@ from safe_io import (  # noqa: E402
     strict_json_load,
     strict_json_loads,
 )
+from query_source import SourceQuery, location_key  # noqa: E402
 from skill_version import keeps_earlier_wording  # noqa: E402
 from trust_spine import pdf_sources, validate_trust_spine  # noqa: E402
 from generate_verification import render as render_verification  # noqa: E402
 from generate_coverage import render as render_coverage  # noqa: E402
 from generate_sources import render as render_sources  # noqa: E402
 from generate_reports import (  # noqa: E402
+    absence_search_note,
     contribution_comparison_lines,
     markdown_cell,
     reader_facing_locator,
@@ -2006,6 +2008,138 @@ def validate_finding(item: Any, index: int, errors: list[str]) -> str | None:
     return finding_id
 
 
+def finalized_before_0_4(review_dir: Path, run: dict[str, Any]) -> bool:
+    """Whether a release before 0.4.0 finalized this package.
+
+    Those packages could not record an absence search or follow the other rules
+    that 0.4.0 added, so they stay valid without them.
+    A working copy of a package may lack the receipt, so the PDF, which only
+    finalization writes, also counts as a sign that it was finalized.
+    """
+    if not any(
+        (review_dir / name).exists() for name in ("finalization.json", "paper-review.pdf")
+    ):
+        return False
+    provenance = run.get("provenance")
+    versions = provenance.get("package_versions") if isinstance(provenance, dict) else None
+    recorded = versions.get("econ-review") if isinstance(versions, dict) else None
+    numbers = re.match(r"(\d+)\.(\d+)", str(recorded or ""))
+    return numbers is None or (int(numbers.group(1)), int(numbers.group(2))) < (0, 4)
+
+
+def validate_absence_probes(
+    review_dir: Path, active: list[dict[str, Any]], errors: list[str],
+) -> None:
+    """Rerun the search behind each finding that says the paper leaves something out.
+
+    A term that turns up is not a failure. A place that mentions it and that the
+    reviewer has not explained is, because it may hold the "missing" passage.
+    """
+    # Schema errors are reported elsewhere; malformed fields must not stop this check.
+    def items(value: Any) -> list[Any]:
+        return value if isinstance(value, list) else []
+
+    source_query: SourceQuery | None = None
+    for finding in active:
+        rows = [
+            evidence for evidence in items(finding.get("evidence"))
+            if isinstance(evidence, dict)
+            and (
+                evidence.get("type") == "absence_scope"
+                or evidence.get("representation") == "checked_absence"
+            )
+        ]
+        probe = finding.get("absence_probe")
+        if not rows and probe is None:
+            continue
+        finding_id = finding.get("id")
+        if any(len(str(row.get("scope_checked") or "").split()) < 2 for row in rows):
+            errors.append(
+                f"finding {finding_id} says the paper leaves something out; scope_checked must name "
+                "the sections, notes, exhibits, and appendix parts read, because the report prints it"
+            )
+        if not isinstance(probe, dict) or not (probe.get("terms") or probe.get("image_checks")):
+            errors.append(
+                f"finding {finding_id} says the paper leaves something out but records no search. Run "
+                "`query_source.py REVIEW_DIR absence TERM TERM ...` with a synonym or notation variant, "
+                "then add absence_probe with the terms and a reason for the places listed. For an "
+                "exhibit that exists only as an image, add absence_probe.image_checks instead"
+            )
+            continue
+        terms = [
+            term for term in items(probe.get("terms")) if isinstance(term, str) and term.strip()
+        ]
+        if not terms:
+            continue
+        try:
+            source_query = source_query or SourceQuery(review_dir)
+            groups, _unsearched = source_query.absence_hits(terms)
+        except (OSError, UnicodeError, ValueError) as exc:
+            errors.append(f"finding {finding_id} absence search could not run: {exc}")
+            continue
+        explained = {
+            location_key(location)
+            for entry in items(probe.get("explained")) if isinstance(entry, dict)
+            for location in items(entry.get("locations")) if isinstance(location, str)
+        }
+        open_groups = [
+            group for group in groups if location_key(group["location"]) not in explained
+        ]
+        if open_groups:
+            shown = "; ".join(
+                f"{group['location']} ({', '.join(group['terms'])}): "
+                + " / ".join(f"“{example}”" for example in group["examples"])
+                for group in open_groups[:6]
+            )
+            more = f"; and {len(open_groups) - 6} more" if len(open_groups) > 6 else ""
+            errors.append(
+                f"finding {finding_id} says the paper leaves something out, but its search terms appear "
+                f"in {len(open_groups)} place(s) it does not explain: {shown}{more}. Read them. If one "
+                "answers the point, drop or narrow the finding; otherwise add the locations and one "
+                "reason to absence_probe.explained"
+            )
+
+
+def validate_checked_citations_are_reported(external: Any, errors: list[str]) -> None:
+    """Stop a checked citation from ending in the ledger without the author hearing of it.
+
+    A cited work that was read, and that does not simply support the sentence
+    citing it, needs a comment. A work that could not be read is marked
+    unresolved, and the report then names it.
+    """
+    audit = external.get("frontier_audit") if isinstance(external, dict) else None
+    if not isinstance(audit, dict) or external.get("schema_version") != "0.4":
+        return
+
+    def rows(value: Any) -> list[dict[str, Any]]:
+        return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+    screenings = rows(audit.get("candidate_screening"))
+    for claim in rows(audit.get("claim_assessments")):
+        if (
+            claim.get("claim_type") not in {"attribution", "citation_support"}
+            or claim.get("assessment") not in {"bounded", "supported_if_narrowed"}
+            or claim.get("finding_ids")
+        ):
+            continue
+        about_claim = [
+            row for row in screenings
+            if isinstance(row.get("claim_ids"), list) and claim.get("id") in row["claim_ids"]
+        ]
+        if any(
+            "unresolved" in (row.get("materiality"), row.get("disposition")) for row in about_claim
+        ):
+            continue
+        if any(row.get("screening_scope") in {"abstract", "full_text"} for row in about_claim):
+            errors.append(
+                f"literature claim {claim.get('id')} checks a citation that the source does not "
+                "simply support, but no comment tells the author. Add at least a minor comment that "
+                "says only what was checked and link it in finding_ids. If the source could not be "
+                "read far enough to tell, mark its candidate screening unresolved instead, and the "
+                "report will name it"
+            )
+
+
 def check_required_sections(
     text: str,
     file_label: str,
@@ -2033,8 +2167,10 @@ def validate_literature_report_section(
 
     Canonical evidence remains claim-specific, while the deterministic report
     projection groups versions of the same intellectual work.  The section is
-    therefore present exactly when that projection has at least one supported,
-    material comparison; a decorative or manually invented section fails.
+    therefore required when that projection has at least one supported, material
+    comparison. It may also hold only a contradicting study or the works that
+    could not be read; reports written before 0.4.0 left those out, so their
+    absence is not an error. A decorative or manually invented section fails.
     """
 
     if LEGACY_LITERATURE_REPORT_HEADING.search(report):
@@ -2044,7 +2180,7 @@ def validate_literature_report_section(
         )
 
     try:
-        expected = bool(contribution_comparison_lines(external_sources))
+        required = bool(contribution_comparison_lines(external_sources, material_only=True))
     except (TypeError, ValueError) as exc:
         errors.append(f"cannot project the author-facing literature comparison: {exc}")
         return
@@ -2054,13 +2190,20 @@ def validate_literature_report_section(
         report,
         re.MULTILINE,
     ))
-    if not expected:
-        if heading_matches:
+    if not required:
+        if not heading_matches:
+            return
+        try:
+            permitted = bool(contribution_comparison_lines(external_sources))
+        except (TypeError, ValueError) as exc:
+            errors.append(f"cannot project the author-facing literature comparison: {exc}")
+            return
+        if not permitted:
             errors.append(
                 f"report.md must omit '{LITERATURE_REPORT_HEADING}' when no supported "
                 "material literature comparison can be projected"
             )
-        return
+            return
 
     if len(heading_matches) != 1:
         errors.append(
@@ -3089,6 +3232,17 @@ def validate_comment_section_v3(
             (evidence for evidence in evidence_rows if evidence.get("id") == display_id),
             evidence_rows[0] if evidence_rows else {},
         )
+        try:
+            search_note = absence_search_note(finding) if finding else ""
+        except ValueError as exc:
+            errors.append(str(exc))
+            search_note = ""
+        if search_note:
+            if not evidence_block.endswith(search_note):
+                errors.append(
+                    f"detailed comment {block_index} omits where {finding_id} was searched for"
+                )
+            evidence_block = evidence_block.removesuffix(search_note).rstrip()
         representation = displayed.get("representation")
         derived_note = representation in {
             "reviewer_observation",
@@ -3799,6 +3953,16 @@ def _collect_review_errors(
         required_current=v4 and strict_v4_audits,
     )
     validate_quick_exhibit_boundaries(review_dir, run, errors)
+    # A finalized package passed these checks in its own preflight and its receipt
+    # protects the result, so a later rule never reopens it.
+    apply_0_4_rules = (
+        v4
+        and completion_requested
+        and (strict_complete or not finalization_path_for_contract.exists())
+        and not finalized_before_0_4(review_dir, run)
+    )
+    if apply_0_4_rules:
+        validate_absence_probes(review_dir, active, errors)
     if run.get("prior_round") is not None:
         errors.extend(validate_round_reconciliation(
             review_dir, run, ledger, check_markdown=compare_wording,
@@ -5123,6 +5287,8 @@ def _collect_review_errors(
                     errors.append(
                         "v0.4 full review requires evidence/external-sources.json schema_version 0.4"
                     )
+            if apply_0_4_rules:
+                validate_checked_citations_are_reported(structured_sources, errors)
             readable_sources = review_dir / "evidence" / "sources.md"
             if (
                 strict_v4_audits

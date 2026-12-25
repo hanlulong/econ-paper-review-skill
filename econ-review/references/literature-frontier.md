@@ -77,9 +77,13 @@ Build a claim-to-search matrix and use several routes that fail differently:
 
 After the claim inventory is stable, batch overlapping claims into shared query families and run independent metadata, repository, citation-chain, and primary-source retrieval routes concurrently when access permits. Reuse a verified work-family record across claims, but keep claim-specific screening, overlap, and disposition rows. Parallel retrieval reduces waiting time; it does not replace the two zero-yield expansion rounds or permit a discovery index to stand in for the primary source.
 
-Search older foundations and the current frontier; do not impose a mechanical date window, journal list, or database quota. For active policies or institutions, distinguish stated or survey outcomes from realized administrative, market, or behavioral outcomes. The latter may change positioning or suggest validation, but does not automatically invalidate a paper about beliefs, communication, measurement, or another mechanism.
+For each central claim, name the foundational works that define the question as well as the recent papers closest to it. A field editor expects both: a paper on fiscal and monetary interaction that is compared only with last year's working papers is not well placed. Search older foundations and the current frontier; do not impose a mechanical date window, journal list, or database quota. For active policies or institutions, distinguish stated or survey outcomes from realized administrative, market, or behavioral outcomes. The latter may change positioning or suggest validation, but does not automatically invalidate a paper about beliefs, communication, measurement, or another mechanism.
 
 For broad contribution, novelty, priority, coverage, contradiction, or replication claims, complete coverage includes the manuscript bibliography, a concept or economic-object route, a mechanism/model/design/evidence route, and a current-frontier route through recent working papers, publications, books, or field syntheses as appropriate. For a named attribution or citation-support claim, complete coverage includes the manuscript bibliography and an author/version route. These are claim-level search burdens, not empirical or theoretical design checklists.
+
+File each query family under the route it really followed, because closure checks the route. `recent_frontier_coverage` accepts only query logs from families whose `discovery_route` is `recent_working_papers`, `recent_journals_or_books`, or `survey_or_handbook`. Backward and forward chaining accept only `backward_citation_chain` and `forward_citation_chain`.
+
+Literature services limit how fast they can be queried. When a query fails or is refused for its rate, wait and try again, at most three times and with a longer pause each time (use the pause the service asks for, if it gives one). Then try another service. Log a query that never succeeded as its own row, with an empty `result_source_ids` and a note that gives the error and the number of attempts. A failed query is not an empty result: it never counts toward a zero-yield round. If every query in a family failed, set the family to `inaccessible` with a boundary.
 
 No particular database or API is mandatory. Route searches according to access and field coverage, then verify substantive claims in the primary paper:
 
@@ -109,6 +113,12 @@ Do not hide excluded candidates or prefer papers that make the manuscript look s
 
 Group working paper, preprint, conference, accepted, published, corrected, and retracted records that represent the same work. Distinguish a version from a companion paper and from genuinely distinct work. Record the earliest verifiable public date, the version containing the relevant proposition, the preferred current citation, and unresolved chronology. Priority turns on the earliest documented public version that contains the overlapping contribution, not automatically the journal publication year. Use correction or retraction notices when they alter source status. A legitimate earlier draft or companion paper is not duplicate publication.
 
+Do not invent a day for a paper dated only to the month, as most working papers are. Store the first day of the month and set `first_public_date_precision` to `month` (or use `year` and 1 January); `publication_date_precision` works the same way. `verified` then means verified to that precision. If the manuscript cutoff falls inside that month or year, the order is not known: use `contemporaneous` or `unknown` unless a repository record gives the day.
+
+Take the manuscript literature cutoff from the draft's own date, using the last day of the month when only a month is given. An undated manuscript can use the review date: set the status to `estimated` and say in `basis` that the draft carries no date. The true date may be earlier, so do not fault the author for missing work from the last few months.
+
+A candidate read only as an abstract cannot be `material`. If it could matter and the full text is out of reach, leave it open: set `materiality` and `disposition` to `unresolved`, `citation_status` to `unknown`, and `recommended_actions` to `["resolve_access"]`; list it in `search_closure.unresolved_candidate_ids`; and give both `frontier_audit` and `search_closure` the status `bounded` with a boundary.
+
 For each genuinely close work, retain verified citation, stable link, access date, question, evidence/design object, main result, overlap, incremental difference, temporal relation, and confidence. Prefer accurate characterization to a long decorative list.
 
 Write `source_contribution`, `overlap`, and `surviving_difference` as complete standalone sentences. The first must tell the reader what the prior work studies, how it learns about the object, and the result relevant to the comparison; the second states the exact shared dimensions; the third identifies an economically or scientifically meaningful difference without assuming that any different sample, setting, or method is automatically a contribution. Avoid audit shorthand and fragments that only become grammatical when attached to a stock clause.
@@ -122,6 +132,8 @@ Use the strongest lawful source available:
 3. Abstract or executive summary for a narrow proposition it actually states.
 4. Authoritative metadata records for authors, title, dates, DOI, version relations, and publication status only.
 5. Surveys or secondary accounts for synthesis, with the underlying primary paper checked when a claim is disputed or load-bearing.
+
+When a host refuses the download, do not keep retrying or work around the block. Try, in order: another version of the same paper in an open repository or working-paper series; the author's or institution's own page; a copy the user can lawfully supply; and last, the abstract on an official page. Say in the locator which version you read, and check that it contains the proposition you use.
 
 For every source named in an author-facing finding:
 
@@ -167,6 +179,8 @@ Use `scripts/capture_external_source.py` to build a source record instead of cal
   }]
 }
 ```
+
+For an abstract-only source, set `access_scope` to `abstract` and leave `proposition` out: an abstract supports only its own words, so the helper copies the excerpt. Leave `finding_ids` out until the finding exists, then add it when you merge the record. `stable_id` must name one of the listed `identifiers`, written as `scheme:value`, for example `doi:10.3386/w25018` or `RePEc:nbr:nberwo:25018`; a repeated prefix or a DOI address in the value is normalized.
 
 Run the command without write flags first. The helper requires `spec.review_id` to match the target review identity in `run.json` and/or `findings.json`; if both files exist, their identities must also agree. It then stages LF-only UTF-8 bytes, re-reads the staged file, derives character spans and hashes from those bytes, validates the source definition plus trust-spine support joins, prints the v0.4 fragment, and changes no package file:
 
@@ -223,6 +237,8 @@ Search may stop without a fixed paper count only when all of these conditions ho
 5. Current-frontier coverage is complete through claim-appropriate working-paper, publication, book, or synthesis routes, and two successive reasonable expansion rounds—new synonyms, citation chains, surveys, authors, or repositories as appropriate—use distinct logged searches and produce no new `closest` or `material_adjacent` work.
 6. No unresolved candidate could reasonably change a novelty, attribution, or missing-citation verdict.
 
+Before you finish, go back over every source you found but did not use. Use those that bear directly on the main claim, including any that support the paper, and make sure each of the others has a reason for being left out.
+
 Record the route coverage, expansion rounds, unresolved items, stopping basis, and assessment date. A paper count, time limit, or one empty query is not closure. If a condition cannot be met, preserve completed work and set the affected claims and frontier state to `bounded`.
 
 ## 8. Write constructive findings
@@ -234,6 +250,14 @@ Report a literature concern only after the relevant manuscript claim, external p
 - **Concern** explains the exact overlap, why it affects novelty, credit, or interpretation, and what contribution remains.
 - **Suggestions** gives the minimum proportionate repair: narrow a sentence, correct an attribution, add and place a comparison, explain a difference, or resolve an uncertain version. Separate required corrections from optional context.
 - **Status** appears last.
+
+A result you checked must reach the author:
+
+- If the paper leans on a citation and the source turns out to be about something else, write at least a minor comment that says only what you checked. For example: “The abstract of this article is about multinational firms and does not mention how early small firms adopt technology. Please cite a study that measures adoption by firm size.” Do not leave the claim `bounded` with no comment.
+- Record a study that points the other way on a central claim as a `contradictory_result`. The report then names it and prints its `source_contribution`, `overlap`, and `surviving_difference`, so write them for the author.
+- The report also names every candidate left `unresolved` and asks the author to check it. Use that state for works that could matter, not for every search result you did not open.
+
+Name the paper wherever its result is used, in every comment and not only in the literature section. “Recent theoretical work” tells the author nothing they can check.
 
 Use fair temporal language, avoid allegations of intent, and state what evidence would change the assessment. If search found no material problem, preserve the checked-clean claim coverage in canonical evidence; do not invent a comment to display the work.
 

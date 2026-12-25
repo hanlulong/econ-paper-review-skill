@@ -25,7 +25,7 @@ Use one or more typed evidence records. `type` names the source object:
 - `figure`: figure/panel plus the visible feature relied upon; state when image resolution limits the read.
 - `code`: file, line or function, and relevant snippet or output.
 - `literature`: verified DOI or stable URL plus the precise proposition supported.
-- `absence_scope`: the exact sections, appendix items, exhibits, and search terms checked before claiming something is missing.
+- `absence_scope`: the exact sections, appendix items, exhibits, and search terms checked before claiming something is missing. Record the terms in the finding's `absence_probe`, as section 2 of [verification-protocol.md](verification-protocol.md) shows.
 - `computation`: declared source-linked inputs, tool and version, method, tolerance, output artifact, and hash.
 
 Separately, `representation` states what the evidence content is: `verbatim`, `normalized_transcription`, `composite_comparison`, `reviewer_observation`, `checked_absence`, or `computed_result`. A table or figure observation therefore remains evidence type `table_cell` or `figure` with representation `reviewer_observation`; it does not become a quotation. A rendered transcription is normally type `quote` with representation `normalized_transcription` and a render-backed anchor. Preserve this distinction through typed metadata and presentation semantics: source excerpts may use block quotes; reviewer observations and other derived notes must not. Do not expose internal bracket labels in author-facing reports.

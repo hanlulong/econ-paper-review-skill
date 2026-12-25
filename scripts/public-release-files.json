@@ -274,6 +274,7 @@
     "tests/fixtures/valid-review/run.json",
     "tests/fixtures/valid-review/synthesis.json",
     "tests/fixtures/valid-review/synthetic-paper.md",
+    "tests/test_absence_probe.py",
     "tests/test_benchmarks.py",
     "tests/test_candidate_discovery_contract.py",
     "tests/test_capture_external_source.py",
