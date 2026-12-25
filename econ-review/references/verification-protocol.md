@@ -72,7 +72,21 @@ For “the paper does not…” or “the authors fail to…” claims:
 1. Search synonyms and notation variants.
 2. Inspect the main methods/results sections, footnotes, table and figure notes, and relevant appendix sections.
 3. Inspect supplied code or documentation when the claim concerns implementation and permission allows.
-4. Record the checked scope in an `absence_scope` evidence item.
+4. Record what you read in the `scope_checked` field of an `absence_scope` evidence item: sections, notes, exhibits, and appendix parts. The report prints it.
+5. Run `scripts/query_source.py REVIEW_DIR absence TERM TERM ...` with at least two terms, including a synonym or a notation variant. It searches every supplied source, and for a PDF also the stored text of each page, and lists the pages or sections that mention a term.
+6. Read each place listed. If one answers the point, drop or narrow the finding. If not, record the search on the finding itself, beside `evidence`. One reason may cover several places:
+
+```json
+"absence_probe": {
+  "terms": ["cluster", "standard error", "robust"],
+  "explained": [{
+    "locations": ["SRC-01 p. 12", "SRC-01 p. 31"],
+    "reason": "These pages describe industrial clusters, not how standard errors are computed."
+  }]
+}
+```
+
+The completion preflight repeats the search and stops on a place that has no reason. The report prints the terms, so choose words the author would recognize. Text search cannot reach a table or figure that exists only as an image: read the page image and record `"image_checks": [{"exhibit": "Table 3", "note": "what the image shows"}]`, instead of the terms when the claim is only about that exhibit.
 
 If the search is incomplete, replace the claim with a bounded disclosure question or remove it.
 

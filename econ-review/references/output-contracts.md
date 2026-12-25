@@ -205,7 +205,7 @@ Use `[Pending]` for open or challenged findings and place it as the final visibl
 
 Place a machine-readable ledger link in a hidden Markdown comment immediately below each heading, for example `<!-- finding_id: LOGIC-01 -->`, so the visible format remains unchanged.
 
-For an omission, quote the nearest statement that creates the disclosure burden, then explain the checked absence scope in `Concern`; do not invent a quote saying the paper omits something. For a table, figure, equation, or code finding, render the exact typed evidence in the block quote and name the exhibit or file in the heading.
+For an omission, quote the nearest statement that creates the disclosure burden, and record the search in the finding's `absence_probe` ([verification-protocol.md](verification-protocol.md), section 2). The report prints the scope and the terms under `Relevant text`, so do not repeat them in `Concern`; do not invent a quote saying the paper omits something. For a table, figure, equation, or code finding, render the exact typed evidence in the block quote and name the exhibit or file in the heading.
 
 For claim-consistency or overclaim findings, link all material occurrences in the ledger even when the visible quote shows only one representative sentence. Name the conflicting or qualifier-dropping locations in `Concern`.
 

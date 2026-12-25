@@ -492,6 +492,44 @@ def evidence_text(row: dict[str, Any]) -> str:
     raise ValueError(f"{context}.evidence has no displayable content or checked absence scope")
 
 
+def _is_absence(evidence: Any) -> bool:
+    return isinstance(evidence, dict) and (
+        evidence.get("type") == "absence_scope"
+        or evidence.get("representation") == "checked_absence"
+    )
+
+
+def absence_search_note(row: dict[str, Any]) -> str:
+    """Say where the reviewer looked and for what, so an author can check an omission."""
+    probe = row.get("absence_probe")
+    if not isinstance(probe, dict):
+        return ""
+    displayed = display_evidence(row)
+    scopes = list(dict.fromkeys(
+        " ".join(str(evidence["scope_checked"]).split())
+        for evidence in row.get("evidence", [])
+        if _is_absence(evidence)
+        and isinstance(evidence.get("scope_checked"), str)
+        and evidence["scope_checked"].strip()
+        # An absence without its own wording already prints its scope.
+        and not (evidence is displayed and not str(evidence.get("content") or "").strip())
+    ))
+    sentences = [_sentence("Checked: " + "; ".join(scopes))] if scopes else []
+    terms = [str(term).strip() for term in probe.get("terms") or []]
+    named = " ".join(scopes).casefold()
+    if any(term.casefold() not in named for term in terms):
+        sentences.append("Searched for: " + ", ".join(f"“{term}”" for term in terms) + ".")
+    images = [
+        str(check.get("exhibit")).strip()
+        for check in probe.get("image_checks") or [] if isinstance(check, dict)
+    ]
+    if images:
+        sentences.append("Read on the page image: " + ", ".join(images) + ".")
+    note = " ".join(sentences)
+    assert_author_facing_markdown_safe(note, f"{finding_context(row)} search note")
+    return note
+
+
 def quote(value: str) -> str:
     return "\n".join("> " + line if line else ">" for line in value.splitlines())
 
@@ -667,6 +705,7 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
     )
     if not concern:
         raise ValueError(f"{context} must provide why_it_matters or reader_effect")
+    search_note = absence_search_note(row)
     lines = [
         f"### {number}. {heading_location(location)}: {title}",
         f"<!-- finding_id: {finding_id} -->",
@@ -675,6 +714,7 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
         "",
         "**Relevant text**:",
         relevant_evidence(row),
+        *(["", search_note] if search_note else []),
         "",
         f"**Concern**: {concern}",
         "",
@@ -1009,7 +1049,7 @@ def _markdown_label(value: str) -> str:
 
 def _sentence(value: Any) -> str:
     text = " ".join(str(value or "").split()).strip()
-    if text and not text.endswith((".", "?", "!")):
+    if text and not re.search(r"[.?!][”’\"')]*$", text):
         text += "."
     return text
 

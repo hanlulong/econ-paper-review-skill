@@ -22,11 +22,13 @@ from safe_io import (  # noqa: E402
     strict_json_load,
     strict_json_loads,
 )
+from query_source import SourceQuery, location_key  # noqa: E402
 from trust_spine import pdf_sources, validate_trust_spine  # noqa: E402
 from generate_verification import render as render_verification  # noqa: E402
 from generate_coverage import render as render_coverage  # noqa: E402
 from generate_sources import render as render_sources  # noqa: E402
 from generate_reports import (  # noqa: E402
+    absence_search_note,
     contribution_comparison_lines,
     reader_facing_locator,
     render_current_writing_report,
@@ -1864,6 +1866,87 @@ def validate_finding(item: Any, index: int, errors: list[str]) -> str | None:
     return finding_id
 
 
+def predates_absence_probe(review_dir: Path, run: dict[str, Any]) -> bool:
+    """Whether a release before 0.4.0 finalized this package.
+
+    Those packages could not record a search, so they stay valid without one.
+    """
+    if not (review_dir / "finalization.json").exists():
+        return False
+    provenance = run.get("provenance")
+    versions = provenance.get("package_versions") if isinstance(provenance, dict) else None
+    recorded = versions.get("econ-review") if isinstance(versions, dict) else None
+    numbers = re.match(r"(\d+)\.(\d+)", str(recorded or ""))
+    return numbers is None or (int(numbers.group(1)), int(numbers.group(2))) < (0, 4)
+
+
+def validate_absence_probes(
+    review_dir: Path, active: list[dict[str, Any]], errors: list[str],
+) -> None:
+    """Rerun the search behind each finding that says the paper leaves something out.
+
+    A term that turns up is not a failure. A place that mentions it and that the
+    reviewer has not explained is, because it may hold the "missing" passage.
+    """
+    source_query: SourceQuery | None = None
+    for finding in active:
+        rows = [
+            evidence for evidence in finding.get("evidence", [])
+            if isinstance(evidence, dict)
+            and (
+                evidence.get("type") == "absence_scope"
+                or evidence.get("representation") == "checked_absence"
+            )
+        ]
+        if not rows:
+            continue
+        finding_id = finding.get("id")
+        if any(len(str(row.get("scope_checked") or "").split()) < 2 for row in rows):
+            errors.append(
+                f"finding {finding_id} says the paper leaves something out; scope_checked must name "
+                "the sections, notes, exhibits, and appendix parts read, because the report prints it"
+            )
+        probe = finding.get("absence_probe")
+        if not isinstance(probe, dict) or not (probe.get("terms") or probe.get("image_checks")):
+            errors.append(
+                f"finding {finding_id} says the paper leaves something out but records no search. Run "
+                "`query_source.py REVIEW_DIR absence TERM TERM ...` with a synonym or notation variant, "
+                "then add absence_probe with the terms and a reason for the places listed. For an "
+                "exhibit that exists only as an image, add absence_probe.image_checks instead"
+            )
+            continue
+        terms = [term for term in probe.get("terms") or [] if isinstance(term, str) and term.strip()]
+        if not terms:
+            continue
+        try:
+            source_query = source_query or SourceQuery(review_dir)
+            groups, _unsearched = source_query.absence_hits(terms)
+        except (OSError, UnicodeError, ValueError) as exc:
+            errors.append(f"finding {finding_id} absence search could not run: {exc}")
+            continue
+        explained = {
+            location_key(location)
+            for entry in probe.get("explained") or [] if isinstance(entry, dict)
+            for location in entry.get("locations") or [] if isinstance(location, str)
+        }
+        open_groups = [
+            group for group in groups if location_key(group["location"]) not in explained
+        ]
+        if open_groups:
+            shown = "; ".join(
+                f"{group['location']} ({', '.join(group['terms'])}): "
+                + " / ".join(f"“{example}”" for example in group["examples"])
+                for group in open_groups[:6]
+            )
+            more = f"; and {len(open_groups) - 6} more" if len(open_groups) > 6 else ""
+            errors.append(
+                f"finding {finding_id} says the paper leaves something out, but its search terms appear "
+                f"in {len(open_groups)} place(s) it does not explain: {shown}{more}. Read them. If one "
+                "answers the point, drop or narrow the finding; otherwise add the locations and one "
+                "reason to absence_probe.explained"
+            )
+
+
 def check_required_sections(
     text: str,
     file_label: str,
@@ -2791,6 +2874,17 @@ def validate_comment_section_v3(
             (evidence for evidence in evidence_rows if evidence.get("id") == display_id),
             evidence_rows[0] if evidence_rows else {},
         )
+        try:
+            search_note = absence_search_note(finding) if finding else ""
+        except ValueError as exc:
+            errors.append(str(exc))
+            search_note = ""
+        if search_note:
+            if not evidence_block.endswith(search_note):
+                errors.append(
+                    f"detailed comment {block_index} omits where {finding_id} was searched for"
+                )
+            evidence_block = evidence_block.removesuffix(search_note).rstrip()
         representation = displayed.get("representation")
         derived_note = representation in {
             "reviewer_observation",
@@ -3397,6 +3491,13 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
         required_current=v4 and strict_v4_audits,
     )
     validate_quick_exhibit_boundaries(review_dir, run, errors)
+    # A finalized package passed this check in its own preflight and its receipt
+    # protects the result, so a later search rule never reopens it.
+    if v4 and (
+        not predates_absence_probe(review_dir, run) if strict_complete
+        else completion_requested and not finalization_path_for_contract.exists()
+    ):
+        validate_absence_probes(review_dir, active, errors)
     if run.get("prior_round") is not None:
         errors.extend(validate_round_reconciliation(review_dir, run, ledger))
     if split_contract:
