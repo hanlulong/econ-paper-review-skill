@@ -1013,7 +1013,13 @@ def comment_list(numbers: list[int]) -> str:
 
 
 # Repairs whose outcome is not known yet. A critical error may also overturn a result.
-_OPEN_REPAIRS = frozenset({"additional_analysis", "new_evidence", "redesign", "unclear", "no_clear_fix"})
+_NEW_WORK = frozenset({"additional_analysis", "new_evidence", "redesign"})
+_OPEN_REPAIRS = _NEW_WORK | {"unclear", "no_clear_fix"}
+
+
+def only_contribution(rows: list[dict[str, Any]]) -> bool:
+    """Say whether every comment is about what the paper adds, and none about its results."""
+    return bool(rows) and all(row.get("critique_basis") == "contribution_or_positioning" for row in rows)
 
 
 def principal_finding_ids(synthesis: dict[str, Any]) -> set[str]:
@@ -1028,7 +1034,7 @@ def settle_first(ledger: dict[str, Any], synthesis: dict[str, Any]) -> set[str]:
 
     Their repair can change the results: it needs new work, it corrects an error
     behind a principal concern, or another critical or major comment waits for it.
-    A comment on the contribution or its positioning leaves the results as they are.
+    A comment on the contribution leaves the results as they are, unless it asks for new work.
     """
     rows = {
         str(row.get("id")): row for row in active_rows(ledger, "substance")
@@ -1039,7 +1045,9 @@ def settle_first(ledger: dict[str, Any], synthesis: dict[str, Any]) -> set[str]:
     for finding_id, row in rows.items():
         fix = row.get("fix") or {}
         first.update(set(fix.get("dependencies") or []) & set(rows))
-        if row.get("critique_basis") != "contribution_or_positioning" and (
+        if row.get("repairability") in _NEW_WORK:
+            first.add(finding_id)
+        elif not only_contribution([row]) and (
             row.get("repairability") in _OPEN_REPAIRS
             or (row.get("severity") == "critical" and row.get("repairability") != "claim_narrowing")
             or (fix.get("strategy") == "correct_error" and finding_id in principal)
@@ -1089,7 +1097,10 @@ def linked_rows(ledger: dict[str, Any], concerns: list[dict[str, Any]]) -> list[
 
 def corrected_outcome(ledger: dict[str, Any], concerns: list[dict[str, Any]]) -> str:
     """Warn that correcting an error does not promise the result that the paper reports."""
-    serious = any(row.get("severity") in {"critical", "major"} for row in linked_rows(ledger, concerns))
+    serious = any(
+        row.get("severity") in {"critical", "major"} and not only_contribution([row])
+        for row in linked_rows(ledger, concerns)
+    )
     return ", but the conclusion may have to change" if serious else ""
 
 
@@ -1174,6 +1185,7 @@ def technical_verdict(
     The author still needs the answer, and the principal concerns hold it. A
     major comment that the author set aside is no longer a concern of this
     review, but the paper may still contain the problem, so the verdict says so.
+    A comment on the contribution alone does not put the main claim in doubt.
     """
     left_out = set_aside_phrase(set_aside)
     raw_concerns = synthesis.get("principal_concerns")
@@ -1190,7 +1202,16 @@ def technical_verdict(
         comments = active_rows(ledger, "substance") + active_rows(ledger, "writing")
         return verdict, "The comments ask for smaller corrections." if comments else ""
     decisive = [row for row in concerns if row.get("decision_effect") == "potentially_dispositive"]
-    verdict = "The main claim is not yet supported." if decisive else "The main claim is not yet fully supported."
+    named = principal_finding_ids(synthesis) | set(synthesis.get("other_major_finding_ids") or [])
+    if only_contribution([row for row in active_rows(ledger, "substance") if row.get("id") in named]):
+        verdict = (
+            "The main concern is what the paper adds, not whether its main claim holds." if len(concerns) == 1
+            else "The main concerns are about what the paper adds, not whether its main claim holds."
+        )
+    elif all(only_contribution(linked_rows(ledger, [row])) for row in decisive):
+        verdict = "The main claim is not yet fully supported."
+    else:
+        verdict = "The main claim is not yet supported."
     decisive = decisive or concerns
     order = list(REPAIR_SENTENCES)
     heavier = [row for row in decisive if row.get("repairability") != "claim_narrowing"]
