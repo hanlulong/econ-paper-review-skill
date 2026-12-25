@@ -519,18 +519,16 @@ class LaterRoundTests(unittest.TestCase):
         self.assertIn("closed_findings omits comments closed in an earlier round: LOGIC-01", errors)
 
     def test_a_closed_comment_keeps_its_severity_and_title(self) -> None:
+        # The third round is the first to carry LOGIC-01, and the start command records how it was closed.
         package = self.copy(3)
         reconciliation = read(package / LEDGER)
-        # A fourth round carries the row of the third.
-        write(package / RECONCILE.PRIOR_RECONCILIATION_JSON, {
-            **reconciliation, "records": [],
-            "closed_findings": [{**reconciliation["closed_findings"][0], "severity": "minor", "title": "A typo in Table 1"}],
-        })
+        reconciliation["closed_findings"][0].update(severity="critical", title="The whole model is wrong")
+        write(package / LEDGER, reconciliation)
         current = {row["id"] for row in read(package / "findings.json")["findings"]}
         errors = RECONCILE._closed_finding_errors(package, reconciliation, current)
         self.assertEqual(2, len(errors), errors)
-        self.assertIn("closed_findings changes the severity of LOGIC-01 from 'minor' to 'major'", errors[0])
-        self.assertIn("closed_findings changes the title of LOGIC-01 from 'A typo in Table 1'", errors[1])
+        self.assertIn("closed_findings changes the severity of LOGIC-01 from 'major' to 'critical'", errors[0])
+        self.assertIn("closed_findings changes the title of LOGIC-01", errors[1])
 
     def test_a_comment_repaired_after_it_was_set_aside_can_be_resolved(self) -> None:
         # In the round that follows the decision, and in a later one.

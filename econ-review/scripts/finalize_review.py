@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from safe_io import (  # noqa: E402
@@ -468,8 +468,11 @@ def wording_notes(review_dir: Path) -> list[str]:
                 "the limit changes what the author should do"
             )
         run = load_object(review_dir / "run.json")
-        notes.extend(posture_notes(run, load_object(review_dir / "synthesis.json")))
         set_aside = set_aside_comments(review_dir, run)
+        notes.extend(posture_notes(
+            run, load_object(review_dir / "synthesis.json"),
+            ledger.get("findings") or [], set_aside.values(),
+        ))
         writing, external = (
             load_object(path) if path.is_file() else {}
             for path in (review_dir / "evidence/writing.json", review_dir / "evidence/external-sources.json")
@@ -520,10 +523,29 @@ def replacement_notes(comments: list[dict[str, Any]], writing: dict[str, Any]) -
     return list(dict.fromkeys(notes))
 
 
-def posture_notes(run: dict[str, Any], synthesis: dict[str, Any]) -> list[str]:
+def posture_notes(
+    run: dict[str, Any], synthesis: dict[str, Any],
+    findings: Iterable[dict[str, Any]] = (), set_aside: Iterable[dict[str, Any]] = (),
+) -> list[str]:
     """Point to a recommendation that its own grounds may not support."""
 
     posture = synthesis.get("review_posture")
+    weighty = {"critical", "major"}
+    if posture == "accept" and any(row.get("severity") in weighty for row in set_aside):
+        return [
+            "synthesis recommends Accept, but the author set aside a critical or major comment; if the paper still "
+            "has that problem, say in posture_rationale why the recommendation holds, or change it"
+        ]
+    severities = {row.get("id"): row.get("severity") for row in findings}
+    grounds = {
+        severities.get(finding_id) for row in synthesis.get("principal_concerns") or []
+        for finding_id in row.get("finding_ids") or []
+    }
+    if posture == "reject" and grounds and not grounds & weighty:
+        return [
+            "synthesis recommends Reject, but no comment behind its principal concerns is critical or major; "
+            "correct the severities or the recommendation"
+        ]
     repairs = {row.get("repairability") for row in synthesis.get("principal_concerns") or []}
     if posture == "reject" and repairs and repairs <= {"within_current_design", "claim_narrowing"}:
         return [

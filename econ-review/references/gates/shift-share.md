@@ -62,7 +62,7 @@ If a material fact is missing from the data section and appendix, classify the j
 
 ### EX-05 — Clustering in examiner designs
 
-**Trigger:** the headline's precision depends on the level of clustering. Current guidance treats case assignment as the source of chance and clusters at its level, such as a shift or a day, not on the examiner. If each case had its own random draw within an office and month, no clustering is needed: those cells are controls, not clusters. With a fixed rotation, ask whether the order of cases could line up with it. A coarser level needs a reason, such as doubt that draws were independent, or effects that differ by office when the claim goes beyond those studied. Many papers cluster on the examiner, and theory with many examiners is incomplete, so offer this as a suggestion, not as an error.
+**Trigger:** the headline's precision depends on the level of clustering. Current guidance treats case assignment as the source of chance and clusters at its level, such as a shift or a day, not on the examiner. If each case had its own random draw within an office and month, no clustering is needed: those cells are controls, not clusters. With a fixed rotation, ask whether the order of cases could line up with it. A coarser level needs a reason, such as doubt that draws were independent, or effects that differ by office when the offices were drawn to stand for others. Many papers cluster on the examiner, and theory with many examiners is incomplete, so offer this as a suggestion, not as an error.
 
 ## Do not overclaim
 

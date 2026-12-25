@@ -101,14 +101,15 @@ class DesignLensTests(unittest.TestCase):
         }
         spares = {
             "LP-01": ("ask for them in a minor comment at most",),
-            "LP-05": ("Persistence alone is not enough", "usually needs them less, unless its volatility persists",
+            "LP-05": ("Persistence alone is not enough", "usually needs them less",
                       "HAC errors already reported are not an error"),
             "LP-06": ("A constant threshold does not raise this point",),
             "LP-07": ("Leaving the main outcome unrestricted is not a defect", "only when the band is of this kind"),
             "LP-08": ("clearly labelled 68 percent band is not a finding", "so do not assume the direction",
                       "needs neither if every confidence interval there is on that side of zero"),
             # For equal-sized pairs, CR2 gives the paired standard error. With group sizes 7, 1, 1 and 1 it is too small.
-            "RCT-02": ("are usually sound; CR2 and the bootstrap can still fail if one group dominates its stratum",),
+            "RCT-02": ("are usually sound; CR2 and the bootstrap can still fail if one group dominates its stratum",
+                       "with pairs the jackknife is much too wide",),
             "SC-05": ("ask for that wording, not for another test", "every possible set of units) was equally likely"),
             # A realized average of zero can hide opposite period means.
             "SS-02": ("unless the expected shock is zero in every period", "With few, randomization inference can work"),
@@ -144,7 +145,8 @@ class DesignLensTests(unittest.TestCase):
             # Model-based: shared shocks matter through the regressor unless fixed effects absorb them.
             "whether regressor times error is correlated across units",
             "usually cause that only if the regressor also moves together within the group, and not if fixed effects absorb them",
-            "An effect that varies across groups causes it too, if the claim reaches beyond those observed",
+            # A trial in chosen villages must not be told to cluster on the village because effects could vary.
+            "but only if the groups are a sample and the claim covers the ones not drawn",
             # Ordinary panels: the views share a minimum and can differ above it.
             "When treatment lasts, as in most panels, both views support the same minimum",
             "a lasting state policy calls for the state, not the state-year",

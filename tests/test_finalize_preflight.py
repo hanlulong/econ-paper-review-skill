@@ -809,6 +809,15 @@ class FailingStateTests(PreflightTestCase):
         self.assertIn("records no recommendation", " ".join(notes(named, synthesis("not_assessed", "redesign"))))
         self.assertEqual(notes(unnamed, synthesis("not_assessed", "redesign")), [])
 
+        minor, major = ([{"id": "DATA-01", "severity": severity}] for severity in ("minor", "major"))
+        rejected = {"review_posture": "reject", "principal_concerns": [
+            {"repairability": "redesign", "finding_ids": ["DATA-01"]},
+        ]}
+        self.assertIn("no comment behind its principal concerns is critical or major", " ".join(notes(named, rejected, minor)))
+        self.assertEqual(notes(named, rejected, major), [])
+        self.assertIn("the author set aside a critical or major comment", " ".join(notes(named, synthesis("accept"), [], major)))
+        self.assertEqual(notes(named, synthesis("accept"), [], minor), [])
+
     def test_preflight_points_to_repeated_repair_text_without_failing(self) -> None:
         def edit(ledger: dict) -> None:
             first, second = ledger["findings"]

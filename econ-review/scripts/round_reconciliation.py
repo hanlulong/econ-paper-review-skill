@@ -40,6 +40,7 @@ RECONCILIATION_JSON = "evidence/round-reconciliation.json"
 RECONCILIATION_MD = "evidence/round-reconciliation.md"
 PRIOR_ROUND_DIR = "evidence/prior-round"
 PRIOR_RECONCILIATION_JSON = f"{PRIOR_ROUND_DIR}/round-reconciliation.json"
+PRIOR_CLOSED_JSON = f"{PRIOR_ROUND_DIR}/closed-findings.json"  # As the last round left them; written by --start.
 MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024
 ACTIVE_SEVERITIES = frozenset({"critical", "major", "minor", "info"})
 EXCLUSION_DISPOSITIONS = frozenset({"not_relevant", "not_addressable"})
@@ -346,6 +347,13 @@ def _closed_finding_errors(
             return errors + schema_errors
         expected = closures(earlier)
         recorded = {row["finding_id"]: row for row in earlier.get("closed_findings", [])}
+    if (review_dir / PRIOR_CLOSED_JSON).exists():
+        # The earlier ledger names a comment closed in that round, but not its severity and title.
+        snapshot, _, _ = _load_package_json(review_dir, PRIOR_CLOSED_JSON, "comments closed in earlier rounds", errors)
+        recorded.update({
+            row["finding_id"]: row for row in (snapshot or {}).get("closed_findings") or []
+            if isinstance(row, dict) and {"finding_id", "severity", "title"} <= row.keys()
+        })
     if missing := sorted(set(expected) - set(closed)):
         errors.append("closed_findings omits comments closed in an earlier round: " + ", ".join(missing))
     if unknown := sorted(set(closed) - set(expected)):
@@ -360,7 +368,7 @@ def _closed_finding_errors(
             if row[field] != before[field]:
                 errors.append(
                     f"closed_findings changes the {field} of {row['finding_id']} from {before[field]!r} "
-                    f"to {row[field]!r}; keep what {PRIOR_RECONCILIATION_JSON} records"
+                    f"to {row[field]!r}; keep what the earlier round recorded"
                 )
     for finding_id in sorted(set(closed) & set(expected)):
         # The author may repair a comment after setting it aside.
@@ -1167,6 +1175,10 @@ def start_round(review_dir: Path, finished_review: Path) -> dict[str, Any]:
             }
             for finding_id, outcome in closures(earlier).items()
         ]
+        if closed:
+            copies["closed-findings.json"] = (
+                json.dumps({"closed_findings": closed}, ensure_ascii=False, indent=2) + "\n"
+            ).encode("utf-8")
 
     target.mkdir(parents=True, exist_ok=True)
     for name, raw in copies.items():

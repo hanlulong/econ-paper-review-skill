@@ -67,7 +67,11 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - A quick review says so under the report title, and says when the writing was
   not checked.
 - A new review cannot recommend Accept while a critical or major comment is
-  open, or Reject without a principal concern.
+  open, or Reject without a principal concern. In a later round, a Reject may
+  instead rest on a critical or major comment that you set aside; the report
+  names it.
+- When the only main concern is what the paper adds, the report no longer says
+  that its main claim is not supported.
 - In the PDF, significance stars, text after "<", dollar ranges, links and
   quotations print as written. Long formulas, commands and addresses break across
   lines, and a comment's issue, quotation and first lines of explanation stay on
@@ -104,6 +108,8 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - Corrected guidance for difference-in-differences, instrumental variables,
   regression discontinuity, clustering, and sensitivity to omitted variables.
   Points on which econometricians disagree are described that way.
+- The advice on the level of clustering covers both the design-based and the
+  model-based view, and gives the minimum that they share for ordinary panels.
 
 ### PDF papers
 
