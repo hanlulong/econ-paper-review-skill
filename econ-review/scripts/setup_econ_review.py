@@ -1175,7 +1175,7 @@ def pip_failure_reason(output: str) -> str:
     unanswered = seen("(from versions: none)")
     if seen(
         "failed building wheel", "failed to build", "metadata-generation-failed",
-        "subprocess-exited-with-error",
+        "subprocess-exited-with-error", "require a different python version",
     ) or (seen("no matching distribution found") and not unanswered):
         return (
             "A package has no ready-made version for this Python and system. Python 3.12 to 3.14 from "

@@ -2143,7 +2143,7 @@ class ManagedInstallerTests(unittest.TestCase):
             self.assertFalse((project / ".agents").exists())
 
     def test_pip_failures_are_classified_in_fixed_words(self) -> None:
-        # Fragments copied from pip 23.2.1 and 26.3.1, except the last three.
+        # Fragments copied from pip 23.2.1 and 26.3.1, except the last four.
         unanswered = (
             "ERROR: Could not find a version that satisfies the requirement jsonschema (from versions: none)\n"
             "ERROR: No matching distribution found for jsonschema\n"
@@ -2163,6 +2163,9 @@ class ManagedInstallerTests(unittest.TestCase):
             ("ERROR: Could not find a version that satisfies the requirement jsonschema==999 "
              "(from versions: 4.25.1, 4.26.0)\nERROR: No matching distribution found for jsonschema==999\n",
              "no ready-made version"),
+            # The index answered, but every version needs a newer Python.
+            ("ERROR: Ignored the following versions that require a different python version: "
+             "13.0.0 Requires-Python >=3.11\n" + unanswered, "no ready-made version"),
             # A retry that recovered is not the cause when a build then fails.
             ("WARNING: Retrying after connection broken by 'ReadTimeoutError'\n"
              "error: subprocess-exited-with-error\nERROR: Failed building wheel for cryptography\n",
