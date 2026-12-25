@@ -38,6 +38,7 @@ from generate_reports import (  # noqa: E402
     detail_block,
     repair_overlap,
 )
+from round_reconciliation import printed_writing_audit, set_aside_comments  # noqa: E402
 from trust_spine import pdf_sources, validate_pdf_ingestions  # noqa: E402
 from validate_review import crash_errors, unusable_file_errors, validate_review  # noqa: E402
 from review_timing import STATE_NAME as TIMING_STATE_NAME, finish_delivery_for_finalizer  # noqa: E402
@@ -133,6 +134,10 @@ def run_generators(review_dir: Path, *, check: bool, renderer: str = "auto") -> 
         if result.returncode:
             detail = result.stderr.strip() or result.stdout.strip()
             raise ValueError(f"{script.name} failed: {detail}")
+        if not check:  # Such as characters that the fonts of the PDF lack.
+            for line in result.stdout.splitlines():
+                if line.startswith("note: "):
+                    print(line, flush=True)
 
 
 def artifact_hashes(review_dir: Path) -> dict[str, str]:
@@ -462,12 +467,57 @@ def wording_notes(review_dir: Path) -> list[str]:
                 f"\"it shows X; it does not show Y\" ({', '.join(refrain)}); keep it only where "
                 "the limit changes what the author should do"
             )
-        notes.extend(posture_notes(
-            load_object(review_dir / "run.json"), load_object(review_dir / "synthesis.json"),
-        ))
+        run = load_object(review_dir / "run.json")
+        notes.extend(posture_notes(run, load_object(review_dir / "synthesis.json")))
+        set_aside = set_aside_comments(review_dir, run)
+        writing, external = (
+            load_object(path) if path.is_file() else {}
+            for path in (review_dir / "evidence/writing.json", review_dir / "evidence/external-sources.json")
+        )
+        notes.extend(replacement_notes(comments, printed_writing_audit(writing, set_aside)))
+        for claim in (external.get("frontier_audit") or {}).get("claim_assessments") or []:
+            cited = claim.get("finding_ids") or []
+            hidden = [value for value in cited if value in set_aside]
+            if hidden and len(hidden) < len(cited):
+                notes.append(
+                    f"literature claim {claim.get('id')} names {', '.join(hidden)}, which the author set aside, and "
+                    "an open comment, so the report still prints its requests; leave in recommended_change only "
+                    "what the open comment asks for"
+                )
     except (AttributeError, OSError, TypeError, ValueError):
         pass  # The preflight errors name what cannot be read.
     return notes
+
+
+def replacement_notes(comments: list[dict[str, Any]], writing: dict[str, Any]) -> list[str]:
+    """Point to one manuscript passage for which the review offers two different texts."""
+
+    def plain(text: Any) -> str:
+        return " ".join(str(text or "").replace("$", "").replace("−", "-").split()).casefold()
+
+    patches = [(row.get("id"), (row.get("fix") or {}).get("patch") or {}) for row in comments]
+    offers = [(finding_id, patch.get("before"), patch.get("after")) for finding_id, patch in patches]
+    offers += [
+        ("/".join(row.get("finding_ids") or [str(row.get("id"))]), place.get("quote"), place.get("correction"))
+        for row in writing.get("mechanics") or [] for place in row.get("occurrences") or []
+    ]
+    notes: list[str] = []
+    for index, (first, before, after) in enumerate(offers):
+        for second, other_before, other_after in offers[index + 1:]:
+            (short, short_after), (long, long_after) = sorted(
+                ((plain(before), plain(after)), (plain(other_before), plain(other_after))),
+                key=lambda pair: len(pair[0]),
+            )
+            # A shorter excerpt could stand in several places of the manuscript.
+            if len(short.split()) < 3 or short not in long:
+                continue
+            if (short_after != long_after) if short == long else (short_after not in long_after):
+                passage = " ".join(str(before if plain(before) == short else other_before).split())
+                notes.append(
+                    f"{first if first == second else f'{first} and {second}'}: the review offers two different "
+                    f"texts for '{passage if len(passage) <= 80 else passage[:77] + '...'}'; keep one"
+                )
+    return list(dict.fromkeys(notes))
 
 
 def posture_notes(run: dict[str, Any], synthesis: dict[str, Any]) -> list[str]:
@@ -750,9 +800,14 @@ def finalize(review_dir: Path, *, renderer: str = "auto", all_errors: bool = Fal
         binary_commit_paths = ["paper-review.pdf"]
         if (staged / profile_relative).exists():
             binary_commit_paths.append(profile_relative)
+        # A quick review loses its editing report with its last editing comment.
+        dropped_paths = [
+            relative for relative in (profile_relative, "editing-comments.md") if not (staged / relative).exists()
+        ]
         rollback_paths = list(dict.fromkeys(
             text_commit_paths
             + binary_commit_paths
+            + dropped_paths
             + [profile_relative, "finalization.json", TIMING_STATE_NAME]
         ))
         previous = {
@@ -765,10 +820,10 @@ def finalize(review_dir: Path, *, renderer: str = "auto", all_errors: bool = Fal
                 atomic_write_text(review_dir, relative, (staged / relative).read_text(encoding="utf-8"))
             for relative in binary_commit_paths:
                 atomic_write_bytes(review_dir, relative, safe_read_bytes(staged, relative))
-            if profile_relative not in binary_commit_paths:
-                stale_profile = review_dir / profile_relative
-                if stale_profile.exists() and not stale_profile.is_symlink():
-                    stale_profile.unlink()
+            for relative in dropped_paths:
+                stale = review_dir / relative
+                if stale.exists() and not stale.is_symlink():
+                    stale.unlink()
             timing_state = review_dir / TIMING_STATE_NAME
             if timing_completed and timing_state.exists():
                 timing_state.unlink()

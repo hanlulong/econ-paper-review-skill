@@ -41,7 +41,7 @@ try:
     import reportlab
     from reportlab import rl_config
     from reportlab.lib import colors
-    from reportlab.lib.enums import TA_CENTER, TA_LEFT
+    from reportlab.lib.enums import TA_LEFT
     from reportlab.lib.pagesizes import A4, LETTER
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
@@ -52,7 +52,6 @@ try:
         CondPageBreak,
         Flowable,
         Frame,
-        KeepTogether,
         ListFlowable,
         ListItem,
         PageBreak,
@@ -776,36 +775,6 @@ def markdown_flowables(
             index += 1
         paragraph_from(paragraph_lines)
     return flowables
-
-
-def _plain_summary(markdown: str, limit: int = 560) -> str:
-    clean = NAVIGATION_BLOCK.sub("", markdown)
-    clean = HTML_COMMENT.sub("", clean)
-    assessment = re.search(
-        r"^## Overall assessment\s*$\s*(.+?)(?=\n\s*\n|\n## |\Z)",
-        clean,
-        re.MULTILINE | re.DOTALL,
-    )
-    if assessment:
-        candidate = " ".join(
-            line.strip(" >#*`\t") for line in assessment.group(1).splitlines()
-        ).strip()
-        candidate = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", candidate)
-        candidate = re.sub(r"\s+", " ", candidate)
-        if candidate:
-            return candidate if len(candidate) <= limit else candidate[: limit - 1].rsplit(" ", 1)[0] + "..."
-    paragraphs = [
-        " ".join(line.strip(" >#*`\t") for line in block.splitlines()).strip()
-        for block in re.split(r"\n\s*\n", clean)
-    ]
-    for paragraph in paragraphs:
-        if paragraph and not paragraph.lower().startswith((
-            "start here", "referee report", "overall assessment",
-        )):
-            paragraph = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", paragraph)
-            paragraph = re.sub(r"\s+", " ", paragraph)
-            return paragraph if len(paragraph) <= limit else paragraph[: limit - 1].rsplit(" ", 1)[0] + "..."
-    return "A paper review prepared to support a focused revision."
 
 
 def _plausible_paper_title(value: str) -> str | None:

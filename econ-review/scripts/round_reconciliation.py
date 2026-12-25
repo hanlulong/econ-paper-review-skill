@@ -279,7 +279,9 @@ def printed_literature(external: dict[str, Any], set_aside: Iterable[str]) -> di
     def printed(screening: Any) -> Any:
         claim_ids = screening.get("claim_ids") if isinstance(screening, dict) else None
         cited = set().union(*(comments.get(value, set()) for value in claim_ids or []))
-        return {**screening, "recommended_change": None} if cited and cited <= hidden else screening
+        if not cited or not cited <= hidden:
+            return screening
+        return {**screening, "recommended_change": None, "recommended_actions": []}
 
     screenings = [printed(row) for row in audit.get("candidate_screening") or []]
     return {**external, "frontier_audit": {**audit, "candidate_screening": screenings}}

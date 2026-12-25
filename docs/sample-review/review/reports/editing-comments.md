@@ -26,9 +26,7 @@ The synthetic manuscript is concise and readable. One objective subject-verb agr
 
 The paper uses its terms for the equilibrium and the boundary case consistently. No symbol or term needs to change.
 
-| Object | Status | Preferred form | Variants checked | Locations checked | Related comments |
-|---|---|---|---|---|---|
-| equilibrium action | consistent | equilibrium action | equilibrium action | Complete synthetic manuscript | — |
+Checked and used consistently: equilibrium action.
 
 ## Tables and figures as writing
 
@@ -62,7 +60,7 @@ No costly repetition or conflicting duplicate framing was identified.
 **Relevant text**:
 > The proposition characterize the model's comparative static.
 
-**Concern**: The error appears in the sentence summarizing the main proposition, making a simple copyedit unusually visible. The surrounding prose is otherwise concise and readable. Only this occurrence was found in the supplied manuscript.
+**Concern**: The error appears in the sentence summarizing the main proposition, making a simple copyedit unusually visible. The surrounding prose is otherwise concise and readable.
 
 **Suggestions**: Replace “characterize” with “characterizes.”
 

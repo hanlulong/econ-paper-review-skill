@@ -12,7 +12,7 @@ The main strengths worth preserving are:
 
 ## Recommendation and main grounds
 
-The main claim is not yet supported. The paper can fix the main concern within its present design.
+The main claim is not yet supported. The main concern can be corrected with the data or model in hand, but the conclusion may have to change.
 
 **Recommendation**: Not assessed, because no target journal was named
 

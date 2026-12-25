@@ -254,18 +254,20 @@ Use this structure:
 ```markdown
 # Referee Report
 
+[Only in a quick review, generated: a line that says that it looks for the main problems and, if so, that it did not check the writing.]
+
 ## Overall assessment
 [A cohesive referee narrative: question, design/model, evidence, main answer, verified contribution, specific strengths, and bottom-line credibility judgment.]
 
 ## Recommendation and main grounds
-[Only when the recommendation is Not assessed: two generated sentences that say whether the main claim is supported and whether the paper needs rewording, new analysis, a new solution, or more.]
+[Only when the recommendation is Not assessed, generated: whether the main claim is supported, and whether the paper must narrow its claim, needs new analysis or a new solution, or both.]
 
 **Recommendation**: [Reject / Weak R&R / Strong R&R / Accept / Not assessed, because no target journal was named]
 
 [Explain why the assessment follows, what is repairable, and what observable revision would change it.]
 
 ## Issues that could prevent publication
-[Generated: one line that says which issues need rewording, new analysis, new evidence, or another design.]
+[Generated: one line that says which issues can be met by a narrower claim, can be corrected, or need new analysis, new evidence, or another design. Where a narrower claim has to wait for other comments on the same issue, it names them.]
 
 ### 1. [Principal concern title]
 <!-- principal_concern_id: PC-01 -->
@@ -273,7 +275,7 @@ Use this structure:
 [State the claim, evidence delivered, exact gap, and decision consequence. The generator closes with the upgrade condition, so write it as an instruction to the author, and "See Comments 1, 2 and 9." Keep stable links in hidden metadata.]
 
 ## Other major issues
-- **Comment 7: [title].** [What the repair would achieve: `fix.publishability`, not the Issue or the Concern.]
+- **Comment 7:** [Title.]
 
 [Generated: first every posture-material finding not already grouped above, then every other critical or major comment, so the opening reaches all of them.]
 <!-- linked_finding_ids: LOGIC-02, EMP-01 -->
@@ -282,7 +284,7 @@ Use this structure:
 [State which links in the central claim-evidence-warrant chain are convincing, which remain provisional, and the smallest concrete changes that would make the argument persuasive.]
 
 ## Closest literature and key differences
-[Include only when verified public comparators materially affect contribution framing. State the bottom-line contribution judgment; explain what each distinct prior work does, the meaningful difference, whether the manuscript's claim is convincing, and the minimum fair reframing. Mention each intellectual work once even when it bears on several claims or has several versions. The generator also names here any checked study that contradicts a claim and any work that could not be read.]
+[Include only when verified public comparators materially affect contribution framing. State the bottom-line contribution judgment; explain what each distinct prior work does, the meaningful difference, whether the manuscript's claim is convincing, and the minimum fair reframing. Mention each intellectual work once even when it bears on several claims or has several versions. The generator prints every supported comparison whose screening asks for a citation or a direct comparison, whatever its `materiality`, and says after the result when only the abstract could be read. It also names here any checked study that contradicts a claim and any work that could not be read.]
 
 ## Detailed Comments (N)
 
@@ -298,6 +300,9 @@ Use this structure:
 **Suggestions**: [Give the minimum concrete repair, explain why it resolves the concern, and add one decisive check only if the broader claim is retained.]
 
 **Status**: [Pending]
+
+## Other works cited
+[Generated: one full reference with its link for each work that a comment uses as evidence and the literature section does not name.]
 ```
 
 The literature section is optional, but its position is fixed when present: after `Is the argument convincing?` and immediately before `Detailed Comments`. Project it from canonical work families, claim assessments, literature comparisons, and candidate screenings. Preserve claim-specific comparison rows internally while deduplicating the author-facing discussion by intellectual work. `fair_restatement` must be substitute-ready manuscript language, while `recommended_change` carries the editing instruction and is printed under the study it concerns. The citation prints the year of the version whose venue and identifiers are recorded (`publication_date`), not the year of its first draft. Use complete referee prose; do not expose source IDs or audit labels, repeat a source by claim, or assemble fragments with stock clauses.
@@ -325,7 +330,7 @@ Set `N` to the actual number of surviving substance-channel comments, normally `
 
 The generator builds `{location}` from the section, exhibit, and page of the displayed evidence. A missing section comes from the anchor or its coverage unit. The generator leaves out an exhibit, numbered section, abstract, introduction, or conclusion that the title already names ("Table 1 reports a mean above the maximum"), unless only a page would be left.
 
-Use the field meanings in [comment-style.md](comment-style.md). `Concern` diagnoses without repeating `Issue`; `Suggestions` starts with the minimum defensible repair and omits recommendation signposting. Keep `fix.what`, `fix.how`, and the full resolution condition distinct in `findings.json`. For critical and major findings, state the paper-specific consequence. `evidence_boundary` stays in the ledger: the generator adds it to `Concern`, and leaves out a closing contrast ("the paper establishes X; it does not establish Y") whose second half the comment already states. For an inherent data limit, say explicitly that the concern is claim scope rather than the data constraint and lead with a no-new-data repair.
+Use the field meanings in [comment-style.md](comment-style.md). `Concern` diagnoses without repeating `Issue`; `Suggestions` starts with the minimum defensible repair and omits recommendation signposting. Keep `fix.what`, `fix.how`, and the full resolution condition distinct in `findings.json`. For critical and major findings, state the paper-specific consequence. `evidence_boundary` stays in the ledger: the generator adds it to the `Concern` of a critical or major substance comment only, and leaves out a closing contrast ("the paper establishes X; it does not establish Y") whose second half the comment already states. For an inherent data limit, say explicitly that the concern is claim scope rather than the data constraint and lead with a no-new-data repair.
 
 Apply the clarity register in [comment-style.md](comment-style.md). Each comment must stand on its own and walk the author through the full chain from evidence to concern to repair. Open with the concrete problem, gloss reviewer-introduced non-obvious acronyms and load-bearing specialist terms, explain what a named diagnostic checks, identify the paper-specific conclusion or object at risk, and explain why the suggested change is sufficient. Use natural, collegial prose; remove machine-like audit narration and compressed shorthand. Merge overlapping repair prose rather than concatenating it. These are semantic requirements; automated lints intentionally cover only high-confidence surface failures.
 
@@ -358,7 +363,7 @@ Full mode requires this separate report. Quick mode creates it only when writing
 [For each relevant section: current job, what works, reader friction, revision direction, and visible related-comment references where useful. Adapt the lens to the paper type.]
 
 ## Terminology, definitions, and notation
-[Canonical terms, treatment/group labels, units, horizons, abbreviations, variables, and cross-reference style.]
+[Canonical terms, treatment/group labels, units, horizons, abbreviations, variables, and cross-reference style. The table lists only the entries that need a change; one sentence names the consistent ones.]
 
 ## Tables and figures as writing
 [Caption self-containment, titles, units, continuation headings, accessibility, and layout. Route scientifically misleading exhibit content to the substance report.]
@@ -408,15 +413,15 @@ Include every active detailed comment exactly once in P0, P1, or P2. No critical
 
 Render the author action as a Markdown task checkbox while retaining a stable finding-ID heading for reconciliation. At the top, say in which order to work through the priority levels that occur, and that a later review compares each revision with its **Done when** condition. Keep Review Desk controls, disposition vocabulary, export filenames, and agent-handoff instructions in the reader landing page and viewer rather than repeating them in the revision plan or PDF. User priority is a planning override and never changes referee severity.
 
-The plan keeps this order strictly. It and the opening of `report.md` name the critical and major comments whose repair can change the results, which the author settles before rewording a number or a claim. Only the opening of `report.md` then names the major comments that are short to fix (`minutes` or `hours`, no prerequisite, no new analysis). The plan gives the main repair and leaves the evidence, the reasons, and the further steps to the comment with the same number. A line without a value is left out.
+The plan keeps this order strictly. It and the opening of `report.md` name the critical and major comments to settle before a number or a claim is reworded: those whose repair can change the results, those that correct an error behind a principal concern, and those that another critical or major comment depends on. So record each real prerequisite in `fix.dependencies`. The plan gives the main repair and leaves the evidence, the reasons, and the further steps to the comment with the same number; its introduction says so once. A line without a value is left out.
 
 For each item include:
 
 - finding ID;
 - `Where`: the displayed location and every readable entry of `related_locations`;
-- `Action`: `minimum_repair`, and the number of the comment that has the remaining steps when `fix.how` adds any. The comment prints `minimum_repair` and then `fix.how`, so a reference in `fix.how` such as "the first option" must point into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
+- `Action`: `minimum_repair`. The comment prints `minimum_repair` and then `fix.how`, so a reference in `fix.how` such as "the first option" must point into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
 - `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it. Keep `fix.patch` null when the right wording depends on a result that is not known yet;
-- `Narrower claim`: `fix.claim_narrowing_alternative`, what the paper could claim instead;
+- `Narrower claim`: `fix.claim_narrowing_alternative`, only where narrowing the claim is the repair (`fix.strategy` is `narrow_claim` or `repairability` is `claim_narrowing`) and the item has no `Replace` line and does not say it in `Action` already;
 - prerequisite items, following the computation: a repair that reports results of a new solution or estimate depends on the item that changes it. An error that can be corrected now has no prerequisite, even if later analysis may change the number again; say so in `fix.how`;
 - estimated effort (`minutes`, `hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
 - decisive completion evidence;
@@ -457,6 +462,6 @@ Any claimed numerical mismatch must link to an auditable recomputation input/out
 
 ## Ship gate
 
-For contract v0.4, invoke the resolved skill Python interpreter with `"$SKILL_ROOT/scripts/finalize_review.py" review/supporting` as the only completion path, using native shell syntax on macOS, Windows, or Linux. Run `finalize_review.py --preflight review/supporting` first. It works on a temporary copy, leaves the package unchanged, and lists the problems it finds at once: ledger errors first, then text that a report cannot carry. The PDF layout is checked last, so a problem there, such as a line that is too wide, can show only when everything else is right. A line that starts with `note:` points to wording that repeats itself or a judgment to check again, and never stops finalization. It does not ask for files that finalization writes itself (`report.md`, `README.md`, `fix-plan.md`, `editing-comments.md`, `review-manifest.json`, `evidence/sources.md`, `evidence/verification.md`, `evidence/coverage.md`, `evidence/round-reconciliation.md`), so never write those by hand. `validate_review.py --strict-complete review/supporting` is for a finished package, because it also expects those files. Finalization sets `status`, `stage_status.delivery`, and, once the verification stage and every active finding have passed, `verification_passed`. Finalization runs the same preflight first, including mode history, occurrence counts, provenance, LF-only UTF-8 canonical text, source trust, and all semantic completion conditions. Only then does it stage a completed run plus generated reports, plan, and PDF; verify source integrity, structured evidence, channel capacities, and deterministic PDF synchronization; reject unsafe paths; validate the staged package; replace each generated artifact atomically; attempt rollback on ordinary failures; and write the hashed finalization receipt last so an interruption cannot leave a receipt-valid partial package. When `run.json.prior_round` is active, it validates the reconciliation JSON and rewrites its Markdown projection before generating the report manifest and PDF, so neither can embed stale round state. When the canonical directory is named `supporting`, it then refreshes the clean parent delivery. Use `--check` and the individual generators or validator to diagnose failures, not to bypass the transaction.
+For contract v0.4, invoke the resolved skill Python interpreter with `"$SKILL_ROOT/scripts/finalize_review.py" review/supporting` as the only completion path, using native shell syntax on macOS, Windows, or Linux. Run `finalize_review.py --preflight review/supporting` first. It works on a temporary copy, leaves the package unchanged, and lists the problems it finds at once: ledger errors first, then text that a report cannot carry. The PDF layout is checked last, so a problem there, such as a line that is too wide, can show only when everything else is right. A line that starts with `note:` points to wording that repeats itself, two different texts for one passage, a character that the PDF cannot show, or a judgment to check again, and never stops finalization. It does not ask for files that finalization writes itself (`report.md`, `README.md`, `fix-plan.md`, `editing-comments.md`, `review-manifest.json`, `evidence/sources.md`, `evidence/verification.md`, `evidence/coverage.md`, `evidence/round-reconciliation.md`), so never write those by hand. `validate_review.py --strict-complete review/supporting` is for a finished package, because it also expects those files. Finalization sets `status`, `stage_status.delivery`, and, once the verification stage and every active finding have passed, `verification_passed`. Finalization runs the same preflight first, including mode history, occurrence counts, provenance, LF-only UTF-8 canonical text, source trust, and all semantic completion conditions. Only then does it stage a completed run plus generated reports, plan, and PDF; verify source integrity, structured evidence, channel capacities, and deterministic PDF synchronization; reject unsafe paths; validate the staged package; replace each generated artifact atomically; attempt rollback on ordinary failures; and write the hashed finalization receipt last so an interruption cannot leave a receipt-valid partial package. When `run.json.prior_round` is active, it validates the reconciliation JSON and rewrites its Markdown projection before generating the report manifest and PDF, so neither can embed stale round state. When the canonical directory is named `supporting`, it then refreshes the clean parent delivery. Use `--check` and the individual generators or validator to diagnose failures, not to bypass the transaction.
 
 Contract v0.3 uses `generate_reports.py --check`, `generate_fix_plan.py --check`, and `validate_review.py`; v0.1/v0.2 use only gates applicable to their archived layouts. Fix every error and do not deliver a nonpassing package as final. Archived v0.3 reports remain structurally valid, but current deterministic generation requires `Issue`, `Relevant text`, `Concern`, `Suggestions`, and `Status`.

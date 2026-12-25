@@ -736,6 +736,7 @@ class ExternalSourcesSemanticsV04Tests(unittest.TestCase):
         audit = payload["frontier_audit"]
         audit["candidate_screening"][0].update({
             "materiality": "adjacent", "disposition": "background", "recommended_change": None,
+            "recommended_actions": ["clarify_difference"],
         })
         comparison = audit["literature_comparisons"][0]
         for relation, named in (("adjacent_contribution", False), ("contradictory_result", True)):
@@ -745,6 +746,50 @@ class ExternalSourcesSemanticsV04Tests(unittest.TestCase):
                 self.assertIs(payload["sources"][0]["title"] in report, named)
         audit["candidate_screening"][0]["disposition"] = "excluded"
         self.assertEqual(REPORTS.contribution_comparison_lines(payload), [])
+
+    def test_report_shows_every_study_that_the_author_is_asked_to_cite_or_compare(self) -> None:
+        payload = valid_semantic_payload()
+        audit = payload["frontier_audit"]
+        title = payload["sources"][0]["title"]
+        audit["literature_comparisons"][0]["relation_type"] = "adjacent_contribution"
+        for action, named in (("add_citation", True), ("compare_directly", True), ("clarify_difference", False)):
+            with self.subTest(action=action):
+                audit["candidate_screening"][0].update({
+                    "materiality": "adjacent", "disposition": "material_adjacent",
+                    "recommended_actions": [action], "recommended_change": "Compare the outsourcing results.",
+                })
+                report = "\n".join(REPORTS.contribution_comparison_lines(payload))
+                self.assertIs(title in report, named)
+                self.assertIs("**Suggested revision:** Compare the outsourcing results." in report, named)
+        # Reports finalized before 0.4.0 left it out and stay valid.
+        audit["candidate_screening"][0]["recommended_actions"] = ["add_citation"]
+        self.assertEqual(REPORTS.contribution_comparison_lines(payload, material_only=True), [])
+        for row in audit["literature_comparisons"]:
+            row["assessment_state"] = "partially_supported"
+        self.assertEqual(REPORTS.contribution_comparison_lines(payload), [])
+
+    def test_works_that_only_a_comment_uses_get_one_full_reference(self) -> None:
+        payload = valid_semantic_payload()
+        payload["frontier_audit"]["candidate_screening"][0]["recommended_change"] = "Cite it."
+        self.second_source(payload, materiality="context", disposition="background")
+        literature = REPORTS.contribution_comparison_lines(payload)
+        ledger = REPORTS.load(FIXTURE / "findings.json")
+        finding = ledger["findings"][0]
+        finding["evidence"] += [
+            {**finding["evidence"][0], "id": f"EVD-WORK-0{index}", "source_record_id": source_id}
+            for index, source_id in enumerate(("EXT-01", "EXT-02", "EXT-02"), start=1)
+        ]
+        works = REPORTS.other_works_cited(payload, ledger["findings"], literature)
+        self.assertEqual(len(works), 1)  # EXT-01 is in the literature section.
+        self.assertIn("[A Second Study](<https://", works[0])
+        self.assertIn("doi:10.1000/second.", works[0])
+        report = REPORTS.render_report(
+            ledger, REPORTS.load(FIXTURE / "synthesis.json"), external_sources=payload,
+        )
+        self.assertTrue(report.endswith(f"**Status**: [Pending]\n\n## Other works cited\n\n{works[0]}\n"), report[-400:])
+        self.assertNotIn("Other works cited", REPORTS.render_report(ledger, REPORTS.load(FIXTURE / "synthesis.json")))
+        # The schema names a missing literature audit. The generator adds no second error.
+        self.assertEqual(REPORTS.other_works_cited({**payload, "frontier_audit": None}, ledger["findings"], []), [])
 
     def unread_source(self, payload: dict, *, result: str = "Broadband lowers the output of small firms.") -> dict:
         """Add a work of which only the abstract was read, with its result; return its screening."""
@@ -777,7 +822,7 @@ class ExternalSourcesSemanticsV04Tests(unittest.TestCase):
         payload = valid_semantic_payload()
         audit = payload["frontier_audit"]
         audit["candidate_screening"][0]["recommended_change"] = "Cite it."
-        note = "This is known from the abstract only."
+        note = "Only the abstract of this study could be read."
         self.assertNotIn(note, "\n".join(REPORTS.contribution_comparison_lines(payload)))
         self.unread_source(payload)["comparison_ids"] = ["LIT-CMP-02"]
         audit["literature_comparisons"].append({
@@ -787,8 +832,9 @@ class ExternalSourcesSemanticsV04Tests(unittest.TestCase):
             "surviving_difference": "It studies another country.",
         })
         report = "\n".join(REPORTS.contribution_comparison_lines(payload))
+        # Directly after the result of the study, "this study" cannot be the paper under review.
         self.assertIn(
-            "The study finds that broadband lowers the output of small firms. It studies another country. " + note, report,
+            f"The study finds that broadband lowers the output of small firms. {note} It studies another country.", report,
         )
         self.assertEqual(report.count("A Second Study"), 1)
         self.assertNotIn("Please", report)

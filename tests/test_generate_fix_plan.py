@@ -157,33 +157,30 @@ class GenerateFixPlanTests(unittest.TestCase):
         expected_closure = MODULE.without_self_reference(first["fix"]["resolved_when"], first["id"])
         self.assertIn(f"- **Done when:** {expected_closure}", output)
 
-    def test_action_gives_the_first_repair_and_points_to_the_comment_for_the_rest(self) -> None:
-        pointer = "See Comment 3 for the rest."
+    def test_action_gives_the_first_repair_and_leaves_the_rest_to_the_comment(self) -> None:
         for what, how, expected in (
-            ("State a tie-breaking rule.", "Revise Proposition 1 and its proof.", f"State a tie-breaking rule. {pointer}"),
+            ("State a tie-breaking rule.", "Revise Proposition 1 and its proof.", "State a tie-breaking rule."),
             # A step that contains the first repair takes its place, as it does in the report.
             ("Revise Proposition 1.", "Revise Proposition 1 and its proof.", "Revise Proposition 1 and its proof."),
             ("Report the clustering level.", "Report the clustering level.", "Report the clustering level."),
             ("", "Cluster by state.", "Cluster by state."),
             # "Table 1" is not contained in "Table 10".
-            ("Correct Table 1.", "Correct Table 10.", f"Correct Table 1. {pointer}"),
+            ("Correct Table 1.", "Correct Table 10.", "Correct Table 1."),
         ):
             with self.subTest(what=what, how=how):
                 fix = {"what": what, "how": how}
-                self.assertEqual(MODULE.combined_action(fix, "SE-01", None, "Comment 3"), expected)
+                self.assertEqual(MODULE.combined_action(fix, "SE-01", None), expected)
         with self.assertRaisesRegex(ValueError, "SE-01"):
             MODULE.combined_action({"what": " ", "how": None}, "SE-01")
 
-    def test_every_step_is_in_the_plan_or_in_the_comment_it_names(self) -> None:
+    def test_every_step_is_in_the_plan_or_in_the_comment(self) -> None:
         def change(row: dict) -> None:
             row["minimum_repair"] = "Report both estimates. Correct Table 1."
             row["fix"]["how"] = "Correct Table 1 and its note. Cluster by state. Then discuss the gap."
 
-        item, _ = self.plan_item("LOGIC-01", change)
-        self.assertIn(
-            "- [ ] **Action:** Report both estimates. Correct Table 1 and its note. "
-            "See Comment 1 for the rest.\n", item,
-        )
+        item, top = self.plan_item("LOGIC-01", change)
+        self.assertIn("- [ ] **Action:** Report both estimates. Correct Table 1 and its note.\n", item)
+        self.assertIn("the comment gives the evidence, the reasons, and every step.", top)
         ledger = MODULE.load(FIXTURE / "findings.json")
         row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
         change(row)
@@ -191,8 +188,6 @@ class GenerateFixPlanTests(unittest.TestCase):
             constructive_feedback(row),
             "Report both estimates. Correct Table 1 and its note. Cluster by state. Then discuss the gap.",
         )
-        item, _ = self.plan_item("WRT-01", lambda row: row["fix"].update(how="Read the page aloud."))
-        self.assertIn("See editing comment 1 for the rest.\n", item)
 
     def plan_item(self, finding_id: str, change) -> tuple[str, str]:
         """Render the fixture after *change*; return the item and the text before the items."""
@@ -216,9 +211,7 @@ class GenerateFixPlanTests(unittest.TestCase):
 
         item, _ = self.plan_item("LOGIC-01", change)
         self.assertIn(
-            "- [ ] **Action:** Run the shock under both rules, or drop the claim about the rule. "
-            "See Comment 1 for the rest.\n",
-            item,
+            "- [ ] **Action:** Run the shock under both rules, or drop the claim about the rule.\n", item,
         )
         # Older ledgers have no minimum repair.
         self.assertEqual(MODULE.combined_action({"what": "Report the size.", "how": ""}, "NUM-01", None), "Report the size.")
@@ -275,7 +268,7 @@ class GenerateFixPlanTests(unittest.TestCase):
 
     def test_plan_warns_that_replacement_wording_may_not_fit_the_result(self) -> None:
         patch = {"before": "The action is unique.", "after": "The action is unique away from the boundary."}
-        warning = "use it only if it is still right once the action is done"
+        warning = "Use such wording only if it is still right once the repairs are done."
         for value, printed in ((patch, True), (None, False)):
             def change(row: dict) -> None:
                 row["fix"].update(patch=value)
@@ -289,24 +282,47 @@ class GenerateFixPlanTests(unittest.TestCase):
                 (target / "findings.json").write_text(json.dumps(ledger), encoding="utf-8")
                 self.assertEqual(warning in MODULE.render(target), printed)
 
-    def test_plan_gives_the_narrower_claim_and_what_the_full_repair_needs(self) -> None:
-        narrower = "- **Narrower claim:** Describe the joint effect.\n"
-        data, design = "The full repair needs new data.", "The present design cannot support the full repair."
-        for alternative, supported, new_data, feasibility in (
-            ("Describe the joint effect.", True, False, None),
-            (None, True, False, None),
-            ("Describe the joint effect.", False, True, data),
-            (None, False, True, f"{data} Without them, narrow the claim."),
-            ("Describe the joint effect.", False, False, design),
-            (None, False, False, f"{design} Change the design or narrow the claim."),
+    def test_plan_prints_the_narrower_claim_only_where_it_is_the_repair(self) -> None:
+        claim = "Describe the joint effect."
+        patch = {"before": "The rule lowers debt.", "after": "The rule and the purchases together lower debt."}
+        for repairability, strategy, change, printed in (
+            ("claim_narrowing", "clarify_or_disclose", {"patch": None}, True),
+            ("within_current_design", "narrow_claim", {"patch": None}, True),
+            # Beside another repair, the sentence describes results that may still change.
+            ("within_current_design", "correct_error", {"patch": None}, False),
+            ("additional_analysis", "add_analysis", {"patch": None}, False),
+            # The item gives it already, if in other words.
+            ("claim_narrowing", "narrow_claim", {"patch": patch}, False),
+            ("claim_narrowing", "narrow_claim", {"what": claim, "patch": None}, False),
         ):
-            with self.subTest(alternative=alternative, supported=supported, new_data=new_data):
-                item, top = self.plan_item("LOGIC-01", lambda row: row["fix"].update(
-                    claim_narrowing_alternative=alternative, requires_new_data=new_data,
-                    current_design_can_support_primary_fix=supported,
+            def update(row: dict) -> None:
+                row.update(repairability=repairability)
+                row.update({"minimum_repair": change["what"]} if "what" in change else {})
+                row["fix"].update(strategy=strategy, claim_narrowing_alternative=claim, **change)
+
+            with self.subTest(repairability=repairability, strategy=strategy, change=change):
+                item, top = self.plan_item("LOGIC-01", update)
+                self.assertIs(f"- **Narrower claim:** {claim}\n" in item, printed)
+                self.assertIs("**Narrower claim** line" in top, printed)
+                # It may describe a result that another comment still changes.
+                self.assertIs("still right once the repairs are done" in top, printed or bool(change["patch"]))
+
+    def test_plan_says_what_the_full_repair_needs(self) -> None:
+        data, design = "The full repair needs new data.", "The present design cannot support the full repair."
+        for repairability, supported, new_data, feasibility in (
+            ("additional_analysis", True, False, None),
+            ("claim_narrowing", False, True, data),
+            ("new_evidence", False, True, f"{data} Without them, narrow the claim."),
+            ("claim_narrowing", False, False, design),
+            ("redesign", False, False, f"{design} Change the design or narrow the claim."),
+        ):
+            with self.subTest(repairability=repairability, supported=supported, new_data=new_data):
+                item, top = self.plan_item("LOGIC-01", lambda row: (
+                    row.update(repairability=repairability), row["fix"].update(
+                        claim_narrowing_alternative="Describe the joint effect.", requires_new_data=new_data,
+                        current_design_can_support_primary_fix=supported,
+                    ),
                 ))
-                self.assertIs(narrower in item, alternative is not None)
-                self.assertIs("**Narrower claim** line" in top, alternative is not None)
                 self.assertIs("Unless an item says otherwise" in top, feasibility is not None)
                 if feasibility:
                     self.assertIn(f"- **Feasibility:** {feasibility}\n", item)
@@ -329,7 +345,10 @@ class GenerateFixPlanTests(unittest.TestCase):
             ledger = json.loads((target / "findings.json").read_text(encoding="utf-8"))
             ledger["findings"] = [row for row in ledger["findings"] if row["id"] == "LOGIC-01"]
             (target / "findings.json").write_text(json.dumps(ledger), encoding="utf-8")
-            self.assertIn("\n\nWork through the items in the order listed. ", MODULE.render(target))
+            # One item needs no order.
+            self.assertIn(
+                "## How to use this plan\n\nA later review confirms whether each revision", MODULE.render(target),
+            )
 
     def test_plan_names_the_comments_to_settle_before_a_number_is_reworded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -338,7 +357,7 @@ class GenerateFixPlanTests(unittest.TestCase):
             ledger = json.loads((target / "findings.json").read_text(encoding="utf-8"))
             first = next(row for row in ledger["findings"] if row["id"] == "LOGIC-01")
             first.update(severity="major", decision_role="posture_material", repairability="claim_narrowing")
-            first["fix"].update(effort="minutes", dependencies=[])
+            first["fix"].update(strategy="narrow_claim", effort="minutes", dependencies=[])
             later = copy.deepcopy(first)
             later.update(id="LOGIC-02", title="A second point", importance_rank=2, repairability="additional_analysis")
             later["fix"].update(resolved_when="The new run is reported.", publishability="Settles the second point.")
@@ -347,11 +366,14 @@ class GenerateFixPlanTests(unittest.TestCase):
             output = MODULE.render(target)
         # Importance decides the order, so the wording of Comment 1 comes first in the list.
         self.assertLess(output.index("### Comment 1:"), output.index("### Comment 2:"))
+        # So one sentence gives the order and the exception to it.
         self.assertIn(
-            " Before you reword a number or a claim, settle Comment 2, because that work can change the results. ",
+            "Work through P1, then P2, in the order listed, but leave changes that only reword a number or a claim "
+            "until you have settled Comment 2, because that work can change the results. ",
             output.split("\n## P1", 1)[0],
         )
-        self.assertNotIn("Before you reword", MODULE.render(FIXTURE))
+        self.assertNotIn("Before you reword", output)
+        self.assertIn("Work through P0, then P2, in the order listed. ", MODULE.render(FIXTURE))
 
     def test_plan_does_not_move_a_quick_major_fix_to_the_front(self) -> None:
         item, top = self.plan_item("LOGIC-01", lambda row: (

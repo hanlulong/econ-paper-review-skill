@@ -237,8 +237,17 @@ class GenerateReportsTests(unittest.TestCase):
             with self.subTest(boundary=boundary):
                 row["evidence_boundary"] = boundary
                 self.assertEqual(boundary in MODULE.detail_block(1, row), printed)
+        # In a small comment it would be a reassuring last sentence.
+        row["evidence_boundary"] = "Column 1, which has no controls, is unaffected."
+        for change, printed in (
+            ({"severity": "critical"}, True), ({"severity": "major"}, True),
+            ({"severity": "minor"}, False), ({"severity": "info"}, False),
+            ({"severity": "major", "report_channel": "writing"}, False),
+        ):
+            with self.subTest(change=change):
+                self.assertEqual(row["evidence_boundary"] in MODULE.detail_block(1, {**row, **change}), printed)
         # A Concern is never left empty.
-        row.update(why_it_matters="", evidence_boundary=cases[0][0])
+        row.update(severity="minor", why_it_matters="", evidence_boundary=cases[0][0])
         self.assertIn(cases[0][0], MODULE.detail_block(1, row))
 
     def test_concern_drops_sentences_that_restate_the_issue(self) -> None:
@@ -390,7 +399,10 @@ class GenerateReportsTests(unittest.TestCase):
         for audit_label in ("Linked findings", "verified render", "**Result:**", "**Checked:**"):
             self.assertNotIn(audit_label, visible_writing)
             self.assertNotIn(audit_label, visible_report)
-        self.assertIn("The paper can fix the main concern within its present design.", visible_report)
+        self.assertIn(
+            "The main concern can be corrected with the data or model in hand, but the conclusion may have to change.",
+            visible_report,
+        )
         self.assertIn("The proposition characterizes the model's comparative static.", visible_writing)
 
     def test_landing_page_is_viewer_optional_and_maps_manifest_documents(self) -> None:
@@ -1076,6 +1088,25 @@ class GenerateReportsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, rf"{kind}\[0\]\.finding_ids names LOGIC-09"):
                     MODULE.render_current_writing_report(ledger, draft, run)
 
+    def test_the_terminology_table_lists_only_what_needs_a_change(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
+        run = MODULE.load(FIXTURE / "run.json")
+        row = writing["consistency_groups"][0]
+        table = "| Object | Status |"
+        report = MODULE.render_current_writing_report(ledger, writing, run)
+        self.assertNotIn(table, report)
+        self.assertIn("\n\nChecked and used consistently: equilibrium action.\n\n## Tables and figures", report)
+        writing["consistency_groups"] += [
+            {**row, "object": "payoff"},
+            {**row, "object": "tie rule", "status": "issue", "finding_ids": ["WRT-01"]},
+        ]
+        report = MODULE.render_current_writing_report(ledger, writing, run)
+        self.assertIn(table, report)
+        self.assertIn("| tie rule | issue |", report)
+        self.assertNotIn("| payoff |", report)
+        self.assertIn("Checked and used consistently: equilibrium action; payoff.", report)
+
     def test_structured_style_and_redundancy_rows_are_rendered(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
@@ -1521,7 +1552,7 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertRegex(section, r"(?m)^- \*\*.+\n\n<!-- linked_finding_ids: LOGIC-01 -->$")
         self.assertNotIn("LOGIC-01", re.sub(r"<!--.*?-->", "", section))
 
-    def test_other_major_issue_names_its_comment_and_what_the_repair_achieves(self) -> None:
+    def test_other_major_issue_gives_only_the_number_and_title_of_its_comment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "review"
             self.write_other_major_variant(target)
@@ -1529,11 +1560,10 @@ class GenerateReportsTests(unittest.TestCase):
             report = MODULE.render_report(ledger, MODULE.load(target / "synthesis.json"))
         row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
         section = report.split("## Other major issues", 1)[1].split("\n## ", 1)[0]
-        self.assertIn(
-            "\n\nEach line says what the repair would achieve.\n\n"
-            f"- **Comment 1: {row['title']}.** {row['fix']['publishability']}\n", section,
-        )
-        # The comment states the issue, so the opening does not copy it.
+        self.assertTrue(section.startswith(f"\n\n- **Comment 1:** {row['title']}.\n\n<!--"), section)
+        # The comment states the issue, so the opening does not copy it. After a
+        # title that names a defect, what the repair achieves would read as its effect.
+        self.assertNotIn(row["fix"]["publishability"], section)
         self.assertNotIn(row["issue"], section)
         self.assertNotIn(row["why_it_matters"], section)
 
@@ -1569,9 +1599,8 @@ class GenerateReportsTests(unittest.TestCase):
         # wrong number in the abstract must still be reachable from the opening.
         self.assertIn("No other issue is likely to change the overall assessment.", section)
         self.assertIn(
-            "These major comments still need a response. Each line says what the repair would achieve.\n\n"
-            "- **Comment 2: The abstract reports ten times the estimate.** "
-            f"{row['fix']['publishability']}\n\n"
+            "These major comments still need a response:\n\n"
+            "- **Comment 2:** The abstract reports ten times the estimate.\n\n"
             "<!-- linked_finding_ids: NUM-01 -->",
             section,
         )
@@ -1595,7 +1624,10 @@ class GenerateReportsTests(unittest.TestCase):
             ]}
 
         draft = variant("not_assessed", "additional_analysis", "claim_narrowing", "additional_analysis")
-        summary = "Issues 1 and 3 need new analysis. Rewording the claim would settle issue 2."
+        summary = "Issues 1 and 3 need new analysis. The claims can be narrowed to meet issue 2."
+        # Here no comment behind the issues has to be settled before a claim is reworded.
+        ledger["findings"][0].update(severity="major", repairability="claim_narrowing")
+        ledger["findings"][0]["fix"]["strategy"] = "narrow_claim"
         report = MODULE.render_report(ledger, draft)
         self.assertIn(f"## Issues that could prevent publication\n\n{summary}\n\n### 1. ", report)
         self.assertEqual(report.count("the result may change"), 1)
@@ -1606,10 +1638,41 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertEqual(landing.count(summary), 1)
         self.assertIn("Work through the [revision plan](fix-plan.md) in the order given.", landing)
         # The verdict has already said what a single concern takes.
-        self.assertEqual(MODULE.repair_summary(variant("not_assessed", "redesign")), "")
-        self.assertEqual(MODULE.repair_summary(variant("reject", "redesign")), "Issue 1 needs a different design.")
+        self.assertEqual(MODULE.repair_summary(ledger, variant("not_assessed", "redesign")), "")
+        self.assertEqual(MODULE.repair_summary(ledger, variant("reject", "redesign")), "Issue 1 needs a different design.")
         with self.assertRaisesRegex(ValueError, r"principal_concerns\[0\]\.repairability has unsupported value"):
-            MODULE.repair_summary(variant("reject", "someday"))
+            MODULE.repair_summary(ledger, variant("reject", "someday"))
+
+    def test_repair_summary_promises_neither_a_result_nor_that_wording_is_enough(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        row = ledger["findings"][0]
+        ledger["findings"] = [
+            {**row, "id": f"LOGIC-0{rank}", "importance_rank": rank, "severity": severity, "repairability": repairability,
+             "decision_role": "posture_material", "fix": {**row["fix"], "strategy": strategy, "dependencies": []}}
+            for rank, (severity, repairability, strategy) in enumerate((
+                ("major", "claim_narrowing", "narrow_claim"),
+                ("major", "additional_analysis", "add_analysis"),
+                ("major", "within_current_design", "correct_error"),
+                ("minor", "within_current_design", "correct_error"),
+            ), start=1)
+        ]
+
+        def summary(*concerns: tuple[str, list[str]]) -> str:
+            return MODULE.repair_summary(ledger, {"review_posture": "reject", "principal_concerns": [
+                {"repairability": repairability, "finding_ids": ids} for repairability, ids in concerns
+            ]})
+
+        self.assertEqual(summary(("claim_narrowing", ["LOGIC-01"])), "The claims can be narrowed to meet issue 1.")
+        # Comment 2 comes before any new wording. The author learns that, and no issue is passed over.
+        self.assertEqual(
+            summary(("claim_narrowing", ["LOGIC-02", "LOGIC-01"]), ("claim_narrowing", ["LOGIC-01"])),
+            "The claims can be narrowed to meet issue 2. For issue 1, settle Comment 2 before you narrow the claim.",
+        )
+        corrected = "Issue 1 can be corrected with the data or model in hand"
+        self.assertEqual(
+            summary(("within_current_design", ["LOGIC-03"])), f"{corrected}, but the conclusion may have to change.",
+        )
+        self.assertEqual(summary(("within_current_design", ["LOGIC-04"])), f"{corrected}.")
 
     def test_missing_recommendation_says_why_beside_it(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
@@ -1644,60 +1707,62 @@ class GenerateReportsTests(unittest.TestCase):
                 concern = report.split("### 1. ", 1)[1].split("\n## ", 1)[0].rstrip()
                 self.assertTrue(concern.endswith(expected), concern[-80:])
 
-    def test_short_corrections_come_after_comments_that_can_change_the_results(self) -> None:
+    def test_comments_that_can_change_the_results_are_settled_first(self) -> None:
         base = MODULE.load(FIXTURE / "findings.json")["findings"][0]
 
-        def order(*rows: tuple) -> tuple[str, str]:
+        def order(*rows: tuple, principal: tuple[int, ...] = ()) -> str:
             findings = []
-            for rank, (severity, repairability, effort, dependencies) in enumerate(rows, start=1):
+            for rank, (severity, repairability, strategy, *dependencies) in enumerate(rows, start=1):
                 findings.append({
                     **base, "id": f"LOGIC-0{rank}", "importance_rank": rank, "severity": severity,
                     "decision_role": "posture_material", "repairability": repairability,
-                    "fix": {**base["fix"], "effort": effort, "dependencies": dependencies},
+                    "fix": {**base["fix"], "strategy": strategy, "dependencies": dependencies},
                 })
-            return MODULE.order_of_work({"findings": findings})
+            concerns = [{"finding_ids": [f"LOGIC-0{rank}"]} for rank in principal]
+            return MODULE.order_of_work({"findings": findings}, {"principal_concerns": concerns})
 
-        short = ("major", "within_current_design", "minutes", [])
-        analysis = ("major", "additional_analysis", "days", [])
-        settle = "Before you reword a number or a claim, settle {}, because that work can change the results."
-        self.assertEqual(order(short), ("", "Comment 1 is short to fix."))
-        self.assertEqual(
-            order(short, ("major", "claim_narrowing", "hours", [])), ("", "Comments 1 and 2 are short to fix."),
-        )
-        self.assertEqual(order(analysis, short), (settle.format("Comment 1"), "Comment 2 is short to fix."))
-        # A critical comment is never offered as a short correction.
-        self.assertEqual(order(("critical", "within_current_design", "minutes", [])), ("", ""))
-        self.assertEqual(
-            order(("critical", "within_current_design", "minutes", []), short),
-            (settle.format("Comment 1"), "Comment 2 is short to fix."),
-        )
-        # Neither is the prerequisite of new analysis, however quick it is.
-        self.assertEqual(
-            order(short, short, ("major", "additional_analysis", "days", ["LOGIC-01"])),
-            (settle.format("Comments 1 and 3"), "Comment 2 is short to fix."),
-        )
-        # The advice stands when nothing is short to fix.
-        self.assertEqual(
-            order(analysis, ("major", "within_current_design", "hours", ["LOGIC-01"])), (settle.format("Comment 1"), ""),
-        )
-        self.assertEqual(
-            order(analysis, ("minor", "claim_narrowing", "minutes", [])), (settle.format("Comment 1"), ""),
-        )
-        self.assertEqual(order(("major", "within_current_design", "weeks", [])), ("", ""))
+        wording = ("major", "claim_narrowing", "narrow_claim")
+        error = ("major", "within_current_design", "correct_error")
+        analysis = ("major", "additional_analysis", "add_analysis")
+        self.assertEqual(order(wording, error), "")
+        self.assertEqual(order(wording, analysis), "Comment 2")
+        self.assertEqual(order(("critical", "within_current_design", "clarify_or_disclose"), wording), "Comment 1")
+        self.assertEqual(order(("critical", "claim_narrowing", "narrow_claim"), error), "")
+        # The correction of a number that carries a principal concern can change the result.
+        self.assertEqual(order(wording, error, principal=(1, 2)), "Comment 2")
+        self.assertEqual(order(wording, ("minor", *error[1:]), principal=(1, 2)), "")
+        # Another major comment waits for the first one.
+        self.assertEqual(order(error, (*wording, "LOGIC-01")), "Comment 1")
+        self.assertEqual(order(error, ("minor", *wording[1:], "LOGIC-01")), "")
+        self.assertEqual(order(error, wording, (*analysis, "LOGIC-01")), "Comments 1 and 3")
+        # With nothing left over, there is no order to give.
+        self.assertEqual(order(analysis, analysis), "")
 
-    def test_opening_does_not_advise_starting_with_short_corrections(self) -> None:
+    def test_opening_names_what_to_settle_first_and_nothing_as_short_to_fix(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         synthesis = MODULE.load(FIXTURE / "synthesis.json")
-        ledger["findings"][0]["severity"] = "major"
-        ledger["findings"][0]["fix"]["effort"] = "minutes"
+        row = ledger["findings"][0]
+        ledger["findings"].append({
+            **row, "id": "NUM-01", "severity": "major", "decision_role": "revision_value", "essential": False,
+            "fix": {**row["fix"], "effort": "minutes"},
+        })
         report = MODULE.render_report(ledger, synthesis)
-        self.assertIn("\n\nComment 1 is short to fix.\n\n## Issues that could prevent publication\n", report)
-        self.assertNotIn("quick to fix", report)
+        self.assertIn(
+            "\n\nBefore you reword a number or a claim, settle Comment 1, because that work can change the results."
+            "\n\n## Issues that could prevent publication\n", report,
+        )
+        self.assertNotIn("short to fix", report)
 
     def test_review_without_a_venue_leads_with_a_technical_verdict(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         synthesis = MODULE.load(FIXTURE / "synthesis.json")
         concern = synthesis["principal_concerns"][0]
+
+        # A comment whose repair is only to narrow the claim.
+        ledger["findings"].append({
+            **ledger["findings"][0], "id": "SCOPE-01", "severity": "major", "repairability": "claim_narrowing",
+            "fix": {**ledger["findings"][0]["fix"], "strategy": "narrow_claim"},
+        })
 
         def lead(*changes: dict, posture: str = "not_assessed") -> str:
             draft = {
@@ -1708,15 +1773,28 @@ class GenerateReportsTests(unittest.TestCase):
             return section.split("\n\n", 1)[0]
 
         analysis = {"repairability": "additional_analysis"}
+        narrowing = {"repairability": "claim_narrowing", "finding_ids": ["SCOPE-01"]}
+        corrected = "can be corrected with the data or model in hand, but the conclusion may have to change."
         cases = (
+            ((narrowing,), "The main claim is not yet supported. The claim can be narrowed to meet the main concern."),
+            # New wording is not enough when a comment behind the concern can change the result.
             (({"repairability": "claim_narrowing"},),
-             "The main claim is not yet supported. Rewording the claim would settle the main concern."),
-            ((concern,),
-             "The main claim is not yet supported. The paper can fix the main concern within its present design."),
-            # The heaviest repair decides.
-            (({"repairability": "claim_narrowing"}, analysis),
+             "The main claim is not yet supported. The paper must narrow its claim, and the result may change."),
+            ((concern,), f"The main claim is not yet supported. The main concern {corrected}"),
+            # The heaviest repair decides, and a claim that must be narrowed is named beside it.
+            ((concern, analysis),
              "The main claim is not yet supported. The paper needs new analysis, not only rewording, "
              "and the result may change."),
+            ((narrowing, analysis),
+             "The main claim is not yet supported. The paper must narrow its claim and also needs new analysis, "
+             "and the result may change."),
+            ((narrowing, concern, concern),
+             f"The main claim is not yet supported. The paper must narrow its claim. The other main concerns {corrected}"),
+            ((narrowing, {"repairability": "no_clear_fix"}),
+             "The main claim is not yet supported. The paper must narrow its claim. "
+             "There is no clear way to fix the other main concern in the present paper."),
+            ((narrowing, {"repairability": "new_evidence"}),
+             "The main claim is not yet supported. The paper needs new evidence or a narrower claim."),
             (({**analysis, "upgrade_condition": "The transition, solved again with interest, shows lower debt."},),
              "The main claim is not yet supported. The paper needs a new solution of its model, "
              "not only rewording, and the result may change."),

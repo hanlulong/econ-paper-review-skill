@@ -347,11 +347,26 @@ class LaterRoundTests(unittest.TestCase):
             write(package / "synthesis.json", synthesis)
             text = DELIVERY.delivery_readme(package)
             self.assertIn("Recommendation: Strong R&R.", text)
-            self.assertEqual(shown, "**This review leaves out 1 major comment that the author set aside.**" in text)
+            left_out = "This review leaves out 1 major comment that the author set aside."
+            self.assertEqual(shown, f"**{left_out}**" in text)
+            supporting = REPORTS.render_landing_page(
+                package, read(package / "findings.json"), synthesis, read(package / "run.json"), True,
+            )
+            self.assertEqual(shown, f"\n\n{left_out}\n\n**Recommendation:** Strong R&R\n" in supporting)
 
     def test_the_verdict_with_an_open_concern_says_what_it_leaves_out(self) -> None:
         package = self.rounds[0] / "supporting"
         ledger, synthesis = read(package / "findings.json"), read(package / "synthesis.json")
+        # The report says it once: in the verdict, or beside a recommendation under the issues.
+        for posture, sentence in (
+            ("not_assessed", " This assessment leaves out 1 major comment that the author set aside.\n"),
+            ("weak_r_and_r", "\n\nThis section leaves out 1 major comment that the author set aside.\n"),
+        ):
+            report = REPORTS.render_report(
+                ledger, {**synthesis, "review_posture": posture}, set_aside=[{"severity": "major"}],
+            )
+            self.assertIn(sentence, report)
+            self.assertEqual(1, report.count("that the author set aside"))
         plain = " ".join(REPORTS.technical_verdict(ledger, synthesis))
         self.assertEqual(plain, " ".join(REPORTS.technical_verdict(ledger, synthesis, [{"severity": "minor"}])))
         self.assertEqual(
@@ -372,6 +387,16 @@ class LaterRoundTests(unittest.TestCase):
             "- **Reread.** The proposition was reread",
         ):
             self.assertIn(text, second)
+        # The report counts the comments set aside before this round, as its verdict does.
+        for review, counted in zip(self.rounds[1:], (
+            "1 prior comment set aside by the author. ",
+            "0 prior comments set aside by the author in this round and 1 in earlier rounds. ",
+        )):
+            self.assertIn(counted, (review / "reports/referee-report.md").read_text(encoding="utf-8"))
+            self.assertIn(
+                "the referee report, prior-round progress, the editing comments, and the revision plan",
+                " ".join((review / "README.md").read_text(encoding="utf-8").split()),
+            )
         # Nothing was satisfied: one comment is unchanged and the other set aside.
         self.assertNotIn("condition satisfied", second)
         self.assertNotIn("Put off by the author", third)
@@ -638,6 +663,29 @@ class LaterRoundTests(unittest.TestCase):
             report = (review / "reports/referee-report.md").read_text(encoding="utf-8")
             self.assertEqual(shown, "**Suggested revision:** Cite Example (2025)" in report)
             self.assertIn("Ties in Static Choice", report)
+        # An adjacent study is in the report only because of the request.
+        external = read(self.rounds[0] / "supporting/evidence/external-sources.json")
+        external["frontier_audit"]["candidate_screening"][0].update(
+            materiality="adjacent", disposition="material_adjacent", recommended_actions=["add_citation"],
+        )
+        for set_aside, shown in (([], True), (["LOGIC-01"], False)):
+            with self.subTest(set_aside=set_aside):
+                lines = REPORTS.contribution_comparison_lines(RECONCILE.printed_literature(external, set_aside))
+                self.assertIs(shown, "Ties in Static Choice" in "\n".join(lines))
+
+    def test_a_literature_claim_shared_with_an_open_comment_is_noted(self) -> None:
+        package = self.copy(2)
+        path = package / "evidence/external-sources.json"
+        external = read(path)
+        claim = external["frontier_audit"]["claim_assessments"][0]
+        self.assertEqual(["LOGIC-01"], claim["finding_ids"])
+        for cited, noted in ((["LOGIC-01"], 0), (["LOGIC-01", "WRT-01"], 1), (["WRT-01"], 0)):
+            with self.subTest(cited=cited):
+                claim["finding_ids"] = cited
+                write(path, external)
+                notes = [note for note in FINALIZER.wording_notes(package) if "literature claim" in note]
+                self.assertEqual(noted, len(notes), notes)
+                self.assertTrue(all("names LOGIC-01, which the author set aside" in note for note in notes))
 
 
 if __name__ == "__main__":

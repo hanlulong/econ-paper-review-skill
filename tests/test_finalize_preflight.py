@@ -8,6 +8,7 @@ import copy
 import hashlib
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -251,12 +252,47 @@ class FreshPackageTests(PreflightTestCase):
                 self.finalize(target)
                 self.assertEqual(contents(target), first)
 
+    def drop_writing_comments(self, target: Path) -> None:
+        self.edit(target, "findings.json", lambda ledger: ledger.update(
+            findings=[row for row in ledger["findings"] if row.get("report_channel") != "writing"],
+        ))
+        self.edit(target, "run.json", lambda run: (
+            run["counts"].update(minor=0),
+            run["finding_granularity"].update(
+                unique_defect_count=1, occurrence_count=2, evidence_record_count=1,
+            ),
+        ))
+        self.edit(target, "evidence/verification.json", lambda value: value.update(
+            records=[row for row in value["records"] if row["finding_id"] != "WRT-01"],
+        ))
+        self.edit(target, "synthesis.json", lambda value: value.update(writing_finding_count=0))
+
+    def test_quick_review_whose_writing_comments_are_gone_has_no_editing_report(self) -> None:
+        target = self.draft()
+        make_quick(target)
+        self.finalize(target)
+        opening = "This is a quick review. It looks for the main problems and does not list every one."
+        self.assertIn(f"\n\n{opening}\n\n## Overall assessment", (target / "report.md").read_text(encoding="utf-8"))
+        self.drop_writing_comments(target)
+        self.assertEqual(self.preflight(target), [])
+        self.assertTrue((target / "editing-comments.md").exists())  # The preflight changes nothing.
+        self.finalize(target)
+        self.assertFalse((target / "editing-comments.md").exists())
+        self.assertNotIn("editing-comments.md", (target / "review-manifest.json").read_text(encoding="utf-8"))
+        self.assertIn(
+            f"\n\n{opening} It did not check the writing.\n\n## Overall assessment",
+            (target / "report.md").read_text(encoding="utf-8"),
+        )
+        self.assertIn("This review did not check the writing.", (target / "README.md").read_text(encoding="utf-8"))
+
     def test_quick_review_keeps_an_opening_its_reviewer_wrote(self) -> None:
         target = self.draft()
         make_quick(target)
         (target / "editing-comments.md").write_text(
             "# Editing comments\n\nThe draft reads well.\n", encoding="utf-8"
         )
+        FINALIZER.finalize(target, renderer="reportlab")
+        self.drop_writing_comments(target)
         FINALIZER.finalize(target, renderer="reportlab")
         text = (target / "editing-comments.md").read_text(encoding="utf-8")
         self.assertIn("The draft reads well.", text)
@@ -426,9 +462,13 @@ class PreflightCommandTests(PreflightTestCase):
         target = self.draft()
         self.edit(target, "findings.json", lambda ledger: ledger["findings"][0].update(
             why_it_matters="The ranking by 户 fails at equality."))
-        code, output, _problems = self.run_command(target, "--preflight")
-        self.assertEqual(code, 0)
-        self.assertRegex(output, r"note: report\.md: .*户 \(U\+6237, first in LOGIC-01\)")
+        for options in (["--preflight"], []):  # Finalizing without a preflight prints them too.
+            with self.subTest(options=options):
+                code, output, _problems = self.run_command(target, *options)
+                self.assertEqual(code, 0)
+                self.assertEqual(
+                    len(re.findall(r"note: report\.md: .*户 \(U\+6237, first in LOGIC-01\)", output)), 1, output,
+                )
 
     def test_a_character_missing_from_the_cover_is_named(self) -> None:
         target = self.draft()
@@ -719,6 +759,31 @@ class FailingStateTests(PreflightTestCase):
         self.assertIn("WRT-01: the report leaves out 'Define the action set.'", notes[1])
         # Section 2 may be one of several places, so both sentences are printed.
         self.assertIn("WRT-01: the report prints both 'Use one name for it.' and", notes[2])
+
+    def test_preflight_notes_two_texts_for_one_passage(self) -> None:
+        passage = "Output falls at every horizon and stays low."
+        text = "Output falls in the first four periods. The cumulative response is positive."
+        cases = (
+            # quotation in the copyedit list, its correction, whether the two texts disagree
+            (passage, "Output falls in the first four periods.", True),
+            (passage, text, False),
+            ("$Output$ falls at every horizon", "Output falls at first", True),
+            ("stays low", "remains low", False),  # Two words may stand in several places.
+            ("Debt rises at every horizon.", "Debt rises.", False),
+        )
+        for quote, correction, noted in cases:
+            with self.subTest(quote=quote, correction=correction):
+                target = self.draft()
+                self.edit(target, "findings.json", lambda ledger: ledger["findings"][0]["fix"].update(
+                    patch={"before": passage, "after": text},
+                ))
+                self.edit(target, "evidence/writing.json", lambda value: value["mechanics"][0]["occurrences"][0].update(
+                    quote=quote, correction=correction,
+                ))
+                notes = [note for note in FINALIZER.wording_notes(target) if "two different texts" in note]
+                self.assertEqual(len(notes), int(noted), notes)
+                if noted:
+                    self.assertIn("LOGIC-01 and WRT-01", notes[0])
 
     def test_preflight_notes_a_closing_sentence_that_becomes_a_refrain(self) -> None:
         target = self.draft()

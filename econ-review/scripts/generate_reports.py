@@ -147,11 +147,6 @@ def counted(count: int, singular: str, plural: str | None = None) -> str:
     return f"{count} {singular if count == 1 else (plural or singular + 's')}"
 
 
-def manifest_slug(value: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
-    return slug or "document"
-
-
 def load(path: Path) -> dict[str, Any]:
     value = strict_json_load(path)
     if not isinstance(value, dict):
@@ -781,16 +776,20 @@ def _new_words(text: str, said: str) -> tuple[int, int]:
 
 
 def added_boundary(row: dict[str, Any]) -> str:
-    """Return the part of ``evidence_boundary`` that the comment does not say already.
+    """Return the part of ``evidence_boundary`` that a major comment does not say already.
 
-    Only the stock contrast is ever left out, and only when what it rules out
-    is in the comment already. A sentence with a new point is printed.
+    Only the stock contrast is left out there, and only when what it rules out
+    is in the comment already. A sentence with a new point is printed. In a
+    minor or editing comment the field only reassures the author, so it stays
+    in findings.json.
     """
     context = finding_context(row)
     boundary = optional_text(row, "evidence_boundary", context)
     concern = [optional_text(row, name, context) for name in ("why_it_matters", "reader_effect")]
     if not boundary or not any(concern):
         return boundary
+    if row.get("severity") in {"minor", "info"} or row.get("report_channel") == "writing":
+        return ""
     said = " ".join([
         optional_text(row, "title", context), optional_text(row, "issue", context), *concern,
         evidence_text(row), constructive_feedback(row),
@@ -1016,48 +1015,47 @@ def comment_list(numbers: list[int]) -> str:
 _OPEN_REPAIRS = frozenset({"additional_analysis", "new_evidence", "redesign", "unclear", "no_clear_fix"})
 
 
-def order_of_work(ledger: dict[str, Any]) -> tuple[str, str]:
-    """Say which comments can change the results, and which major ones are short to fix.
+def principal_finding_ids(synthesis: dict[str, Any]) -> set[str]:
+    return {
+        finding_id for concern in synthesis.get("principal_concerns") or [] if isinstance(concern, dict)
+        for finding_id in concern.get("finding_ids") or []
+    }
 
-    A correction that takes little time is no reason to start with it: its
-    wording may depend on results that another comment changes. The report prints
-    both sentences. The plan, whose order is by priority, prints the first.
+
+def settle_first(ledger: dict[str, Any], synthesis: dict[str, Any]) -> set[str]:
+    """Find the critical and major comments to settle before a number or a claim is reworded.
+
+    Their repair can change the results: it needs new work, it corrects an error
+    behind a principal concern, or another critical or major comment waits for it.
     """
     rows = {
         str(row.get("id")): row for row in active_rows(ledger, "substance")
         if row.get("severity") in {"critical", "major"}
     }
+    principal = principal_finding_ids(synthesis)
+    first: set[str] = set()
+    for finding_id, row in rows.items():
+        fix = row.get("fix") or {}
+        first.update(set(fix.get("dependencies") or []) & set(rows))
+        if (
+            row.get("repairability") in _OPEN_REPAIRS
+            or (row.get("severity") == "critical" and row.get("repairability") != "claim_narrowing")
+            or (fix.get("strategy") == "correct_error" and finding_id in principal)
+        ):
+            first.add(finding_id)
+    return first
 
-    def prerequisites(row: dict[str, Any]) -> set[str]:
-        return set((row.get("fix") or {}).get("dependencies") or []) & set(rows)
 
-    first = {
-        finding_id for finding_id, row in rows.items()
-        if row.get("repairability") in _OPEN_REPAIRS
-        or (row.get("severity") == "critical" and row.get("repairability") != "claim_narrowing")
-    }
-    while added := {item for finding_id in first for item in prerequisites(rows[finding_id])} - first:
-        first |= added
-    short = [
-        finding_id for finding_id, row in rows.items()
-        if finding_id not in first
-        and row.get("severity") == "major"
-        and (row.get("fix") or {}).get("effort") in {"minutes", "hours"}
-        and not prerequisites(row)
-    ]
-    numbers = comment_numbers(ledger)
-    return (
-        f"Before you reword a number or a claim, settle {comment_list([numbers[item] for item in first])}, "
-        "because that work can change the results." if first and len(first) < len(numbers) else "",
-        f"{comment_list([numbers[item] for item in short])} {'is' if len(short) == 1 else 'are'} short to fix."
-        if short else "",
-    )
+def order_of_work(ledger: dict[str, Any], synthesis: dict[str, Any]) -> str:
+    """Name the comments to settle first, unless there are no others."""
+    first, numbers = settle_first(ledger, synthesis), comment_numbers(ledger)
+    return comment_list([numbers[item] for item in first]) if first and len(first) < len(numbers) else ""
 
 
 # What a repair takes, from the lightest to the heaviest.
 REPAIR_SENTENCES = {
-    "claim_narrowing": "Rewording the claim would settle {issues}.",
-    "within_current_design": "The paper can fix {issues} within its present design.",
+    "claim_narrowing": "The claims can be narrowed to meet {issues}.",
+    "within_current_design": "{issues} can be corrected with the data or model in hand{outcome}.",
     "additional_analysis": "{issues} need{s} new analysis.",
     "unclear": "It is not yet clear how {issues} can be fixed.",
     "new_evidence": "{issues} need{s} evidence that the paper does not have.",
@@ -1082,37 +1080,57 @@ def recommendation(posture_key: str, run: dict[str, Any] | None) -> str:
     return POSTURE[posture_key]
 
 
-def repair_summary(synthesis: dict[str, Any]) -> str:
+def linked_rows(ledger: dict[str, Any], concerns: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    linked = principal_finding_ids({"principal_concerns": concerns})
+    return [row for row in active_rows(ledger, "substance") if row.get("id") in linked]
+
+
+def corrected_outcome(ledger: dict[str, Any], concerns: list[dict[str, Any]]) -> str:
+    """Warn that correcting an error does not promise the result that the paper reports."""
+    serious = any(row.get("severity") in {"critical", "major"} for row in linked_rows(ledger, concerns))
+    return ", but the conclusion may have to change" if serious else ""
+
+
+def repair_summary(ledger: dict[str, Any], synthesis: dict[str, Any]) -> str:
     """Say once for all principal concerns what their repairs take.
 
     A single concern of a review without a recommendation needs no such line:
-    the technical verdict has just said it.
+    the technical verdict has just said it. Where a narrower claim has to wait
+    for other comments on the same concern, the line names those comments.
     """
     concerns = [row for row in synthesis.get("principal_concerns") or [] if isinstance(row, dict)]
+    first, comments = settle_first(ledger, synthesis), comment_numbers(ledger)
     grouped: dict[str, list[int]] = {}
+    waiting: list[str] = []
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
         repairability = required_text(concern, "repairability", context)
         if repairability not in REPAIR_SENTENCES:
             raise ValueError(f"{context}.repairability has unsupported value {repairability!r}")
-        grouped.setdefault(repairability, []).append(index)
+        before = first.intersection(concern.get("finding_ids") or [])
+        if repairability == "claim_narrowing" and before:
+            waiting.append(
+                f"For issue {index}, settle {comment_list([comments[item] for item in before])} "
+                "before you narrow the claim."
+            )
+        else:
+            grouped.setdefault(repairability, []).append(index)
     if len(concerns) == 1 and synthesis.get("review_posture") == "not_assessed":
         return ""
     sentences = [
         REPAIR_SENTENCES[repairability].format(
             issues=numbered("issue", numbers), s="s" if len(numbers) == 1 else "",
+            outcome=corrected_outcome(ledger, [concerns[number - 1] for number in numbers]),
         )
         for repairability, numbers in grouped.items()
     ]
-    return " ".join(sentence[:1].upper() + sentence[1:] for sentence in sentences)
+    return " ".join(sentence[:1].upper() + sentence[1:] for sentence in [*sentences, *waiting])
 
 
 def unlisted_major_rows(ledger: dict[str, Any], synthesis: dict[str, Any]) -> list[dict[str, Any]]:
     """Critical and major comments that no part of the synthesis names."""
-    named = set(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
-    for concern in synthesis.get("principal_concerns") or []:
-        if isinstance(concern, dict):
-            named.update(concern.get("finding_ids") or [])
+    named = principal_finding_ids(synthesis)
+    named.update(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
     return [
         row for row in active_rows(ledger, "substance")
         if row.get("severity") in {"critical", "major"} and row.get("id") not in named
@@ -1163,23 +1181,42 @@ def technical_verdict(
     verdict = "The main claim is not yet supported." if decisive else "The main claim is not yet fully supported."
     decisive = decisive or concerns
     order = list(REPAIR_SENTENCES)
+    heavier = [row for row in decisive if row.get("repairability") != "claim_narrowing"]
+    mixed = 0 < len(heavier) < len(decisive)
     needed = max(
         (str(row.get("repairability")) for row in decisive),
         key=lambda value: order.index(value) if value in order else -1,
     )
-    concern_words = "main concern" if len(decisive) == 1 else "main concerns"
+    concern_words = ("other " if mixed else "") + "main concern" + ("s" if len(heavier or decisive) > 1 else "")
     text = " ".join(f"{row.get('rationale')} {row.get('upgrade_condition')}" for row in decisive)
     new_work = "a new solution of its model" if _NEW_SOLUTION.search(text) else "new analysis"
+    waits = any(row.get("id") in settle_first(ledger, synthesis) for row in linked_rows(ledger, decisive))
     needs = {
-        "claim_narrowing": f"Rewording the claim would settle the {concern_words}.",
-        "within_current_design": f"The paper can fix the {concern_words} within its present design.",
+        "claim_narrowing": "The paper must narrow its claim, and the result may change." if waits
+        else f"The claim can be narrowed to meet the {concern_words}.",
+        "within_current_design": f"The {concern_words} can be corrected with the data or model in hand"
+        f"{corrected_outcome(ledger, heavier)}.",
         "additional_analysis": f"The paper needs {new_work}, not only rewording, and the result may change.",
         "unclear": f"It is not yet clear how the {concern_words} can be fixed.",
         "new_evidence": "The paper needs new evidence or a narrower claim.",
         "redesign": "The paper needs a different design or a narrower claim.",
         "no_clear_fix": f"There is no clear way to fix the {concern_words} in the present paper.",
     }.get(needed, "")
+    if mixed and needed == "additional_analysis":
+        needs = f"The paper must narrow its claim and also needs {new_work}, and the result may change."
+    elif mixed and needed not in {"new_evidence", "redesign"}:  # These two name the narrower claim.
+        needs = f"The paper must narrow its claim. {needs}"
     return verdict, f"{needs} This assessment leaves out {left_out}.".strip() if left_out else needs
+
+
+def opening_verdict(
+    ledger: dict[str, Any], synthesis: dict[str, Any], set_aside: Iterable[dict[str, Any]],
+) -> str:
+    """Return the first lines of both READMEs. A recommendation already gives the verdict."""
+    if synthesis.get("review_posture") == "not_assessed":
+        return " ".join(technical_verdict(ledger, synthesis, set_aside)).strip()
+    left_out = set_aside_phrase(set_aside)
+    return f"This review leaves out {left_out}." if left_out else ""
 
 
 def canonical_manifest(
@@ -1357,6 +1394,8 @@ def source_coverage(run: dict[str, Any]) -> str:
 
 # Without an editing pass, "0 editing comments" would read as if the text were clean.
 WRITING_NOT_CHECKED = "This review did not check the writing."
+# A reader who gets only the report or the PDF does not see the README.
+QUICK_REVIEW = "This is a quick review. It looks for the main problems and does not list every one."
 
 
 def render_landing_page(
@@ -1403,13 +1442,11 @@ def render_landing_page(
         )
 
     set_aside = set_aside_comments(review_dir, run).values()
+    verdict = opening_verdict(ledger, synthesis, set_aside)
     lines = [
         "# Start here: paper review",
         "",
-        *(
-            [" ".join(technical_verdict(ledger, synthesis, set_aside)).strip(), ""]
-            if posture_key == "not_assessed" else []
-        ),
+        *([verdict, ""] if verdict else []),
         f"**Recommendation:** {recommendation(posture_key, run)}",
         "",
         "The Markdown reports and revision plan contain the full review; the local Review Desk is optional.",
@@ -1437,7 +1474,7 @@ def render_landing_page(
         lines.append(
             f"{index}. [{title}](report.md#{markdown_anchor(index, title)})"
         )
-    if summary := repair_summary(synthesis):
+    if summary := repair_summary(ledger, synthesis):
         lines.extend(["", summary])
     other_major = (
         len(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
@@ -1575,6 +1612,9 @@ AUTHOR_FACING_MATERIALITY_EFFECTS = {
 AUTHOR_FACING_LITERATURE_DISPOSITIONS = {
     "closest", "material_prior_work", "material_adjacent",
 }
+
+# The author cannot follow a request to cite or compare a work that is not shown.
+LITERATURE_REQUESTS = {"add_citation", "compare_directly"}
 
 INTERNAL_LITERATURE_ID = re.compile(
     r"\b(?:EXT|WORK|QRYF?|ANC|CLM|SRC|LIT-(?:CMP|CLM|SCR|RND))-[0-9]{2,}\b"
@@ -1780,11 +1820,12 @@ def contribution_comparison_lines(
     background rows remain in supporting evidence rather than being promoted
     into affirmative author-facing claims.
 
-    Two kinds of result are never left there. A study that contradicts a claim
-    is shown even when it is only adjacent or only its abstract could be read,
-    and works that could not be read are named so that the author can check
-    them. ``material_only`` gives the narrower projection of releases before
-    0.4.0. A claim that is a sentence of ``manuscript`` is printed as a quotation.
+    Three kinds of result are never left there. A study that contradicts a
+    claim, or that the author is asked to cite or compare, is shown even when it
+    is only adjacent or only its abstract could be read, and works that could
+    not be read are named so that the author can check them. ``material_only``
+    gives the narrower projection of releases before 0.4.0. A claim that is a
+    sentence of ``manuscript`` is printed as a quotation.
     """
     if not isinstance(external_sources, dict) or external_sources.get("schema_version") != "0.4":
         return []
@@ -1818,14 +1859,16 @@ def contribution_comparison_lines(
     # A supported comparison is evidence, not by itself an author-facing
     # criticism.  Its owning source-claim screening must also conclude that the
     # work materially changes priority, credit, contribution, or
-    # interpretation.  This join keeps adjacent/background comparisons in the
-    # audit trail without promoting them into the referee report.
+    # interpretation, or ask the author to cite or compare it.  This join keeps
+    # other adjacent/background comparisons in the audit trail without promoting
+    # them into the referee report.
     contradicting_ids = {
         row.get("id") for row in raw_comparisons
         if isinstance(row, dict) and row.get("relation_type") == "contradictory_result"
         and isinstance(row.get("id"), str)
     }
     eligible_comparison_ids: set[str] = set()
+    requested_ids: set[str] = set()
     for index, screening in enumerate(raw_screenings):
         if not isinstance(screening, dict):
             raise ValueError(f"external-sources.json candidate screening {index} must be an object")
@@ -1847,16 +1890,18 @@ def contribution_comparison_lines(
             )
         elif not material_only and screening.get("disposition") not in {"excluded", "version_duplicate"}:
             eligible_comparison_ids.update(contradicting_ids.intersection(comparison_ids))
+            if LITERATURE_REQUESTS.intersection(screening.get("recommended_actions") or []):
+                requested_ids.update(comparison_ids)
 
     grouped: dict[str, dict[str, Any]] = {}
     linked_claim_ids: list[str] = []
     for index, comparison in enumerate(raw_comparisons):
         if not isinstance(comparison, dict):
             raise ValueError(f"external-sources.json literature comparison {index} must be an object")
-        if (
-            comparison.get("id") not in eligible_comparison_ids
-            or comparison.get("assessment_state") != "supported"
-            or comparison.get("relation_type") not in MATERIAL_LITERATURE_RELATIONS
+        if comparison.get("assessment_state") != "supported" or not (
+            comparison.get("id") in requested_ids
+            or comparison.get("id") in eligible_comparison_ids
+            and comparison.get("relation_type") in MATERIAL_LITERATURE_RELATIONS
         ):
             continue
         source_id = comparison.get("source_id")
@@ -1951,16 +1996,16 @@ def contribution_comparison_lines(
         citation_source = by_id.get(preferred_id) or by_id[group["source_ids"][0]]
         # What the two papers share stays in the evidence: printed under every
         # study, "Both papers ..." became a refrain.
-        sentences = _unique_sentences([
-            *(row.get("source_contribution") for _, row in comparisons),
-            *(row.get("surviving_difference") for _, row in comparisons),
-        ])
         scopes = {
             screening.get("screening_scope") for screening in raw_screenings
             if screening.get("source_id") in group["source_ids"]
         }
-        if "abstract" in scopes and "full_text" not in scopes:
-            sentences.append("This is known from the abstract only.")
+        abstract_only = "abstract" in scopes and "full_text" not in scopes
+        sentences = _unique_sentences([
+            *(row.get("source_contribution") for _, row in comparisons),
+            *(["Only the abstract of this study could be read."] if abstract_only else []),
+            *(row.get("surviving_difference") for _, row in comparisons),
+        ])
         source_lines.extend([f"**{_source_citation(citation_source)}.** {' '.join(sentences)}", ""])
         if changes := suggested_changes({row.get("id") for _, row in comparisons}):
             source_lines.extend([f"**Suggested revision:** {' '.join(changes)}", ""])
@@ -2011,6 +2056,33 @@ def contribution_comparison_lines(
     return lines
 
 
+def other_works_cited(
+    external_sources: dict[str, Any] | None, comments: list[dict[str, Any]], literature: list[str],
+) -> list[str]:
+    """Reference each work that a comment uses as evidence and the *literature* section does not list."""
+    audit = external_sources.get("frontier_audit") if isinstance(external_sources, dict) else None
+    if not isinstance(audit, dict) or external_sources.get("schema_version") != "0.4":
+        return []
+    sources = {
+        row["id"]: row for row in external_sources.get("sources") or []
+        if isinstance(row, dict) and isinstance(row.get("id"), str)
+    }
+    family_by_source, preferred_by_family = _literature_work_maps(audit, sources)
+    listed = "\n".join(literature)
+    citations: dict[str, str] = {}
+    for evidence in (row for comment in comments for row in comment.get("evidence") or []):
+        source = sources.get(evidence.get("source_record_id"))
+        if source is None:
+            continue
+        family_id = family_by_source.get(source["id"])
+        versions = [row for row in sources.values() if family_id and family_by_source.get(row["id"]) == family_id]
+        if not any(_source_citation(row) in listed for row in versions or [source]):
+            citations[_literature_group_key(source, family_id)] = _source_citation(
+                sources.get(preferred_by_family.get(family_id or "")) or source
+            )
+    return [f"- {citation}." for citation in citations.values()]
+
+
 def render_report(
     ledger: dict[str, Any],
     synthesis: dict[str, Any],
@@ -2036,12 +2108,14 @@ def render_report(
     posture_rationale = required_text(synthesis, "posture_rationale", "synthesis.json")
     convincingness = required_text(synthesis, "convincingness", "synthesis.json")
     strengths = string_list(synthesis, "strengths", "synthesis.json")
+    quick = run is not None and run.get("mode") == "quick"
     upgrade_conditions = string_list(synthesis, "upgrade_conditions", "synthesis.json")
     lines = [
         "# Referee Report",
         "",
         review_navigation(include_writing),
         "",
+        *([QUICK_REVIEW + ("" if include_writing else " It did not check the writing."), ""] if quick else []),
         "## Overall assessment",
         "",
         overall_assessment,
@@ -2084,13 +2158,17 @@ def render_report(
             for value in outcomes
         )
         excluded = outcomes.count("user_excluded")
+        earlier = sum(
+            row.get("outcome") == "user_excluded" for row in round_reconciliation.get("closed_findings") or []
+        )
         lines.extend([
             "",
             "## Progress since the prior review",
             "",
             f"The independent recheck finds {counted(resolved, 'prior comment')} resolved, "
             f"{counted(remaining, 'prior comment')} still active, and "
-            f"{counted(excluded, 'prior comment')} set aside by the author. "
+            f"{counted(excluded, 'prior comment')} set aside by the author"
+            f"{f' in this round and {earlier} in earlier rounds' if earlier else ''}. "
             f"The fresh review pass identifies {counted(len(new_finding_ids), 'new issue')}. "
             "See [What changed since the prior review](evidence/round-reconciliation.md) "
             "for the finding-by-finding evidence.",
@@ -2111,8 +2189,10 @@ def render_report(
         lines.extend(["", "The assessment would improve with these revisions:", ""])
         lines.extend(f"- {value}" for value in upgrade_conditions)
     numbers = comment_numbers(ledger)
-    if order := [sentence for sentence in order_of_work(ledger) if sentence]:
-        lines.extend(["", " ".join(order)])
+    if first := order_of_work(ledger, synthesis):
+        lines.extend([
+            "", f"Before you reword a number or a claim, settle {first}, because that work can change the results.",
+        ])
     lines.extend(["", "## Issues that could prevent publication", ""])
     concerns = synthesis.get("principal_concerns")
     if not isinstance(concerns, list):
@@ -2121,9 +2201,9 @@ def render_report(
     if not concerns:
         lines.extend([no_blocking_issue(left_out), ""])
     else:
-        if summary := repair_summary(synthesis):
+        if summary := repair_summary(ledger, synthesis):
             lines.extend([summary, ""])
-        if left_out:
+        if left_out and posture_key != "not_assessed":  # The verdict has said it.
             lines.extend([f"This section leaves out {left_out}.", ""])
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
@@ -2162,21 +2242,17 @@ def render_report(
         context = finding_context(row)
         title = optional_text(row, "title", context) or required_text(row, "issue", context)
         number = numbers.get(str(row.get("id")))
-        lead = f"Comment {number}: {title}" if number else title
-        payoff = optional_text(row.get("fix") or {}, "publishability", f"{context}.fix")
-        return " ".join(["-", f"**{_sentence(lead)}**", *([_sentence(payoff)] if payoff else [])])
+        return f"- **Comment {number}:** {_sentence(title)}" if number else f"- {_sentence(title)}"
 
-    # The comment states the issue. Here the author sees why it is worth the work.
-    key = "Each line says what the repair would achieve."
     if other_rows:
-        lines.extend([key, "", *(issue_line(row) for row in other_rows)])
+        lines.extend(issue_line(row) for row in other_rows)
     else:
         lines.append("No other issue is likely to change the overall assessment.")
     if unlisted:
         lines.extend([
             "",
             "These major comments also need a response, but none is likely to change the assessment by itself:"
-            if other_rows else f"These major comments still need a response. {key}",
+            if other_rows else "These major comments still need a response:",
             "",
             *(issue_line(row) for row in unlisted),
         ])
@@ -2207,6 +2283,10 @@ def render_report(
         "\n\n".join(detail_block(index, row) for index, row in enumerate(substance, start=1))
         or "There are no open comments on the substance of the paper."
     )
+    if works := other_works_cited(
+        external_sources, substance + active_rows(ledger, "writing"), comparison_lines,
+    ):
+        lines.extend(["", "## Other works cited", "", *works])
     rendered = "\n".join(lines).rstrip() + "\n"
     assert_author_facing_markdown_safe(rendered, "report.md")
     return rendered
@@ -2376,10 +2456,9 @@ def render_current_writing_report(
         "## Terminology, definitions, and notation",
         "",
         required_text(writing_audit, "terminology_summary", "evidence/writing.json"),
-        "",
-        "| Object | Status | Preferred form | Variants checked | Locations checked | Related comments |",
-        "|---|---|---|---|---|---|",
     ])
+    consistent: list[str] = []
+    to_change: list[str] = []
     for index, row in enumerate(consistency_rows):
         if not isinstance(row, dict):
             raise ValueError(f"evidence/writing.json.consistency_groups[{index}] must be an object")
@@ -2394,7 +2473,10 @@ def render_current_writing_report(
             ),
             f"evidence/writing.json.consistency_groups[{index}].locations_checked",
         )
-        lines.append(
+        if row.get("status") == "consistent" and not row.get("finding_ids"):
+            consistent.append(" ".join(str(row.get("object")).split()))
+            continue
+        to_change.append(
             "| "
             + " | ".join([
                 markdown_cell(row.get("object")),
@@ -2406,6 +2488,15 @@ def render_current_writing_report(
             ])
             + " |"
         )
+    if to_change:
+        lines.extend([
+            "",
+            "| Object | Status | Preferred form | Variants checked | Locations checked | Related comments |",
+            "|---|---|---|---|---|---|",
+            *to_change,
+        ])
+    if consistent:
+        lines.extend(["", f"Checked and used consistently: {'; '.join(consistent)}."])
 
     lines.extend([
         "",
@@ -2617,6 +2708,21 @@ QUICK_WRITING_PREAMBLE = (
 )
 
 
+def has_writing_report(review_dir: Path, ledger: dict[str, Any], run: dict[str, Any]) -> bool:
+    """Say whether the review delivers editing comments.
+
+    A quick review does so for its editing comments, or for an opening that its
+    reviewer wrote. The standard opening that an earlier run left is neither.
+    """
+    if run.get("mode") == "full" or active_rows(ledger, "writing"):
+        return True
+    path = review_dir / "editing-comments.md"
+    if not path.exists():
+        return False
+    opening = without_navigation(path.read_text(encoding="utf-8")).split("## Detailed Editing Comments", 1)[0]
+    return opening.split() != QUICK_WRITING_PREAMBLE.split()
+
+
 def render_legacy_writing_report(
     review_dir: Path, ledger: dict[str, Any], *, quick: bool = False,
 ) -> str:
@@ -2687,9 +2793,8 @@ def main() -> int:
         contract = ledger.get("schema_version")
         if contract not in {"0.3", "0.4"} or synthesis.get("review_contract_version") not in {"0.3", "0.4"}:
             raise ValueError("generate_reports.py requires the v0.3 or v0.4 contract")
-        writing_rows = active_rows(ledger, "writing")
         writing_path = args.review_dir / "editing-comments.md"
-        include_writing = bool(run.get("mode") == "full" or writing_rows or writing_path.exists())
+        include_writing = has_writing_report(args.review_dir, ledger, run)
         writing_audit_path = args.review_dir / "evidence" / "writing.json"
         writing_audit = load(writing_audit_path) if writing_audit_path.exists() else None
         external_sources_path = args.review_dir / "evidence" / "external-sources.json"
@@ -2757,6 +2862,10 @@ def main() -> int:
         }
         if include_writing:
             outputs[writing_path] = render_writing_report(args.review_dir, ledger, writing_audit, run)
+        elif writing_path.exists():
+            if args.check:
+                raise ValueError(f"{writing_path} has no editing comments and is not part of this review")
+            writing_path.unlink()
         for destination, output in outputs.items():
             if args.check:
                 existing = destination.read_text(encoding="utf-8") if destination.exists() else None
