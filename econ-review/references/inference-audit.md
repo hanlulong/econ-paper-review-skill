@@ -2,6 +2,13 @@
 
 Load this lens whenever the reported object creates a sampling, randomization, dependence, simulation, numerical, or posterior uncertainty burden. The burden exists even when the manuscript omits uncertainty language. Activate individual checks from reconstructed facts; do not impose an applied-micro checklist on descriptive, theoretical, structural, macro, or mixed papers.
 
+## Contents
+
+- [Activation map](#activation-map)
+- [Checks](#checks), including clustering, multiplicity, attrition, yes-or-no outcomes, transport, covariates, power, and sensitivity
+- [Do not overclaim](#do-not-overclaim)
+- [Verified primary sources](#verified-primary-sources)
+
 ## Activation map
 
 | Reconstructed fact | Conditional check |
