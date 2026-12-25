@@ -52,7 +52,7 @@ Do not stop at “attrition may bias the estimate.” For each plausible story a
 
 When the outcome is binary, the reported rates and group sizes determine the simple comparison, so a reader can check it without the data. Run the `two_proportions` check in `scripts/stat_recompute.py` with the rates or counts exactly as printed ([verification-protocol.md](verification-protocol.md), “Numerical recomputation”). It returns the standard error, the p-value, and the range that rounding allows.
 
-- If the reported standard error or p-value falls outside that range, first look for covariates, block effects, weights, clustering, or another sample. If the paper describes none of these, ask how the number was computed. With clustered assignment, a standard error close to the simple one is itself worth a question.
+- If the reported standard error or p-value falls outside that range, first look for covariates, block effects, weights, clustering, or another sample. If the paper describes none of these, ask how the number was computed. With clustered assignment, a standard error close to the simple one is worth a question only if the paper reports no baseline controls or block effects, which can offset the clustering.
 - If the result is insignificant, give the detectable effect the check returns, about 2.8 standard errors for 80 percent power in a 5 percent test, and compare it with the control rate and with an effect that would matter economically. Say plainly when the study could have missed an effect of that size.
 - With few events in a group, prefer an exact test to the normal approximation.
 

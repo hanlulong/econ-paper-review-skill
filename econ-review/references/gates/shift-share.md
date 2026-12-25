@@ -6,7 +6,7 @@ Load this lens only when a headline claim rests on one of two designs. In the fi
 
 A design with one common shock and different exposure to it, seen before and after, is a difference-in-differences comparison. Use DID-06 in [did.md](did.md) for it. When there is one shock per period over many periods, the shift route below can still apply through variation over time.
 
-Settle which design the paper uses before opening a check. The two halves of this lens do not apply together.
+Settle which design each headline estimate uses before opening a check. The SS checks apply to shift-share estimates and the EX checks to examiner estimates. Do not apply both halves to one estimate. A paper that uses each design for a separate claim needs both halves, each for its own claim.
 
 ## Required design facts
 
@@ -34,7 +34,7 @@ If a material fact is missing after checking the data section and appendix, clas
 
 ### SS-02 — Relying on the shocks
 
-**Trigger:** the shocks are argued to be as good as random. The shares may then be related to other determinants of the outcome, but there must be many shocks and none may dominate. Look for the effective number of shocks (one over the sum of squared average weights), and for balance: shocks against earlier characteristics of the shocked industries or origins, and the instrument against earlier unit outcomes. If shares do not add up to one, look for the sum of shares as a control, interacted with period effects in a panel. Shares should be measured before the shocks begin. Repairs: these controls and balance checks, or a claim limited to the shocks that are plausibly random.
+**Trigger:** the shocks are argued to be as good as random. The shares may then be related to other determinants of the outcome, but there must be many shocks and none may dominate. Look for the effective number of shocks (one over the sum of squared average weights), and for balance: shocks against earlier characteristics of the shocked industries or origins, and the instrument against earlier unit outcomes. If shocks persist or are related within groups, compute that number by industry or by group, not by industry and period. If shares do not add up to one, look for the sum of shares as a control, measured at the same date as the shares and interacted with period effects in a panel. Without it, units with a larger sum get systematically different values of the instrument even when the shocks are random. Balance among the shocked industries cannot rule this out, because it does not compare units with larger and smaller sums. Shares should be measured before the shocks begin. Repairs: these controls and balance checks, or a claim limited to the shocks that are plausibly random.
 
 ### SS-03 — Relying on the shares
 
@@ -42,7 +42,7 @@ If a material fact is missing after checking the data section and appendix, clas
 
 ### SS-04 — Standard errors match the route
 
-**Trigger:** inference in any shift-share design. When the argument rests on the shocks, units with similar shares have related errors wherever they are. In a placebo exercise, tests at the 5 percent level with robust errors rejected up to 55 percent of the time. Look for exposure-robust errors or an equivalent regression at the level of the shocks, and use the same approach for the first stage. When the argument rests on the shares, ordinary robust or clustered errors are appropriate; do not ask for exposure-robust ones.
+**Trigger:** inference in any shift-share design. When the argument rests on the shocks, units with similar shares have related errors wherever they are. In a placebo exercise, tests at the 5 percent level with robust errors rejected up to 55 percent of the time. Look for exposure-robust errors or an equivalent regression at the level of the shocks, and use the same approach for the first stage. Then ask whether those errors treat related shocks as independent. When the same industry or origin appears in several periods with persistent shocks, or related industries move together, a robust error with one observation per industry and period can be too small. Repairs: cluster the shocks by industry or origin across periods, or by a broader group such as three-digit industries, and recompute the first-stage F the same way. When the argument rests on the shares, ordinary robust or clustered errors are appropriate; do not ask for exposure-robust ones.
 
 ### EX-01 — Random assignment within the right cells
 
@@ -50,7 +50,7 @@ If a material fact is missing after checking the data section and appendix, clas
 
 ### EX-02 — Estimation with many examiners
 
-**Trigger:** few cases per examiner, or many cells relative to cases. Two-stage least squares on examiner indicators then drifts toward ordinary least squares. A leave-one-out leniency rate combined with many cell controls can be biased the other way. UJIVE deals with both, and the source also treats IJIVE and FEJIV as reasonable. If assignment is in groups, the group should be left out, not only the case. Repairs: one of these estimators beside the reported one. Do not reject the design because a conventional first-stage F is small.
+**Trigger:** few cases per examiner, or many cell controls relative to the number of examiners. Two-stage least squares on examiner indicators then drifts toward ordinary least squares. A leave-one-out leniency rate combined with many cell controls can be biased the other way. UJIVE deals with both, and the source also treats IJIVE and FEJIV as reasonable. Both biases are roughly proportional to the selection bias in ordinary least squares, and the second is much smaller when the controls are removed before the case is left out, as in IJIVE. Check both points before asking for another estimator. If assignment is in groups, the group should be left out, not only the case. Repairs: one of these estimators beside the reported one. Do not reject the design because a conventional first-stage F is small.
 
 ### EX-03 — Examiners who are lenient to some and harsh to others
 
@@ -58,11 +58,11 @@ If a material fact is missing after checking the data section and appendix, clas
 
 ### EX-04 — Examiners who decide more than one thing
 
-**Trigger:** the same person sets other terms that could affect the outcome, such as conviction and sentence length. Ask whether leniency on the focal decision is related to leniency on the others. Repairs: show that it is not, model the other decision (which needs strong assumptions of its own), or describe the effect as that of drawing a more lenient examiner.
+**Trigger:** the examiner can affect the outcome in another way, either through a second decision, such as conviction and sentence length, or through how the case is handled, such as how long the decision takes. Ask whether leniency on the focal decision is related to the other channel; for time, that means a regression of processing time on the treatment with the same instrument and controls. If the paper itself reports such a relation, raise the finding and say which way the bias is likely to run. Repairs: show that there is no relation, treat the other channel as a second treatment (which needs strong assumptions of its own), or describe the effect as that of drawing a more lenient examiner.
 
 ### EX-05 — Clustering in examiner designs
 
-**Trigger:** the headline's precision depends on the level of clustering. Current guidance is to cluster at the level at which cases were assigned, such as a shift or a day, and not on the examiner. If each case was assigned separately, that means no clustering. Many published papers cluster on the examiner, and the theory for designs with many examiners is still incomplete. Offer this as a suggestion, not as an error.
+**Trigger:** the headline's precision depends on the level of clustering. Current guidance is to cluster at the level at which cases were assigned, such as a shift or a day, and not on the examiner. If each case was assigned separately, for example by rotation within an office and month, that means no clustering: the office-month cells are controls, not clusters. Many published papers cluster on the examiner, and the theory for designs with many examiners is still incomplete. Offer this as a suggestion, not as an error.
 
 ## Do not overclaim
 
