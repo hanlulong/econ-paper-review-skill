@@ -1598,17 +1598,19 @@ def _log_diagnostics(
     diagnostics: list[str] = []
     lines = source.split("\n")
     absent = list(dict.fromkeys(MISSING_CHARACTER.findall(log_text)))
+    places: dict[str, list[str]] = {}
     for character in absent:
-        advice = (
-            f"missing glyph: the report fonts have no {character} "
-            f"({', '.join(f'U+{ord(item):04X}' for item in character)}); write it in Latin letters, "
-            "or quote a passage without it"
-        )
-        places = [
-            _place(lines, number) for number, line in enumerate(lines, start=1)
+        found = {
+            _place(lines, number): None for number, line in enumerate(lines, start=1)
             if character in line and not line.startswith("%")
-        ]
-        diagnostics.extend(place + advice for place in dict.fromkeys(places) or [""])
+        }
+        shown = f"{character} ({', '.join(f'U+{ord(item):04X}' for item in character)})"
+        for place in found or {"": None}:
+            places.setdefault(place, []).append(shown)
+    diagnostics.extend(
+        f"{place}missing glyph: the report fonts have no {', '.join(shown)}; write it in Latin "
+        "letters, or quote a passage without it" for place, shown in places.items()
+    )
     for name, patterns in (
         ("missing glyph", () if absent else MISSING_GLYPH_PATTERNS),
         ("undefined TeX object", UNDEFINED_PATTERNS),
