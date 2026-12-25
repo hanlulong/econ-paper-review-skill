@@ -70,6 +70,10 @@ class GenerateReportsTests(unittest.TestCase):
         for what, how, expected in cases:
             with self.subTest(how=how):
                 self.assertEqual(MODULE.merge_repair(what, how), expected)
+        # Of these two, only the longer one asks for both sets of results.
+        both = "Report results with and without controls."
+        for pair in ((both, "Report results without controls."), ("Report results without controls.", both)):
+            self.assertEqual(MODULE.merge_repair(*pair), both)
         # New implementation detail and contingencies are kept.
         merged = MODULE.merge_repair(
             "Treat the current causal magnitude as provisional and narrow the claim.",
@@ -119,6 +123,15 @@ class GenerateReportsTests(unittest.TestCase):
             ("Correct Table 1 to report medians.", "Correct Table 4 to report medians."),
             ("Correct Table 1.", "Correct Table 10."),
             ("Report the sample.", "Report the sample size."),
+            # The second request is narrower, or is a second thing to do.
+            ("Report the F statistic.", "Report the F statistic for the rural sample."),
+            ("Report the mean wage.", "Report the mean wage by region."),
+            ("Delete the claim.", "Delete the claim from the abstract."),
+            ("Add controls.", "Add controls to Table 2."),
+            ("Report the F statistic.", "Also report the F statistic and its p-value for women."),
+            ("Explain how the instrument was chosen.", "Explain why the instrument was chosen."),
+            ("State who was surveyed.", "State what was surveyed."),
+            ("Move the table to the appendix.", "Move the table from the appendix."),
             ("Cluster the standard errors by state.", "Explain why you cluster the standard errors by state."),
             ("Correct panel A of Table 3.", "Correct panel B of Table 3."),
             ("Report results with controls.", "Report results without controls."),

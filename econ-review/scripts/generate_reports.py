@@ -294,14 +294,19 @@ def clean_join(*values: Any) -> str:
 # instruction is worse than some repetition, so any doubt keeps the sentence.
 _DEDUP_STOPWORDS = frozenset("""
 a an the and but that this these those of to in on at by for with from as is are was were be been being it its into
-onto so such also which who whom whose what how why do does did done should would must will shall their there they
-them our we us you your his her
+onto so such also do does did done should would must will shall their there they them our we us you your his her
 """.split())
+# "Explain how the instrument was chosen" and "Explain why" ask for two things.
+_QUESTION_WORDS = frozenset("which who whom whose what how why".split())
 # Conditions, options and negations. Two sentences say the same only if these agree.
 _LIMITING_WORDS = frozenset("""
 if unless otherwise when whenever where wherever until once provided assuming optional optionally ideally preferably
 alternatively instead rather except excluding without out only not no nor never neither cannot non or either
 """.split())
+# Words after which a longer sentence adds a step. After any other word, such as
+# "for" or "by", it asks for something narrower: "Report the mean by region" does
+# not ask for the mean itself.
+_ADDED_STEP_WORDS = frozenset({"and", "but", "so"})
 # Words that add nothing when only one of two sentences has them ("the same rule").
 _FILLER_WORDS = frozenset({"same", "text"})
 # Verbs and nouns that name the same step. Different steps, such as reporting,
@@ -339,7 +344,7 @@ _DEDUP_TOKEN = re.compile(
     r"[^\W\d_](?:[^\W_]|['-])*|(?<![\w)])[-+±]?\d+(?:[.,]\d+)*|\d+(?:[.,]\d+)*|[<>≤≥≠=±×+*/^%]"
 )
 # "Change that to which": the function words are what the sentence is about.
-_FUNCTION_WORD = "(?:" + "|".join(sorted(_DEDUP_STOPWORDS | _LIMITING_WORDS)) + ")"
+_FUNCTION_WORD = "(?:" + "|".join(sorted(_DEDUP_STOPWORDS | _LIMITING_WORDS | _QUESTION_WORDS)) + ")"
 _CORRECTS_FUNCTION_WORD = re.compile(
     rf"\b{_FUNCTION_WORD}\s+(?:to|with|by|for)\s+{_FUNCTION_WORD}\b", re.IGNORECASE,
 )
@@ -422,9 +427,10 @@ def restates(sentence: str, other: str) -> bool:
     """Say whether *other* already says everything that *sentence* says.
 
     It does when *other* starts with the content words of *sentence*, in the
-    same order, and has the same conditions and negations and every number,
-    quoted string and identifier. A request for the rural sample therefore
-    never restates the same request for the full sample.
+    same order, has the same conditions and negations and every number, quoted
+    string and identifier, and then ends or goes on with a further step. A
+    request for the rural sample therefore never restates the same request for
+    the full sample, or for no named sample.
     """
     if sentence.split() == other.split():
         return True
@@ -446,9 +452,15 @@ def restates(sentence: str, other: str) -> bool:
     places = [index for index, token in enumerate(raw_other) if token not in _DEDUP_STOPWORDS][:len(words)]
     if [_folded(raw_other[index]) for index in places] != words:
         return False
-    # "Report the sample" is not part of "Report the sample size".
-    following = raw_other[places[-1] + 1:places[-1] + 2]
-    return not following or following[0] in _DEDUP_STOPWORDS | _LIMITING_WORDS
+    # "To the appendix" is not "from the appendix", and "with and without
+    # controls" asks for more than "without controls".
+    matched = raw_other[:places[-1] + 1]
+    if ("from" in raw) != ("from" in matched) or ("without" in raw and "with" in raw and "with" not in matched):
+        return False
+    # "Report the sample" is not part of "Report the sample size". "Also report
+    # the sample of towns" asks for a second thing.
+    following = raw_other[places[-1] + 1:]
+    return not following or (following[0] in _ADDED_STEP_WORDS and "also" not in set(raw_other) - set(raw))
 
 
 def merge_sentences(
@@ -677,7 +689,8 @@ def repair_overlap(row: dict[str, Any]) -> list[str]:
         for earlier in printed[:index]:
             others = set(content_words(earlier))
             shared = len(words & others)
-            if shared >= 4 and shared >= 0.6 * min(len(words), len(others)):
+            shorter = min(len(words), len(others))
+            if (shared >= 4 and shared >= 0.6 * shorter) or 2 <= shared == shorter:
                 notes.append(
                     f"the report prints both {earlier!r} and {sentence!r}; "
                     "if they ask for the same step, state it once"
@@ -723,7 +736,7 @@ def _new_words(text: str, said: str) -> tuple[int, int]:
     known = set(content_words(said.replace("-", " ")))
     own = [
         word for word in content_words(text.replace("-", " "))
-        if word not in _LIMITING_WORDS and not _same_word(word, _CONTRAST_STOCK)
+        if word not in _LIMITING_WORDS | _QUESTION_WORDS and not _same_word(word, _CONTRAST_STOCK)
     ]
     return sum(not _same_word(word, known) for word in own), len(own)
 

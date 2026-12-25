@@ -512,8 +512,8 @@ class FailingStateTests(PreflightTestCase):
             first, second = ledger["findings"]
             first["minimum_repair"] = "State the tie rule in Proposition 1 and in its proof."
             first["fix"]["how"] = "Add the tie rule to Proposition 1, its proof, and the summary."
-            second["minimum_repair"] = "Define the action set in Section 2."
-            second["fix"]["how"] = "Define the action set. Use one name for it."
+            second["minimum_repair"] = "Define the action set and the payoffs."
+            second["fix"]["how"] = "Define the action set. Use one name for it. Use one name in Section 2."
 
         target = self.draft()
         self.edit(target, "findings.json", edit)
@@ -522,9 +522,11 @@ class FailingStateTests(PreflightTestCase):
         with mock.patch.object(sys, "argv", arguments), contextlib.redirect_stdout(output):
             self.assertEqual(FINALIZER.main(), 0)
         notes = [line for line in output.getvalue().splitlines() if line.startswith("note: ")]
-        self.assertEqual(len(notes), 2, notes)
+        self.assertEqual(len(notes), 3, notes)
         self.assertIn("LOGIC-01: the report prints both 'State the tie rule", notes[0])
         self.assertIn("WRT-01: the report leaves out 'Define the action set.'", notes[1])
+        # Section 2 may be one of several places, so both sentences are printed.
+        self.assertIn("WRT-01: the report prints both 'Use one name for it.' and", notes[2])
 
     def test_preflight_notes_a_closing_sentence_that_becomes_a_refrain(self) -> None:
         target = self.draft()
