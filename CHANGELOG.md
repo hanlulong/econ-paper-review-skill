@@ -168,6 +168,11 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - The review guidance asks for upgrade conditions that tell the author what to
   do instead of naming the result to obtain, and for replacement text that also
   covers a neighboring sentence when the change would make it wrong.
+- Both READMEs now say what a first-time user needs to know: a PDF paper needs
+  Poppler, a recommendation needs a target journal, the next round needs the
+  decisions exported from Review Desk, and papers in Chinese, Japanese, Korean,
+  or Arabic are not supported yet. The Review Desk animation shows the new
+  sample.
 
 ### Upgrade notes
 

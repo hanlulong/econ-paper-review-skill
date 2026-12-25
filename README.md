@@ -2,6 +2,8 @@
 
 **Get a tough, fair referee report on your economics paper — before a real referee sees it.**
 
+An add-on (agent skill) for Claude Code and Codex. [Install it](#install) by pasting one prompt into either, then ask for a review.
+
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/License-PolyForm%20Noncommercial-blue.svg)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-ready-8A2BE2.svg)](#install)
 [![Codex](https://img.shields.io/badge/Codex-ready-brightgreen.svg)](#install)
@@ -12,22 +14,22 @@
 
 | The referee report | The detailed comments |
 |---|---|
-| ![First page of a sample AI referee report on an economics paper: overall assessment, recommendation, and main grounds](docs/images/sample-referee-report.png) | ![A detailed-comments page: each issue quotes the manuscript, explains the concern, and ends in concrete suggestions](docs/images/sample-detailed-comments.png) |
+| ![First page of a sample AI referee report on an economics paper: overall assessment and main strengths](docs/images/sample-referee-report.png) | ![A detailed-comments page: each issue quotes the manuscript, explains the concern, and ends in concrete suggestions](docs/images/sample-detailed-comments.png) |
 
-*Two pages from the bundled [39-comment sample review (PDF)](docs/sample-review/paper-review.pdf). Version 0.4.0 wrote it in full mode for a leading field journal, on a [demonstration manuscript](docs/sample-review/demo-paper.pdf) with an invented country, invented data and intentional errors. Four separate AI checkers then compared the review with the manuscript and the studies it cites. They led to about 60 corrections, from wrong details about cited studies to claims stated too strongly, and the published version includes them. Check a review of your own paper in the same way before you act on it.*
+*Two pages from the bundled [39-comment sample review (PDF)](docs/sample-review/paper-review.pdf). Version 0.4.0 wrote it in full mode for a leading field journal, on a [demonstration manuscript](docs/sample-review/demo-paper.pdf) with an invented country, invented data and intentional errors. Four separate AI checkers then compared the review with the manuscript and the studies it cites. They led to about 60 corrections, from wrong details about cited studies to claims stated too strongly, and the published version includes them. Before you act on a review of your own paper, check the review's quotations, numbers, and statements about cited studies.*
 
-`econ-review` is an Agent Skill for Claude Code and Codex. It reads your paper the way a careful journal referee would: first it works out what you are claiming and how your evidence supports it, then it checks everything it can verify — identification, tables, proofs, numbers, references, writing — and gives you a referee report plus a step-by-step plan for fixing what it found. It never rewrites your paper. That part stays yours.
+`econ-review` reads your paper the way a careful journal referee would: first it works out what you are claiming and how your evidence supports it, then it checks everything it can verify — identification, tables, proofs, numbers, references, writing — and gives you a referee report plus a step-by-step plan for fixing what it found. It never rewrites your paper. That part stays yours.
 
 *Built for economics. Also works well for finance, accounting, political economy, and other social science papers that rest on data, causal inference, or formal models.*
 
 ## What you get
 
-A finished review lands in a clean `review/` folder next to your paper. If that folder is synced (an Overleaf project in Dropbox, iCloud Drive, OneDrive, Box) or tracked by git, the agent asks first, because the review is confidential:
+A finished review lands in a clean `review/` folder next to your paper. If that folder is synced (an Overleaf project in Dropbox, iCloud Drive, OneDrive, Box) or tracked by git, the agent asks first, because the review is confidential. The folder holds:
 
 - **`paper-review.pdf`** — the primary report: a professionally typeset, bookmarked PDF with the referee report, every detailed comment, editing comments, and the revision plan.
 - **`reports/`** — the same reports as Markdown. The revision plan is a prioritized to-do list written to be handed straight to your agents.
 - **`README.md`** — a one-page summary that tells you what to read first.
-- **`supporting/`** — working files used by the Review Desk and later review rounds; most authors never open them.
+- **`supporting/`** — working files for the Review Desk and later review rounds. Its `README.md` sums up what the review could not check; most authors never need the other files.
 
 Every comment quotes the relevant manuscript text — or, when the issue comes from a checked comparison or calculation, states that basis directly — then explains why it matters and what to do:
 
@@ -71,13 +73,14 @@ about 90 MB of disk space, network access, and an existing Python 3.10+ with
 working `venv` and pip bootstrapping support. Setup writes outside your project,
 so an agent that works in a sandbox, as Codex does, asks before it runs setup;
 approve that request, or setup cannot finish. On macOS the built-in `python3` is
-3.9; install Python 3.13 or 3.14 from
-[python.org](https://www.python.org/downloads/macos/) (3.15 worked in a macOS
-test, but some dependencies do not yet ship ready-made 3.15 packages, so 3.13 or
-3.14 is the safer choice), or run `brew install python@3.12` or
-`uv python install 3.12`, before pasting the prompt. Full manuscript-PDF
-ingestion also needs [Poppler](https://poppler.freedesktop.org/) on `PATH`; TeX, Pandoc, Node.js, and
-administrator access are not required.
+3.9; before pasting the prompt, install Python 3.13 or 3.14 from
+[python.org](https://www.python.org/downloads/macos/) (3.15 also works), or run
+`brew install python@3.12` or `uv python install 3.12`.
+
+To review a PDF you also need [Poppler](https://poppler.freedesktop.org/) on
+`PATH`. The prompt does not install it: run `brew install poppler` (Homebrew) or
+`conda install -c conda-forge poppler` (Conda, any system), or ask your agent to
+install it. TeX, Pandoc, Node.js, and administrator access are not required.
 
 <details>
 <summary>Direct standalone installation from a checkout</summary>
@@ -129,7 +132,7 @@ codex plugin add econ-review@openeconai
 ```
 
 Plugin clients do not provide a portable trusted post-install action. After a
-direct plugin install, send the agent this one message:
+direct plugin install, start a new session and send the agent this one message:
 
 ```text
 Run econ-review-setup now and finish its user-level setup with Review Desk.
@@ -138,8 +141,8 @@ Run econ-review-setup now and finish its user-level setup with Review Desk.
 The plugin already contains the complete review workflow and setup tool. The
 setup message may download only the declared core Python packages into Econ
 Review's private environment; it never uploads a manuscript or silently
-installs system software. After each plugin update, send the same message
-again so Review Desk is updated too. See [the installation guide](INSTALL.md)
+installs system software. After each plugin update, send the same message in a
+new session so Review Desk is updated too. See [the installation guide](INSTALL.md)
 for migration, removal, and troubleshooting.
 
 Never paste a token or package-index credential into chat or a shell command.
@@ -150,7 +153,7 @@ Never paste a token or package-index credential into chat or a shell command.
 
 The skill can activate automatically from an ordinary paper-review request.
 Put your manuscript in your working directory — the PDF, plus the LaTeX or
-Markdown source if you have it — and ask:
+Markdown source if you have it — and send one request, for example one of these:
 
 ```text
 Review this paper in full mode for a leading field journal.
@@ -159,25 +162,26 @@ Reconstruct the theory and empirical design before giving detailed comments.
 ```
 
 To invoke the standalone skill explicitly, use `/econ-review` in Claude Code
-or `$econ-review` in Codex.
+or `$econ-review` in Codex. Papers in Chinese, Japanese, Korean, or Arabic are
+not supported yet, because the PDF report cannot show their characters.
 
-`quick` gives you the biggest risks fast. `full` goes through every section, table, figure, equation, footnote, and appendix. When it finishes, open `review/paper-review.pdf`; `review/README.md` gives the file map, how to open the review in Review Desk, and the next-round steps.
+`quick` gives you the biggest risks fast. `full`, the default, goes through every section, table, figure, equation, footnote, and appendix. Name a target journal or tier if you want a recommendation such as "reject" or "revise and resubmit". When it finishes, open `review/paper-review.pdf`; `review/README.md` gives the file map, how to open the review in Review Desk, and the next-round steps.
 
 > [!IMPORTANT]
-> **A full review often takes 30 minutes or longer**, and a long or technical paper with live literature verification may take substantially longer. Let it run to the end — the verification passes that keep the comments trustworthy happen late in the run. Use `quick` mode when you need a faster first pass over the largest risks.
+> **A full review often takes 30 minutes or longer**, and a long or technical paper with live literature verification may take substantially longer. Let it run to the end — the verification passes that keep the comments trustworthy happen late in the run. If it stops early, ask your agent to continue the unfinished review; it resumes at the first unfinished stage. Use `quick` mode when you need a faster first pass over the largest risks.
 >
 > **Stay nearby at the start of a full review.** The agent may first ask whether you are an author and where to put the review. It then shows you how it understood your question, design, and main result, and waits for you to confirm or correct it before it writes any criticism. This is your chance to fix a misreading early. Your client may also ask you to approve commands and file writes along the way, depending on its permission settings.
 >
 > **To leave it running,** answer those questions in your request and add "run unattended; do not stop for confirmation". The review then records that you did not confirm its reading of the paper. Choose a permission mode that does not stop for approvals as well: in Claude Code, [auto mode](https://code.claude.com/docs/en/permission-modes) is meant for long tasks, while accept-edits mode covers file edits but not every command.
 
-Then hand the to-do list to your agent — the revision plan is written for exactly that:
+Then hand the to-do list to your agent. P0 items are essential before submission, P1 items are the other substantive revisions, and P2 items are copyediting and polish.
 
 ```text
 Implement the P0 items in review/reports/revision-plan.md. Follow each instruction,
 never invent results or citations, and report what changed where.
 ```
 
-You decide, your agent revises, and the next review round checks every change.
+You decide, your agent revises, and the next review round checks every change. The [Review Desk](#the-review-desk-optional) is optional for a single review, but the next round needs the decisions you export from it; `review/README.md` lists the steps.
 
 ## Why you can trust the comments
 
@@ -186,7 +190,7 @@ AI peer review usually fails in one of two ways: it makes things up, or it hands
 - **It reads your paper before it judges it.** It reconstructs the argument first and, where the supplied inputs permit, re-derives key equations and traces reported results. Comments come from understanding the paper, not from pattern-matching on keywords.
 - **It checks comments against the source.** Quotations, equations, tables, and figures are checked against the supplied source or rendered PDF pages; reviewer-derived comparisons and calculations are labeled in plain language instead of presented as quotations.
 - **It argues with itself before it argues with you.** Before a major comment reaches the report, the skill searches your paper and appendix for the strongest reply you could make. If your reply would win, the comment is deleted.
-- **It checks your contribution against live literature.** Each novelty and citation claim becomes a targeted search; candidate papers are screened, authors and versions confirmed, and available full texts read before the review calls a citation missing or a contribution overstated. When the evidence is not decisive, it says so.
+- **It checks your contribution against live literature.** In full mode, each important novelty and citation claim becomes a targeted search, unless you do not allow searches or a search would reveal your paper; candidate papers are screened, authors and versions confirmed, and available full texts read before the review calls a citation missing or a contribution overstated. When the evidence is not decisive, it says so. For an unpublished paper, the searches leave out the title, authors, and distinctive phrases unless you allow them.
 
 Every review also passes a set of automatic consistency checks before it is shown to you as finished.
 
@@ -200,7 +204,7 @@ Seven designs have their own set of checks, used only when your paper relies on 
 
 ## What it does not do
 
-It won't write your paper, estimate your acceptance odds, or invent citations. When it couldn't check something — a dataset it didn't have, a figure it couldn't read — it says so instead of pretending. And it doesn't claim to beat human referees: treat it as a tough extra reader before submission, not a replacement for peer review. It also won't guess whether a paper was written with AI: it reviews the paper, not how it was produced.
+It won't write your paper, estimate your acceptance odds, or invent citations. When it couldn't check something — a dataset it didn't have, a figure it couldn't read — it says so instead of pretending; `review/supporting/README.md` sums this up. And it doesn't claim to beat human referees: treat it as a tough extra reader before submission, not a replacement for peer review. It also won't guess whether a paper was written with AI: it reviews the paper, not how it was produced.
 
 Refereeing a submission for a journal? Check the journal's reviewer AI policy first. Many journals bar uploading a submission to AI tools or require you to disclose AI use, and the skill asks before it reviews a manuscript you did not write.
 
@@ -213,15 +217,15 @@ Refereeing a submission for a journal? Check the journal's reviewer AI policy fi
 | **Cost** | Free for noncommercial use; source-available — you bring your own Claude Code or Codex subscription | First document free, then $49.99 per review ($30–40 each in packs, as of December 2026) |
 | **Iteration** | Built for rounds: review → decide each comment in Review Desk → your agents revise → the next round rechecks every decision | Checks a revised draft against the earlier review, comment by comment (beta); each review uses a paid credit (single, pack, or monthly subscription from $40 for one review) |
 | **Deliverable** | Referee report + verified detailed comments + editing comments + a revision plan written for your agents | Overall feedback + detailed comments on reasoning, numbers, evidence, and writing, tied to passages and tagged by severity and fix effort + a chat to question them + an API |
-| **Where your paper goes** | Runs inside your own agent; nothing is uploaded to us, and your existing AI-provider terms apply | Uploaded to their service (ISO 27001 certified, SOC 2 Type 2 attested, no training on papers) |
+| **Where your paper goes** | Your own agent sends it to your AI provider under your existing terms; nothing is uploaded to us | Uploaded to their service (ISO 27001 certified, SOC 2 Type 2 attested; Refine says it does not train on papers) |
 | **Openness** | Every prompt, check, and rubric is in this repo — read it, fork it, tune it to your field | Closed pipeline |
 | **Setup** | Requires Claude Code or Codex | None — upload a PDF |
 
 In August 2026 Refine [announced](https://www.refine.ink/blog/economics-journal-partnerships) that the American Economic Association and the Econometric Society use it in their publication processes, mainly to check a paper's technical execution and exposition before publication.
 
-Other hosted reviewers — referee3.app, Stanford's PaperReview.ai — sit on Refine's side of the same trade-offs.
+Stanford's [PaperReview.ai](https://paperreview.ai/), another hosted reviewer, is free and analyzes the first 15 pages of a paper.
 
-If a command line is not an option, a hosted service is the practical choice today — or wait for the [hosted version](#roadmap) of this skill. This page makes no comparative quality claims: the bundled benchmark cases check that the right audits run, not how many real errors a review finds.
+If you cannot use Claude Code or Codex, a hosted service is the practical choice today — or wait for the [hosted version](#roadmap) of this skill. This page makes no comparative quality claims: the bundled benchmark cases check that the right audits run, not how many real errors a review finds.
 
 ## The Review Desk (optional)
 
@@ -232,13 +236,13 @@ A local web viewer that turns a long review into a decided, trackable revision p
 1. **Read the report first.** The Desk opens on the referee report, and every concern links straight to its detailed comment.
 2. **Decide each comment.** Read it beside its manuscript evidence, add your instruction or disagreement, set your own P0/P1/P2 priority, and make one clear decision — keep it **Open**, mark it **Ready for review** after a change or reasoned response, or **Set aside**.
 3. **Hand off the plan.** The Desk assembles your decisions into a prioritized to-do list and a structured response template for your agents.
-4. **Close the loop.** The next review round checks every carried decision and runs a fresh full-paper sweep for new problems.
+4. **Close the loop.** Mark every comment as read and decided. When your plan says **Ready to hand off**, click **Download decisions** and **Advanced task file**, and save both files in `review/`. The next review round checks every decision and runs a fresh full-paper sweep for new problems.
 
 ![Review Desk walkthrough: read the referee report, jump to a comment, decide it, and hand off the revision plan](docs/images/review-desk.gif)
 
 Everything stays on your machine — no uploads or accounts.
 
-The recommended installer includes a verified, prebuilt copy with `--with-review-desk`; it prints one stable launch command and opens `http://127.0.0.1:48127/`. Launching it again reuses the verified local server; `--port PORT` selects another loopback port. Your decisions are saved in the browser for that address, so export them before switching browsers or ports. To try the Desk before your first review finishes, choose **Open review folder** and select `docs/sample-review/review` from a copy of this repository (ask your agent to clone it, or use **Code → Download ZIP** on GitHub): a small synthetic review package. Node.js is required only to modify or rebuild the viewer; see [review-viewer/README.md](review-viewer/README.md).
+The recommended installation includes a verified, prebuilt copy. To open it, ask your agent to "open this review in Review Desk", or run the launch command that setup printed; the address is `http://127.0.0.1:48127/`. Launching it again reuses the verified local server; `--port PORT` selects another loopback port. Your decisions are saved in the browser for that address, so export them before switching browsers or ports. To try the Desk before your first review finishes, choose **Open review folder** and select `docs/sample-review/review` from a copy of this repository (ask your agent to clone it, or use **Code → Download ZIP** on GitHub): a small example with two comments, not the 39-comment sample above. Node.js is required only to modify or rebuild the viewer; see [review-viewer/README.md](review-viewer/README.md).
 
 ## Roadmap
 
