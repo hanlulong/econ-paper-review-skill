@@ -11,6 +11,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from safe_io import safe_read_bytes, sha256_bytes, strict_json_loads  # noqa: E402
+from source_text import drop_pdf_markers  # noqa: E402
 
 
 DOCUMENT_SOURCE_ROLES = frozenset({"manuscript", "appendix", "supplement"})
@@ -131,7 +132,7 @@ def propose(
                 raise ValueError(f"coverage unit {unit_id} borrows anchor {anchor_id} from another source")
             if anchor.get("kind") == "scope":
                 continue
-            content = _anchor_text(anchor, source_text[unit_source_id])
+            content = drop_pdf_markers(_anchor_text(anchor, source_text[unit_source_id]))
             base = {
                 "coverage_unit_id": unit_id,
                 "anchor_id": anchor_id,

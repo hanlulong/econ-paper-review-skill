@@ -309,7 +309,7 @@ def propose(review_dir: Path, source_id: str, coverage_unit_id: str) -> dict[str
                         f"{object_type.replace('_', ' ')} {item['id']}"
                     ),
                 }, state="bounded", anchor=None, reason=(
-                    "Detector output is a candidate, not a verified exhibit. Inspect the canonical render, then choose covered with a typed unit and audit mapping, duplicate, false_positive, or bounded."
+                    "Detector output is a candidate, not a verified exhibit. Inspect the canonical render, then choose covered with a typed unit and audit mapping (for an equation: a typed unit and a reason that gives the equation as it reads on the render), duplicate, false_positive, or bounded."
                 ))
     existing_unit_anchor_ids = {
         anchor_id

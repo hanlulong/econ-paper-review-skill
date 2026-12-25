@@ -43,6 +43,7 @@ from generate_fix_plan import (  # noqa: E402
     bucket as plan_bucket,
     comment_labels as plan_comment_labels,
 )
+from source_text import drop_pdf_markers, matches_source_text, same_passage  # noqa: E402
 
 try:
     from jsonschema import Draft202012Validator, FormatChecker
@@ -1126,8 +1127,19 @@ def validate_source_inventory_closure(
             errors.append(
                 f"PDF object {object_id} cannot use excluded; adjudicate it as covered, duplicate, false_positive, or bounded"
             )
-        if canonical.get("ingestion_status") == "bounded" and state != "bounded":
+        # A page or block without usable text stays bounded. A table, figure or
+        # equation is bounded in the ingestion only because a program could not
+        # read it; the reviewer who reads it on the page image can settle it.
+        extractor_bounded = canonical.get("ingestion_status") == "bounded"
+        if extractor_bounded and state != "bounded" and object_type not in required_unit_type:
             errors.append(f"bounded ingestion object {object_id} must remain bounded")
+        if (
+            extractor_bounded and state == "covered" and object_type == "pdf_equation"
+            and not str(row.get("reason") or "").strip()
+        ):
+            errors.append(
+                f"covered {object_id} requires a reason that says what the equation reads on the page image"
+            )
         if canonical.get("parser_uncertain") is True and state != "bounded":
             errors.append(
                 f"parser-uncertain source object {object_id} must be bounded"
@@ -1211,6 +1223,25 @@ def validate_source_inventory_closure(
                     errors.append(
                         f"source inventory {row.get('id')} omits audit {audit_id} coverage unit"
                     )
+                # A figure audit has no render_status; its visual_status says
+                # whether the figure could be read.
+                inspected = (
+                    audit.get("render_status") == "inspected" if object_type == "pdf_table"
+                    else audit.get("visual_status") in {"clear", "issue"}
+                )
+                if extractor_bounded and (
+                    not inspected
+                    or not any(
+                        asset.get("source_object_id") == object_id
+                        and isinstance(asset.get("visible_identity"), dict)
+                        and asset["visible_identity"].get("status") == "matched"
+                        for asset in audit.get("rendered_assets", []) if isinstance(asset, dict)
+                    )
+                ):
+                    errors.append(
+                        f"{object_id} was not read by the extractor; it is covered only when audit {audit_id} "
+                        "inspected its crop and matched it to the exhibit, otherwise keep it bounded"
+                    )
         elif audit_id is not None:
             errors.append(
                 f"source inventory {row.get('id')} may not attach a rendered-audit record"
@@ -1248,6 +1279,12 @@ def validate_source_inventory_closure(
                 errors.append(
                     f"rendered audit {audit_id} references noncanonical PDF object {object_id}"
                 )
+            elif (
+                isinstance(row, dict) and row.get("state") == "bounded"
+                and isinstance(audit.get("assessment_boundary"), dict)
+            ):
+                # The audit looked at the crop and says what it could not settle.
+                continue
             elif (
                 not isinstance(row, dict)
                 or row.get("state") != "covered"
@@ -2185,15 +2222,42 @@ def near_duplicate_sentence_pair(value: str) -> tuple[int, int] | None:
 
 
 def normalize_quote(value: str) -> str:
-    value = unicodedata.normalize("NFKC", value).translate(_QUOTE_FOLD)
+    value = unicodedata.normalize("NFKC", drop_pdf_markers(value)).translate(_QUOTE_FOLD)
     return " ".join(value.lower().split())
 
 
 def normalize_source_transcription(value: str) -> str:
     """Normalize source prose without compatibility-folding mathematical glyphs."""
 
-    value = unicodedata.normalize("NFC", value).translate(_QUOTE_FOLD)
+    value = unicodedata.normalize("NFC", drop_pdf_markers(value)).translate(_QUOTE_FOLD)
     return " ".join(value.split())
+
+
+def same_transcription(content: str, canonical: str) -> bool:
+    """Whether a transcription agrees with its source text."""
+
+    content = content.removeprefix("[Rendered transcription]").lstrip()
+    return normalize_source_transcription(content) == normalize_source_transcription(
+        canonical
+    ) or same_passage(content, canonical)
+
+
+def term_occurs(term: str, content: str) -> bool:
+    """Whether a term or symbol occurs in a passage of the source.
+
+    A term may start a sentence or be split at the end of a line. Symbols and
+    abbreviations keep their case.
+    """
+    wanted = normalize_source_transcription(term)
+    plain = drop_pdf_markers(content)
+    split_word = r"(?<=[^\W\d_])([-\u00ad\u2010])[ \t]*\n\s*(?=[^\W\d_])"
+    readings = [
+        normalize_source_transcription(text)
+        for text in (plain, re.sub(split_word, r"\1", plain), re.sub(split_word, "", plain))
+    ]
+    if re.search(r"[^\W\d_]{4}", wanted):
+        wanted, readings = wanted.casefold(), [text.casefold() for text in readings]
+    return bool(wanted) and any(wanted in text for text in readings)
 
 
 def load_source_binding_context(
@@ -2420,12 +2484,10 @@ def validate_exact_source_binding(
         errors.append(f"{label} anchor {anchor_id} has no readable canonical text span")
         return None
     if representation == "verbatim":
-        if content != canonical:
+        if not matches_source_text(content, canonical):
             errors.append(f"{label} content is not verbatim at canonical anchor {anchor_id}")
     elif representation == "normalized_transcription":
-        if not isinstance(content, str) or normalize_source_transcription(
-            content
-        ) != normalize_source_transcription(canonical):
+        if not isinstance(content, str) or not same_transcription(content, canonical):
             errors.append(
                 f"{label} content does not match normalized canonical anchor {anchor_id}"
             )
@@ -2442,6 +2504,120 @@ def validate_exact_source_binding(
     ):
         errors.append(f"{label} locator does not match canonical anchor {anchor_id}")
     return anchor_id
+
+
+_LOCATOR_NUMBER = r"[A-Z]?\.?\d+(?:\.\d+)*[a-z]?"
+_LOCATOR_WORDS = {
+    "page": r"(?:pages?|pp?\.?)",
+    "paragraph": r"(?:paragraphs?|paras?\.?|¶+)",
+    "equation": r"(?:equations?|eqs?\.?)",
+}
+
+
+def _locator_numbers(field: str, text: str) -> set[str]:
+    """Numbers a locator states for one field, with ranges written out."""
+    numbers: set[str] = set()
+    item = rf"\(?{_LOCATOR_NUMBER}\)?"
+    joiner = r"\s*(?:[-–,&]|to|and)\s*"
+    for match in re.finditer(
+        rf"(?<![A-Za-z])(?i:{_LOCATOR_WORDS[field]})\s*({item}(?:{joiner}{item})*)(?![A-Za-z0-9.]*[A-Za-z0-9])", text,
+    ):
+        run = match.group(1)
+        numbers.update(_plain_number(value) for value in re.findall(_LOCATOR_NUMBER, run))
+        for first, last in re.findall(r"(\d+)\)?\s*(?:[-–]|to)\s*\(?(\d+)", run):
+            if int(first) < int(last) <= int(first) + 200:
+                numbers.update(str(value) for value in range(int(first), int(last) + 1))
+    return numbers
+
+
+_SECTION_NUMBER = r"(?:(?:[A-Z]\.?)?\d+(?:\.\d+)*|(?:[A-Z]|[IVX]+)(?:\.\d+)*(?![A-Za-z0-9'’]))"
+_ROMAN_NUMBERS = {
+    name: str(value) for value, name in enumerate(
+        "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv".split(), start=1,
+    )
+}
+
+
+def _plain_number(value: str) -> str:
+    """Write "A.2" and "A2" the same way."""
+    return re.sub(r"^([a-z])\.(?=\d)", r"\1", value.casefold())
+
+
+def _locator_sections(text: str) -> set[str]:
+    """Section numbers and names a locator states, with ranges written out."""
+    sections: set[str] = set()
+    for match in re.finditer(r"(?:(?<![-\w])(?i:sections?|sec\.|appendix)|§+)\s*(?=([^;:()]*))", text):
+        label = match.group(1).strip()
+        run = re.match(rf"{_SECTION_NUMBER}(?:\s*(?:[-–,&]|to|and)\s*{_SECTION_NUMBER}(?![A-Za-z]))*", label)
+        if run:
+            numbers = re.findall(_SECTION_NUMBER, run.group(0))
+            sections.update(map(_plain_number, numbers))
+            for first, last in zip(numbers, numbers[1:]):
+                stem, low = re.fullmatch(r"(.*?)(\d*)", first).groups()
+                high = last[len(stem):]
+                if (
+                    re.search(rf"{re.escape(first)}\s*(?:[-–]|to)\s*{re.escape(last)}", run.group(0))
+                    and last.startswith(stem) and low and high.isdigit() and int(low) < int(high) <= int(low) + 50
+                ):
+                    sections.update(_plain_number(f"{stem}{value}") for value in range(int(low), int(high)))
+            continue
+        name = label.split(",")[0].strip()
+        # "Section Results" names a section; "section heading" does not.
+        if name[:1].isupper():
+            sections.add(name.casefold())
+        elif not name and match.group(0)[0] in "Aa":
+            sections.add("appendix")
+    for name in ("abstract", "introduction", "conclusion"):
+        if re.search(rf"\b{name}s?\b", text, re.IGNORECASE):
+            sections.add(name)
+    return sections
+
+
+def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool:
+    """Whether a finding's location contradicts the location of its anchor.
+
+    Anchors made by PDF ingestion state only a page, so a section label on a
+    finding has nothing to agree or disagree with there. A field is compared
+    only when the anchor locator states it.
+    """
+    stated = " ".join(str(value).split())
+    anchor = " ".join(anchor_locator.split())
+    if field != "section":
+        numbers = _locator_numbers(field, anchor)
+        prefix = _LOCATOR_WORDS[field]
+        given = set() if not re.match(rf"(?:(?i:{prefix})\s*)?\(?{_LOCATOR_NUMBER}", stated) else (
+            _locator_numbers(field, stated if re.match(rf"(?i:{prefix})\s*\(?[A-Z]?\.?\d", stated) else f"{field} {stated}")
+        )
+        # An anchor on equation 3.2 has always satisfied a finding on "3", and
+        # equation (3a) is a part of equation (3).
+        return bool(numbers and given) and not any(
+            number == found or found.startswith(number + ".") or (
+                number.rstrip("abcdefgh") == found.rstrip("abcdefgh")
+                and (number[-1].isdigit() or found[-1].isdigit())
+            )
+            for number in given for found in numbers
+        )
+    if re.search(r"[A-Za-z]{3}", stated) and stated.casefold() in anchor.casefold():
+        return False
+    found = _locator_sections(anchor)
+    given = _locator_sections(stated) or _locator_sections(f"Section {stated}")
+
+    def numbered(name: str) -> bool:
+        return bool(re.fullmatch(r"[a-z]?\d+(?:\.\d+)*|[a-z](?:\.\d+)*|[ivx]+(?:\.\d+)*", name))
+
+    def conflicts(mine: str, theirs: str) -> bool:
+        if numbered(mine) and numbered(theirs):
+            if _ROMAN_NUMBERS.get(mine, mine) == _ROMAN_NUMBERS.get(theirs, theirs):
+                return False
+            in_appendix = len(mine) == 1 and mine.isalpha() and theirs[0] == mine and theirs[1:2].isdigit()
+            return not in_appendix and not theirs.startswith(mine + ".")
+        if numbered(mine) or numbered(theirs):
+            name, number = (theirs, mine) if numbered(mine) else (mine, theirs)
+            # Only these two names say which kind of number the section has.
+            return name == "abstract" or (name == "appendix" and number[0].isdigit())
+        return mine not in theirs and theirs not in mine
+
+    return bool(found and given) and all(conflicts(mine, theirs) for mine in given for theirs in found)
 
 
 def validate_source_evidence_refs(
@@ -2551,17 +2727,15 @@ def validate_source_evidence_refs(
             for anchor_id in anchors:
                 canonical_content = context["anchor_content"].get(anchor_id)
                 if representation == "verbatim" and isinstance(canonical_content, str):
-                    if content != canonical_content:
+                    if not matches_source_text(content, canonical_content):
                         errors.append(
                             f"{ref_label} finding evidence is not verbatim at anchor {anchor_id}"
                         )
                 elif representation == "normalized_transcription" and isinstance(
                     canonical_content, str
                 ):
-                    if not isinstance(content, str) or normalize_source_transcription(
-                        content
-                    ) != normalize_source_transcription(
-                        canonical_content
+                    if not isinstance(content, str) or not same_transcription(
+                        content, canonical_content
                     ):
                         errors.append(
                             f"{ref_label} finding evidence does not match normalized anchor {anchor_id}"
@@ -2570,27 +2744,14 @@ def validate_source_evidence_refs(
                 anchor_id = next(iter(anchors))
                 anchor = context["anchor_by_id"].get(anchor_id, {})
                 canonical_locator = str(anchor.get("locator", ""))
-                normalized_locator = normalize_source_transcription(canonical_locator)
                 locator = evidence.get("locator")
                 if isinstance(locator, dict):
-                    locator_patterns = {
-                        "section": r"(?:^|\b)section\s+{}(?:\b|$)",
-                        "paragraph": r"(?:^|\b)(?:paragraph|para\.?|¶)\s*{}(?:\b|$)",
-                        "page": r"(?:^|\b)(?:page|p\.?)\s*{}(?:\b|$)",
-                        "equation": r"(?:^|\b)(?:equation|eq\.?)\s*{}(?:\b|$)",
-                    }
-                    for field, pattern in locator_patterns.items():
+                    for field in ("section", "paragraph", "page", "equation"):
                         value = locator.get(field)
-                        if value is None:
-                            continue
-                        normalized_value = normalize_source_transcription(str(value))
-                        if not re.search(
-                            pattern.format(re.escape(normalized_value)),
-                            normalized_locator,
-                            re.IGNORECASE,
-                        ):
+                        if value is not None and locator_field_conflicts(field, value, canonical_locator):
                             errors.append(
-                                f"{ref_label} finding locator {field} does not reconcile to anchor {anchor_id}"
+                                f"{ref_label} finding locator {field} {value!r} on evidence {record_id} does not "
+                                f"reconcile to anchor {anchor_id}, whose locator is {canonical_locator!r}"
                             )
                     file_value = locator.get("file")
                     source = context["source_by_id"].get(anchor.get("source_id"), {})
@@ -2623,6 +2784,17 @@ def validate_source_evidence_refs(
                 else:
                     resolved["direct_anchor_ids"].add(anchor_id)
     return resolved
+
+
+def needs_no_terminology_row(symbol: str) -> bool:
+    """Whether a PDF symbol is an operator, accent or digit, which no paper defines.
+
+    U+2206 stays in the inventory although Unicode calls it an operator: papers
+    use it for a first difference, a change or a set, and say which.
+    """
+    if len(symbol) != 1 or symbol == "\u2206":
+        return False
+    return unicodedata.category(symbol) in {"Sm", "Sk", "Nd", "No"} or symbol in "\u02c6\u02c7"
 
 
 def pdf_symbol_candidate_inventory(
@@ -5758,8 +5930,7 @@ def _collect_review_errors(
                             )
                             if (
                                 isinstance(canonical_content, str)
-                                and normalize_source_transcription(str(row.get("label", "")))
-                                not in normalize_source_transcription(canonical_content)
+                                and not term_occurs(str(row.get("label", "")), canonical_content)
                             ):
                                 errors.append(
                                     f"term {row_id} label is absent from its declared first-use anchor"
@@ -5959,9 +6130,16 @@ def _collect_review_errors(
                                                 f"PDF terminology source {source_id} repeats candidate {key[0]!r}"
                                             )
                                         observed_pdf_candidates[key] = candidate
-                                    if set(observed_pdf_candidates) != set(expected_pdf_candidates):
+                                    missing_symbols = sorted(
+                                        key[0]
+                                        for key in set(expected_pdf_candidates) - set(observed_pdf_candidates)
+                                        if not needs_no_terminology_row(key[0])
+                                    )
+                                    if missing_symbols:
                                         errors.append(
-                                            f"PDF terminology source {source_id} does not adjudicate the exact ingestion symbol inventory"
+                                            f"PDF terminology source {source_id} has no candidate row for "
+                                            f"{len(missing_symbols)} symbol(s) of the ingestion: "
+                                            + " ".join(missing_symbols)
                                         )
                                     for key in set(observed_pdf_candidates) & set(expected_pdf_candidates):
                                         observed_anchors = {
@@ -6005,13 +6183,9 @@ def _collect_review_errors(
                                     )
                                 else:
                                     content = source_binding_context["anchor_content"].get(anchor_id)
-                                    normalized_candidate = normalize_source_transcription(
-                                        str(candidate_text or "")
-                                    )
-                                    normalized_content = normalize_source_transcription(
-                                        content if isinstance(content, str) else ""
-                                    )
-                                    if not normalized_candidate or normalized_candidate not in normalized_content:
+                                    if not term_occurs(
+                                        str(candidate_text or ""), content if isinstance(content, str) else ""
+                                    ):
                                         errors.append(
                                             f"terminology candidate {candidate_id} is absent from occurrence anchor {anchor_id}"
                                         )
@@ -7926,14 +8100,16 @@ def _collect_review_errors(
 
                                 if representation == "verbatim" and isinstance(
                                     canonical_content, str
-                                ) and content != canonical_content:
+                                ) and not matches_source_text(content, canonical_content):
                                     errors.append(
                                         f"{locator_label} is not verbatim at canonical record "
                                         f"{record_kind}:{record_id}"
                                     )
                                 if representation == "normalized_transcription" and isinstance(
                                     canonical_content, str
-                                ) and normalize_quote(content) != normalize_quote(canonical_content):
+                                ) and normalize_quote(content) != normalize_quote(
+                                    canonical_content
+                                ) and not same_transcription(content, canonical_content):
                                     errors.append(
                                         f"{locator_label} does not match normalized canonical record "
                                         f"{record_kind}:{record_id}"

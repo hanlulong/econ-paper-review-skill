@@ -282,6 +282,122 @@ class SourceInventoryClosureTests(unittest.TestCase):
             self.assertEqual(proposed_by_type["pdf_table"]["state"], "bounded")
             self.assertEqual(proposed_by_type["pdf_figure"]["state"], "bounded")
 
+    def closure_errors(
+        self, rows: list[dict], audit: dict | None = None, figure_audit: dict | None = None,
+    ) -> list[str]:
+        """Inventory errors for one page whose exhibits the extractor could not read."""
+        with tempfile.TemporaryDirectory() as temporary:
+            review = Path(temporary)
+            text = "Canonical PDF block."
+            (review / "paper.txt").write_text(text, encoding="utf-8")
+            digest = hashlib.sha256(text.encode()).hexdigest()
+            write_json(review / "evidence/pdf-ingestion/SRC-01/ingestion.json", {
+                "pages": [{"page": 1, "status": "bounded"}], "blocks": [],
+                "tables": [{"id": "SRC-01-PDF-TBL-001", "page": 1, "status": "bounded"}],
+                "figures": [
+                    {"id": "SRC-01-PDF-FIG-001", "page": 1, "status": "bounded"},
+                ] if figure_audit else [],
+                "equations": [{"id": "SRC-01-PDF-EQ-001", "page": 1, "status": "bounded"}],
+            })
+            write_json(review / "evidence/figures.json", {"figures": [figure_audit] if figure_audit else []})
+            write_json(review / "evidence/tables.json", {"tables": [audit] if audit else []})
+            source = {
+                "id": "SRC-01", "role": "manuscript", "path": "paper.pdf",
+                "media_type": "application/pdf", "extraction": {
+                    "path": "paper.txt",
+                    "ingestion_manifest_path": "evidence/pdf-ingestion/SRC-01/ingestion.json",
+                },
+            }
+            anchor = {
+                "id": "ANC-01", "source_id": "SRC-01", "kind": "text_span",
+                "start_char": 0, "end_char": len(text), "content_sha256": digest,
+            }
+            units = [
+                {"id": kind, "source_id": "SRC-01", "anchor_ids": ["ANC-01"], "type": kind}
+                for kind in ("section", "table", "figure", "equation")
+            ]
+            locators = {"pdf_page": "PDF page 1", "pdf_table": "PDF page 1, pdf table SRC-01-PDF-TBL-001",
+                        "pdf_figure": "PDF page 1, pdf figure SRC-01-PDF-FIG-001",
+                        "pdf_equation": "PDF page 1, pdf equation SRC-01-PDF-EQ-001"}
+            inventory = [{
+                "id": f"INV-{index:03d}", "source_id": "SRC-01", "locator": locators[row["object_type"]],
+                "anchor_ids": [], "coverage_unit_ids": [], "audit_record_id": None, "duplicate_of": None,
+                "reason": None, **row,
+            } for index, row in enumerate(rows, 1)]
+            errors: list[str] = []
+            schema = json.loads((ROOT / "econ-review/assets/coverage.schema.json").read_text(encoding="utf-8"))
+            row_schema = {"$defs": schema["$defs"], "$ref": "#/$defs/sourceInventoryRecord"}
+            errors.extend(
+                f"schema: {error.message}" for row in inventory
+                for error in MODULE.Draft202012Validator(row_schema).iter_errors(row)
+            )
+            MODULE.validate_source_inventory_closure(
+                review, {"source_inventory": inventory}, {"SRC-01": source}, {"ANC-01": anchor}, units, errors
+            )
+            return errors
+
+    PAGE = {"object_type": "pdf_page", "object_id": "SRC-01-PDF-P0001", "state": "bounded", "reason": "No text layer."}
+    TABLE = {"object_type": "pdf_table", "object_id": "SRC-01-PDF-TBL-001"}
+    EQUATION = {"object_type": "pdf_equation", "object_id": "SRC-01-PDF-EQ-001"}
+    EQUATION_READ = {**EQUATION, "state": "covered", "coverage_unit_ids": ["equation"], "reason": "Reads y = a + bx."}
+
+    def table_audit(self, render_status: str, identity: str, boundary: dict | None = None) -> dict:
+        return {
+            "id": "TBL-01", "source_id": "SRC-01", "coverage_unit_id": "table", "render_status": render_status,
+            "assessment_boundary": boundary, "rendered_assets": [
+                {"source_object_id": "SRC-01-PDF-TBL-001", "visible_identity": {"status": identity}},
+            ],
+        }
+
+    def test_exhibit_read_on_the_page_image_can_be_covered(self) -> None:
+        covered = {**self.TABLE, "state": "covered", "coverage_unit_ids": ["table"], "audit_record_id": "TBL-01"}
+        rows = [self.PAGE, covered, self.EQUATION_READ]
+        self.assertEqual(self.closure_errors(rows, self.table_audit("inspected", "matched")), [])
+        for audit in (self.table_audit("bounded", "matched"), self.table_audit("inspected", "bounded")):
+            errors = self.closure_errors(rows, audit)
+            self.assertEqual(len(errors), 1, errors)
+            self.assertIn("only when audit TBL-01 inspected its crop", errors[0])
+
+    def test_figure_read_on_the_page_image_can_be_covered(self) -> None:
+        # A figure audit has a visual_status but no render_status.
+        rows = [self.PAGE, {**self.TABLE, "state": "bounded", "reason": "Not read."}, self.EQUATION_READ, {
+            "object_type": "pdf_figure", "object_id": "SRC-01-PDF-FIG-001", "state": "covered",
+            "coverage_unit_ids": ["figure"], "audit_record_id": "FIG-01",
+        }]
+        for visual_status, identity, accepted in (
+            ("clear", "matched", True), ("issue", "matched", True),
+            ("bounded", "matched", False), ("clear", "bounded", False),
+        ):
+            with self.subTest(visual_status=visual_status, identity=identity):
+                errors = self.closure_errors(rows, figure_audit={
+                    "id": "FIG-01", "source_id": "SRC-01", "coverage_unit_id": "figure",
+                    "visual_status": visual_status, "assessment_boundary": None, "rendered_assets": [
+                        {"source_object_id": "SRC-01-PDF-FIG-001", "visible_identity": {"status": identity}},
+                    ],
+                })
+                self.assertEqual(errors == [], accepted, errors)
+
+    def test_equation_is_covered_only_with_what_it_reads(self) -> None:
+        errors = self.closure_errors([
+            self.PAGE, {**self.TABLE, "state": "false_positive", "reason": "A sentence that starts with Table 5."},
+            {**self.EQUATION_READ, "reason": None},
+        ])
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("covered SRC-01-PDF-EQ-001 requires a reason", errors[0])
+
+    def test_false_exhibit_is_a_false_positive_but_an_unreadable_page_stays_bounded(self) -> None:
+        false_table = {**self.TABLE, "state": "false_positive", "reason": "A sentence that starts with Table 5."}
+        self.assertEqual(self.closure_errors([self.PAGE, false_table, self.EQUATION_READ]), [])
+        errors = self.closure_errors([{**self.PAGE, "state": "false_positive"}, false_table, self.EQUATION_READ])
+        self.assertEqual(errors, ["bounded ingestion object SRC-01-PDF-P0001 must remain bounded"])
+
+    def test_audit_that_could_not_settle_an_exhibit_may_still_cite_its_crop(self) -> None:
+        bounded = {**self.TABLE, "state": "bounded", "reason": "The crop is too blurred to read."}
+        audit = self.table_audit("bounded", "bounded", {"reason": "blurred"})
+        self.assertEqual(self.closure_errors([self.PAGE, bounded, self.EQUATION_READ], audit), [])
+        errors = self.closure_errors([self.PAGE, bounded, self.EQUATION_READ], self.table_audit("inspected", "matched"))
+        self.assertTrue(any("not reciprocally mapped" in error for error in errors), errors)
+
     def test_proposer_runs_before_coverage_and_uses_canonical_pdf_objects(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             review = Path(temporary)

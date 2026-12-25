@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from safe_io import atomic_write_text, canonical_portable_path, strict_json_load  # noqa: E402
+from source_text import drop_pdf_markers  # noqa: E402
 
 
 POSTURE = {
@@ -283,7 +284,7 @@ def finding_context(row: dict[str, Any]) -> str:
 def clean_join(*values: Any) -> str:
     parts: list[str] = []
     for value in values:
-        text = " ".join(str(value or "").split()).strip()
+        text = " ".join(drop_pdf_markers(str(value or "")).split()).strip()
         if text and text not in parts:
             parts.append(text)
     return " ".join(parts)
@@ -553,7 +554,7 @@ def relevant_evidence(row: dict[str, Any]) -> str:
     manuscript quotations.
     """
     displayed = display_evidence(row)
-    content = evidence_text(row)
+    content = drop_pdf_markers(evidence_text(row))
     for prefix in AUTHOR_EVIDENCE_PREFIXES:
         if content.startswith(prefix):
             content = content[len(prefix):].lstrip()

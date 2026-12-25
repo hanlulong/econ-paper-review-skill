@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from pdf_ingestion import verify_package
+from source_text import matches_source_text, same_passage
 from safe_io import (
     canonical_portable_path,
     safe_read_bytes,
@@ -2170,7 +2171,9 @@ def validate_trust_spine(
                 source = source_by_id.get(anchor.get("source_id"), {})
                 if evidence.get("source") not in {anchor.get("source_id"), source.get("path")}:
                     errors.append(f"evidence {evidence_id} source does not match anchor {anchor_id}")
-                if representation == "verbatim" and evidence.get("content") != anchor_content.get(anchor_id):
+                if representation == "verbatim" and not matches_source_text(
+                    evidence.get("content"), anchor_content.get(anchor_id, "")
+                ):
                     errors.append(f"evidence {evidence_id} is not verbatim at anchor {anchor_id}")
                 if representation == "normalized_transcription":
                     mode = (source.get("extraction") or {}).get("normalization", "unicode_nfkc_whitespace")
@@ -2178,7 +2181,14 @@ def validate_trust_spine(
                     prefix = "[Rendered transcription]"
                     if transcription.startswith(prefix):
                         transcription = transcription[len(prefix):].lstrip()
-                    if _normalized(transcription, mode) != _normalized(anchor_content.get(anchor_id, ""), mode):
+                    canonical = anchor_content.get(anchor_id, "")
+                    # Every PDF block keeps the line breaks of the page and is
+                    # stored without normalization. A transcription may write
+                    # them as spaces and join a word split between two lines.
+                    if _normalized(transcription, mode) != _normalized(canonical, mode) and not (
+                        source.get("media_type") == "application/pdf"
+                        and same_passage(transcription, canonical)
+                    ):
                         errors.append(f"evidence {evidence_id} does not match normalized anchor {anchor_id}")
             elif evidence_type == "computation":
                 if evidence.get("computation_id") not in computation_by_id:

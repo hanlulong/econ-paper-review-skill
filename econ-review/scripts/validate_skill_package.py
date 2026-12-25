@@ -49,6 +49,7 @@ REQUIRED_RUNTIME = {
     "safe_io.py",
     "setup_econ_review.py",
     "skill_version.py",
+    "source_text.py",
     "trust_spine.py",
     "validate_review.py",
 }
