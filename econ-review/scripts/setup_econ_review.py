@@ -1084,6 +1084,42 @@ def recorded_runtime_python(descriptor: Path, source: Path) -> Path | None:
     return actual_python
 
 
+def missing_runtime_reason(
+    scope: str,
+    project: Path | None,
+    source: Path,
+    descriptor: Path,
+) -> str:
+    """Say in one line why no runtime was returned and which command repairs it."""
+
+    root = support_scope_root(scope, project)
+    legacy = support_descriptor_default(scope, project)
+    current = requirements_digest(source / "requirements-core.txt")
+    recorded = [path for path in (legacy, *sorted(descriptor.parent.glob("*.json"))) if path.is_file()]
+    for_current = False
+    for path in recorded:
+        try:
+            value = _strict_json_object(path.read_bytes(), "runtime descriptor")
+        except (InstallError, OSError):
+            continue
+        for_current = for_current or value.get("requirements_sha256") == current
+    scope_flags = "--global" if project is None else f"--local {shlex.quote(str(project))}"
+    repair = (
+        "rerun setup with Python 3.10 or newer: setup_econ_review.py --support-only "
+        f"{scope_flags} --dry-run, then the same command without --dry-run"
+    )
+    if for_current:
+        return f"The recorded Econ Review runtime is missing files or no longer works; {repair}."
+    if recorded:
+        return f"The recorded Econ Review runtime was built for older requirements; {repair}."
+    if project is None and any(root.glob("projects/*/runtime-descriptors/*.json")):
+        return (
+            "No global Econ Review runtime is recorded, but one was set up for a single project; "
+            "retry with --runtime-path --local PROJECT."
+        )
+    return f"No Econ Review runtime is recorded; {repair}."
+
+
 def ensure_runtime(
     runtime: Path,
     source: Path,
@@ -2142,7 +2178,9 @@ def _perform_setup(
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    if sys.version_info < MINIMUM_PYTHON:
+    # The read-only lookup works on an older system Python, so a user without a
+    # newer one on PATH can still find the runtime that setup prepared.
+    if sys.version_info < MINIMUM_PYTHON and not args.runtime_path:
         raise InstallError(
             "Python 3.10 or newer is required; "
             "on macOS, install Python 3.13 or 3.14 from https://www.python.org/downloads/macos/ or run 'brew install python@3.12' or 'uv python install 3.12', "
@@ -2242,6 +2280,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if legacy_descriptor != support_descriptor:
                 python = recorded_runtime_python(legacy_descriptor, source)
         if python is None:
+            print(
+                missing_runtime_reason(scope, project, source, support_descriptor),
+                file=sys.stderr,
+            )
             return 2
         print(python)
         return 0

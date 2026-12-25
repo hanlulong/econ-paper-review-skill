@@ -759,6 +759,57 @@ class ManagedInstallerTests(unittest.TestCase):
             )
             self.assertTrue(Path(local_lookup.stdout.strip()).is_file())
 
+    def test_runtime_lookup_works_on_an_older_python(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = InstallerFixture(Path(tmp) / "source")
+            self.run_installer("--source", str(fixture.skill), "--support-only", "--global")
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with mock.patch.object(MODULE.Path, "home", return_value=self.support_home), \
+                    mock.patch.dict(
+                        os.environ,
+                        {"XDG_DATA_HOME": str(self.support_home / ".local" / "share")},
+                    ), \
+                    mock.patch.object(MODULE.sys, "version_info", (3, 9, 6, "final", 0)), \
+                    contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                self.assertEqual(
+                    MODULE.main(["--source", str(fixture.skill), "--runtime-path"]), 0
+                )
+                with self.assertRaisesRegex(MODULE.InstallError, "Python 3.10 or newer"):
+                    MODULE.main(["--source", str(fixture.skill), "--support-only", "--global"])
+            self.assertTrue(Path(stdout.getvalue().strip()).is_file())
+            self.assertEqual("", stderr.getvalue())
+
+    def test_failed_runtime_lookup_says_what_is_wrong(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = InstallerFixture(root / "source")
+            project = root / "project"
+            project.mkdir()
+            source = ("--source", str(fixture.skill))
+
+            def lookup(*scope: str) -> str:
+                result = self.run_installer(*source, "--runtime-path", *scope, check=False)
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+                self.assertEqual(1, len(result.stderr.strip().splitlines()), result.stderr)
+                return result.stderr
+
+            self.assertIn("No Econ Review runtime is recorded", lookup())
+            self.run_installer(*source, "--support-only", "--local", str(project))
+            self.assertIn("--local PROJECT", lookup())
+
+            resolved = self.run_installer(*source, "--runtime-path", "--local", str(project))
+            python = Path(resolved.stdout.strip())
+            python.rename(python.with_name("moved-python"))
+            self.assertIn("no longer works", lookup("--local", str(project)))
+            python.with_name("moved-python").rename(python)
+
+            (fixture.skill / "requirements-core.txt").write_text(
+                "# requirements of a newer release\n", encoding="utf-8"
+            )
+            message = lookup("--local", str(project))
+            self.assertIn("older requirements", message)
+            self.assertIn("--support-only --local", message)
+
     def test_incompatible_support_revisions_coexist_without_replacing_prior_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = InstallerFixture(Path(tmp) / "source")
