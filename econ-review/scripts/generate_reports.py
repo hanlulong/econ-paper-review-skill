@@ -634,14 +634,8 @@ def assert_author_facing_markdown_safe(markdown: str, context: str) -> None:
         )
 
 
-def constructive_feedback(row: dict[str, Any]) -> str:
-    """Render one author-facing recommendation from the structured repair fields.
-
-    ``fix.what`` and ``fix.how`` remain separate in the canonical ledger because
-    the fix plan and resolution checks need their distinct meanings.  Reports
-    should not make authors read the same recommendation twice, however, so the
-    two values are combined here and obvious overlap is removed.
-    """
+def repair_fields(row: dict[str, Any]) -> tuple[str, str]:
+    """Return the two texts that Suggestions prints: the repair, and how to do it."""
     fix = row.get("fix")
     context = finding_context(row)
     if not isinstance(fix, dict):
@@ -650,7 +644,45 @@ def constructive_feedback(row: dict[str, Any]) -> str:
     how = optional_text(fix, "how", f"{context}.fix")
     if not what and not how:
         raise ValueError(f"{context}.fix must provide what or how for Suggestions")
-    return merge_repair(what, how)
+    return what, how
+
+
+def constructive_feedback(row: dict[str, Any]) -> str:
+    """Render one author-facing recommendation from the structured repair fields.
+
+    ``fix.what`` and ``fix.how`` remain separate in the canonical ledger because
+    the fix plan and resolution checks need their distinct meanings.  Reports
+    should not make authors read the same recommendation twice, however, so the
+    two values are combined here and a sentence that only repeats another is
+    left out.
+    """
+    return merge_repair(*repair_fields(row))
+
+
+def repair_overlap(row: dict[str, Any]) -> list[str]:
+    """Say which repair sentences the report leaves out, and which look alike.
+
+    The generator keeps a sentence when in doubt. Only the reviewer can merge
+    two sentences that ask for the same thing in different words.
+    """
+    what, how = repair_fields(row)
+    written = split_sentences(what) + split_sentences(how)
+    printed = merge_sentences(written)
+    notes = [
+        f"the report leaves out {sentence!r}, because another repair sentence says it"
+        for sentence in dict.fromkeys(written) if sentence not in printed
+    ]
+    for index, sentence in enumerate(printed):
+        words = set(content_words(sentence))
+        for earlier in printed[:index]:
+            others = set(content_words(earlier))
+            shared = len(words & others)
+            if shared >= 4 and shared >= 0.6 * min(len(words), len(others)):
+                notes.append(
+                    f"the report prints both {earlier!r} and {sentence!r}; "
+                    "if they ask for the same step, state it once"
+                )
+    return notes
 
 
 def restated_concern_removed(issue: str, *fields: str) -> str:

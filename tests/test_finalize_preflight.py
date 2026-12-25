@@ -454,6 +454,25 @@ class FailingStateTests(PreflightTestCase):
                 found = [text for text in expected if any(text in error for error in errors)]
                 self.assertEqual(len(found), count, errors)
 
+    def test_preflight_points_to_repeated_repair_text_without_failing(self) -> None:
+        def edit(ledger: dict) -> None:
+            first, second = ledger["findings"]
+            first["minimum_repair"] = "State the tie rule in Proposition 1 and in its proof."
+            first["fix"]["how"] = "Add the tie rule to Proposition 1, its proof, and the summary."
+            second["minimum_repair"] = "Define the action set in Section 2."
+            second["fix"]["how"] = "Define the action set. Use one name for it."
+
+        target = self.draft()
+        self.edit(target, "findings.json", edit)
+        output = io.StringIO()
+        arguments = ["finalize_review.py", str(target), "--preflight", "--renderer", "reportlab"]
+        with mock.patch.object(sys, "argv", arguments), contextlib.redirect_stdout(output):
+            self.assertEqual(FINALIZER.main(), 0)
+        notes = [line for line in output.getvalue().splitlines() if line.startswith("note: ")]
+        self.assertEqual(len(notes), 2, notes)
+        self.assertIn("LOGIC-01: the report prints both 'State the tie rule", notes[0])
+        self.assertIn("WRT-01: the report leaves out 'Define the action set.'", notes[1])
+
     def test_problems_of_every_kind_are_reported_together(self) -> None:
         target = self.draft()
 

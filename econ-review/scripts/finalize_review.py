@@ -35,6 +35,7 @@ from generate_reports import (  # noqa: E402
     active_rows,
     assert_author_facing_markdown_safe,
     detail_block,
+    repair_overlap,
 )
 from trust_spine import pdf_sources, validate_pdf_ingestions  # noqa: E402
 from validate_review import crash_errors, unusable_file_errors, validate_review  # noqa: E402
@@ -433,6 +434,20 @@ def comment_errors(ledger: dict[str, Any]) -> list[str]:
     return errors
 
 
+def wording_notes(review_dir: Path) -> list[str]:
+    """Point to repeated repair text. A note never stops finalization."""
+
+    notes: list[str] = []
+    try:
+        ledger = load_object(review_dir / "findings.json")
+        for channel in ("substance", "writing"):
+            for row in active_rows(ledger, channel):
+                notes.extend(f"{row.get('id')}: {note}" for note in repair_overlap(row))
+    except (AttributeError, OSError, TypeError, ValueError):
+        pass  # The preflight errors name what cannot be read.
+    return notes
+
+
 def tex_errors(review_dir: Path, renderer: str) -> list[str]:
     """Report text that the TeX backend would refuse, before it compiles anything."""
 
@@ -702,6 +717,8 @@ def main() -> int:
             errors = completion_preflight(
                 args.review_dir.expanduser().absolute(), renderer=args.renderer,
             )
+            for note in wording_notes(args.review_dir.expanduser().absolute()):
+                print(f"note: {note}", flush=True)
             if errors:
                 raise ValueError("\n- ".join(errors))
         else:
