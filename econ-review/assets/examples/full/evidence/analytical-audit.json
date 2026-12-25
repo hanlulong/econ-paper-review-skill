@@ -3,8 +3,8 @@
   "review_id": "example-full-001",
   "scope": {
     "inventory_complete_within_assessment_boundary": true,
-    "coverage_unit_ids": ["paper"],
-    "boundary_notes": "The complete manuscript is one coverage unit."
+    "coverage_unit_ids": ["setup-result", "proposition"],
+    "boundary_notes": "Both coverage units were audited."
   },
   "domains": [
     {
@@ -17,20 +17,32 @@
     {
       "kind": "measure-algebra",
       "status": "complete",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result", "proposition"],
       "entries": [
         {
           "id": "ANA-MEA-01",
           "object": "Boundary payoff comparison",
           "status": "issue",
-          "coverage_unit_ids": ["paper"],
-          "evidence_refs": [{"kind": "finding_evidence", "id": "EVD-LOGIC-01-A"}],
+          "coverage_unit_ids": ["setup-result", "proposition"],
+          "evidence_refs": [
+            {"kind": "finding_evidence", "id": "EVD-LOGIC-01-A"},
+            {"kind": "computation", "id": "CMP-01"}
+          ],
           "evidence_locators": [
+            {
+              "source": "evidence/computations.json",
+              "locator": "CMP-01",
+              "content": "At theta = c = 1 the payoff from action 1 is 0, equal to the payoff from action 0.",
+              "coverage_unit_id": "setup-result",
+              "anchor_id": null,
+              "representation": "computed_result",
+              "record_ref": {"kind": "computation", "id": "CMP-01"}
+            },
             {
               "source": "sources/paper.md",
               "locator": "Section 3, paragraph 1",
               "content": "The equilibrium action is unique for every parameter value.",
-              "coverage_unit_id": "paper",
+              "coverage_unit_id": "proposition",
               "anchor_id": "ANC-01",
               "representation": "verbatim",
               "record_ref": {"kind": "finding_evidence", "id": "EVD-LOGIC-01-A"}
@@ -54,20 +66,20 @@
     {
       "kind": "assumption-implementation",
       "status": "complete",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["proposition"],
       "entries": [
         {
           "id": "ANA-ASS-01",
           "object": "Uniqueness assumption and Proposition 1",
           "status": "issue",
-          "coverage_unit_ids": ["paper"],
+          "coverage_unit_ids": ["proposition"],
           "evidence_refs": [{"kind": "finding_evidence", "id": "EVD-LOGIC-01-A"}],
           "evidence_locators": [
             {
               "source": "sources/paper.md",
               "locator": "Section 3, paragraph 1",
               "content": "The equilibrium action is unique for every parameter value.",
-              "coverage_unit_id": "paper",
+              "coverage_unit_id": "proposition",
               "anchor_id": "ANC-01",
               "representation": "verbatim",
               "record_ref": {"kind": "finding_evidence", "id": "EVD-LOGIC-01-A"}
@@ -105,20 +117,20 @@
     {
       "kind": "timing-test",
       "status": "complete",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["proposition"],
       "entries": [
         {
           "id": "ANA-TIM-01",
           "object": "Static equilibrium statement",
           "status": "clear",
-          "coverage_unit_ids": ["paper"],
+          "coverage_unit_ids": ["proposition"],
           "evidence_refs": [{"kind": "anchor", "id": "ANC-01"}],
           "evidence_locators": [
             {
               "source": "sources/paper.md",
               "locator": "Section 3, paragraph 1",
               "content": "The equilibrium action is unique for every parameter value.",
-              "coverage_unit_id": "paper",
+              "coverage_unit_id": "proposition",
               "anchor_id": "ANC-01",
               "representation": "verbatim",
               "record_ref": {"kind": "anchor", "id": "ANC-01"}

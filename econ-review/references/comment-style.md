@@ -20,17 +20,25 @@ Use these visible fields exactly once and in this order:
 4. `Suggestions`: give the minimum repair first, explain how it resolves the concern, and say what the proposed check would teach the reader if the broader claim is retained. Label optional strengthening as optional.
 5. `Status`: `[Pending]`, always last.
 
-The author never sees `findings.json`; the report is generated from it. Write these fields knowing where each one appears:
+The author never sees `findings.json`; the reports are generated from it. Write these fields knowing where each one appears:
 
-| Report label | Taken from |
+| Printed as | Taken from |
 |---|---|
-| Heading | section, exhibit and page of the displayed evidence, then `title` |
+| Heading | section, exhibit and page of the displayed evidence, then `title`. Name one section in `locator.section`, also for a comparison, and list the other places in `related_locations` |
 | `Issue` | `issue` |
 | `Relevant text` | `content` of the evidence row named in `display_evidence_id` |
 | `Concern` | `why_it_matters`, then `reader_effect`, then `evidence_boundary` only where it states a limit the comment has not stated; a later sentence that repeats the issue or an earlier sentence is left out |
 | `Suggestions` | `minimum_repair`, then the sentences of `fix.how` that add something new |
-| Revision plan, "Done when" | `fix.resolved_when` |
-| Revision plan, "Payoff" | `fix.publishability` |
+| Revision plan, "Where" | the place in the heading, then `related_locations` |
+| Revision plan, "Action" | `minimum_repair`, then `fix.how` |
+| Revision plan, "Replace" | `fix.patch`: `before` is the paper's present text and `after` the new one. The report does not print it, so a comment that mentions "the suggested title" must give the title itself |
+| Revision plan, "Claim" | `fix.claim_narrowing_alternative`, after a lead-in about narrowing the claim: write the narrower claim as a sentence for the paper, or use `null` when no claim is at stake |
+| Revision plan, "Effort" and "Dependencies" | `fix.effort`, and the titles of the comments in `fix.dependencies` |
+| Revision plan, "Done when" and "Payoff" | `fix.resolved_when` and `fix.publishability` |
+| Report opening, each principal concern | `rationale`, then `upgrade_condition` from `synthesis.json`: one full sentence that says what to do |
+| Report, closest literature | `claim_text`: the claim itself in the paper's words, without a lead-in such as "The manuscript presents"; then `assessment_note` and `fair_restatement` |
+
+The plan prints the repair fields without the comment, so each must be clear alone. Name the calculation, the range, or the studies it uses; do not write "the calculation above" or "these studies". After any late change of wording, read the field alone again and check what "this" and "in that case" now refer to. `repairability`, `fix.effort`, and `fix.requires_new_data` describe `minimum_repair`; a costlier repair that keeps the broader claim goes in `fix.how`, with what it needs.
 
 `Concern` is therefore three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and the point up to which the paper is right.
 
@@ -38,17 +46,17 @@ A worked example, from `assets/examples/full/findings.json`:
 
 > **Issue**: The proposition says that the action is unique for every parameter value, but at θ = c the two actions give the same payoff.
 >
-> **Concern**: Section 2 already shows that both actions maximize the payoff when θ = c. The proposition therefore contradicts the paper's own calculation at the one point where uniqueness is in doubt. A reader who relies on the stated result would conclude that the model always predicts a single action, although at the boundary it allows either one. *(`why_it_matters`)* The next sentence uses the proposition to summarize the comparative static, so the reader is not told what the agent does at the point where the choice switches from action 0 to action 1. *(`reader_effect`)* The result holds as stated whenever θ and c differ; only the case of equal payoffs is open. *(`evidence_boundary`)*
+> **Concern**: Section 2 already shows that both actions maximize the payoff when θ = c. The proposition therefore contradicts the paper's own calculation at the one point where uniqueness is in doubt. A reader who relies on the stated result would conclude that the model always predicts a single action, although at the boundary it allows either one. *(`why_it_matters`)* The next sentence uses the proposition to summarize the comparative static, so the reader is not told what the agent does at the point where the choice switches from action 0 to action 1. *(`reader_effect`)* The argument for θ ≠ c needs no change, so only the statement of the result has to be corrected. *(`evidence_boundary`)*
 >
 > **Suggestions**: State that the action is unique when θ ≠ c and that both actions are optimal when θ = c. *(`minimum_repair`)* Make the same change in the sentence that summarizes the comparative static. If you prefer to keep a single prediction, name the rule that selects an action when the payoffs are equal and explain why it is reasonable in this setting. *(`fix.how`)*
 
 Before finalizing, run `"$REVIEW_PYTHON" "$SKILL_ROOT/scripts/generate_reports.py" review/supporting` and read `report.md` once from start to end as the author would. Fix whatever is unclear, repeated, or abrupt in `findings.json`, never in `report.md`, and generate it again.
 
-The visible merge is presentational. Keep `fix.what`, `fix.how`, and `fix.resolved_when` distinct in canonical state. Also store `minimum_repair`, `evidence_boundary` (what the evidence can and cannot settle; the report prints it only where it says something the comment does not), one `display_evidence_id`, and any `related_evidence_ids` or `related_locations`. Multi-location conflicts must expose the other checked locations in a compact sentence. Do not copy the same recommendation into multiple fields.
+Keep `fix.what`, `fix.how`, and `fix.resolved_when` distinct, and do not copy the same recommendation into several fields. Name the other checked locations of a conflict in a compact sentence.
 
 Leave a blank line after the block quote. This is a rendering requirement, not cosmetic: without it, CommonMark may absorb the following bold label into the quotation.
 
-For a claimed contradiction, retain the exact operative words on both sides—especially direction, rounding language, qualifiers, domain, timing, units, and benchmark. Do not replace `rounded down` with `rounded`, or make an equivalent compression, when the omitted word changes the diagnosis. If exact wording defeats the contradiction, recast only the narrower concern that remains or delete the comment.
+For a claimed contradiction, retain the exact operative words on both sides—especially direction, rounding language, qualifiers, domain, timing, units, and benchmark. Do not replace `rounded down` with `rounded`, or make an equivalent compression, when the omitted word changes the diagnosis. If exact wording defeats the contradiction, recast only the narrower concern that remains or delete the comment. When the prose and a table or figure disagree, name the record that decides, such as the code or the data behind the figure, and say what to change in each case. Say which of the two is wrong only when you have verified the other.
 
 ## Reader-decision style
 
@@ -60,9 +68,9 @@ Write each substantive comment to answer five questions:
 4. What is the minimum sufficient repair, and what single decisive check is needed only if the broader claim remains?
 5. What observable revision would close the comment?
 
-Stop when the consequence is clear. Do not close a comment with "the evidence establishes X; it does not establish Y": the Issue has already said so, and the pattern becomes a refrain when it ends every comment. Add a limit only when it changes the consequence or the repair, and state it as a fact about this paper ("Table 5 pools both waves, so the check needs only a split of the existing sample"). Credit an existing safeguard only when it materially narrows the consequence or repair. Do not invent an author motive or hypothetical defense.
+Stop when the consequence is clear. Do not close with a contrast ("the evidence establishes X; it does not establish Y") or a concession ("the estimate itself is not affected"), and do not put another stock ending in its place. Add a limit only when it changes the consequence or the repair, and state it as a fact about this paper ("Table 5 pools both waves, so the check needs only a split of the existing sample"). Do not reassure the author about something you have not checked. Credit an existing safeguard only when it materially narrows the consequence or repair. Do not invent an author motive or hypothetical defense.
 
-Make every comment self-contained. Do not assume the author has read the ledger, another comment, or an audit appendix. Walk through the reasoning in the order a reader encounters it: what the paper says, what follows from that evidence, which step does not follow, why that changes the interpretation, and how the proposed revision closes the gap. Critical and major comments normally need three to six clear sentences in `Concern` and enough explanation in `Suggestions` to make the repair executable; minor editing comments may remain compact. These are guides to completeness, not word caps or a template to pad. When a recommendation calls for a diagnostic, explain what it tests and how the plausible outcomes would change the paper's claim. The author should never have to infer why a requested exercise matters.
+Make every comment self-contained. Do not assume the author has read the ledger, another comment, or an audit appendix. Walk through the reasoning in the order a reader encounters it: what the paper says, what follows from that evidence, which step does not follow, why that changes the interpretation, and how the proposed revision closes the gap. Scale the length to the severity and to the manuscript. Critical and major comments normally need three to six clear sentences in `Concern` and enough explanation in `Suggestions` to make the repair executable; a minor comment needs two or three sentences of `Concern`, about 40 to 60 words. These are guides, not word caps or a template to pad. When a recommendation calls for a diagnostic, explain what it tests and how the plausible outcomes would change the paper's claim. The author should never have to infer why a requested exercise matters.
 
 Order comments by reader priority, not by where they happen to appear in the manuscript. Assign `importance_rank` by severity first (`critical`, `major`, `minor`, `info`), then decision role, the consequence for the paper, and the value of a feasible repair. Use manuscript position only to break a genuine tie. A critical finding is a verified issue that can invalidate or make uninterpretable a central claim and could plausibly drive rejection; classify it as potentially dispositive and reviewer P0. This is a substantive judgment, not a keyword, occurrence-count, or quota rule. Both Markdown reports and the viewer must preserve this ordering by default. The author's own P0/P1/P2 work choices remain separate.
 
@@ -114,7 +122,9 @@ Editing-channel comments use this compact correction form by default. If an appa
 ## Repair and scanability rules
 
 - Put the primary repair before optional strengthening.
-- If your own calculation already answers the test you would ask for, give the answer and its assumptions instead of posing the test.
+- Report your own calculation when it changes how a number reads, also when it favors the paper. If it already answers the test you would ask for, give the answer and its assumptions instead of posing the test.
+- Take a printed range or derived number from one stated case and give its inputs. Never join the low end of one case to the high end of another. Its caveat goes wherever the number is repeated, including the opening.
+- When a repair needs new data, say what those data still could not settle. Do not ask for a new survey round, arm, or larger sample where the design lens says not to.
 - In a short manuscript, group small points of the same kind, such as undefined symbols or missing units, in one comment.
 - If a repair contains more than three actions, separate minimum repair, decisive check, and optional strengthening.
 - Require a resolution condition for every critical or major comment.

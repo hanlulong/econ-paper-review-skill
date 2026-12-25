@@ -55,7 +55,7 @@
     "notes": "The source is Markdown, so no compiled pages were checked."
   },
   "capabilities": {"live_literature_search": true, "replication_code": "not_supplied"},
-  "comment_policy": {"minimum_target": 1, "maximum": null, "substance_maximum": 100, "writing_maximum": 30, "exhaustive": true},
+  "comment_policy": {"minimum_target": 0, "maximum": null, "substance_maximum": 100, "writing_maximum": 30, "exhaustive": true},
   "stage_status": {
     "intake": "passed",
     "reconstruction": "passed",
@@ -64,11 +64,11 @@
     "counterargument": "passed",
     "synthesis": "passed",
     "verification": "passed",
-    "delivery": "passed"
+    "delivery": "pending"
   },
   "gates_loaded": [],
   "counts": {"critical": 0, "major": 1, "minor": 1, "info": 0, "essential": 0},
-  "verification_passed": true,
+  "verification_passed": false,
   "activated_burdens": [
     {
       "id": "claim_consistency",

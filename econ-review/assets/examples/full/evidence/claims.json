@@ -3,7 +3,7 @@
   "review_id": "example-full-001",
   "audit_scope": {
     "inventory_complete_within_assessment_boundary": true,
-    "coverage_unit_ids": ["paper"],
+    "coverage_unit_ids": ["setup-result", "proposition"],
     "scope_anchor_ids": ["ANC-03"],
     "headline_claim_ids": ["CLM-01"],
     "terminology_scope_checked": ["Complete manuscript, including its proposition and parameter-domain wording"],
@@ -22,7 +22,7 @@
       "occurrences": [
         {
           "id": "CLM-01-O1",
-          "coverage_unit_id": "paper",
+          "coverage_unit_id": "proposition",
           "anchor_id": "ANC-01",
           "representation": "verbatim",
           "locator": "Section 3, paragraph 1",
@@ -49,7 +49,7 @@
   "reader_map": [
     {
       "id": "main-result",
-      "coverage_unit_id": "paper",
+      "coverage_unit_id": "proposition",
       "claim_ids": ["CLM-01"],
       "evidence_refs": [{"kind": "finding_evidence", "id": "EVD-LOGIC-01-A", "purpose": "direct_support"}],
       "label": "Main proposition",
@@ -65,7 +65,7 @@
       "id": "TERM-01",
       "label": "a",
       "kind": "symbol",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result"],
       "first_use_anchor_id": "ANC-101",
       "evidence_refs": [
         {"kind": "anchor", "id": "ANC-101", "purpose": "direct_support"},
@@ -82,7 +82,7 @@
       "id": "TERM-02",
       "label": "\\theta",
       "kind": "parameter",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result"],
       "first_use_anchor_id": "ANC-101",
       "evidence_refs": [
         {"kind": "anchor", "id": "ANC-101", "purpose": "direct_support"},
@@ -99,7 +99,7 @@
       "id": "TERM-03",
       "label": "c",
       "kind": "parameter",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result"],
       "first_use_anchor_id": "ANC-101",
       "evidence_refs": [
         {"kind": "anchor", "id": "ANC-101", "purpose": "direct_support"},
@@ -116,7 +116,7 @@
       "id": "TERM-04",
       "label": "equilibrium action",
       "kind": "economic_term",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result", "proposition"],
       "first_use_anchor_id": "ANC-01",
       "evidence_refs": [
         {"kind": "anchor", "id": "ANC-01", "purpose": "direct_support"},
@@ -210,7 +210,7 @@
       {
         "id": "ARG-01",
         "headline_claim_ids": ["CLM-01"],
-        "coverage_unit_ids": ["paper"],
+        "coverage_unit_ids": ["setup-result", "proposition"],
         "economic_question": "When does the static payoff comparison uniquely determine the equilibrium action?",
         "starting_object": "The manuscript compares the payoffs from the two available actions over the stated parameter domain.",
         "actor_or_constraint_map": ["The agent chooses one action after observing the parameter value."],
@@ -275,7 +275,7 @@
         "id": "OBJ-01",
         "label": "Payoff comparison and uniqueness proposition",
         "claim_ids": ["CLM-01"],
-        "coverage_unit_ids": ["paper"],
+        "coverage_unit_ids": ["setup-result", "proposition"],
         "role": "headline",
         "provenance": ["modeled"],
         "relevance_to_argument": "The payoff comparison is the complete formal object used to support the uniqueness proposition.",
@@ -305,7 +305,7 @@
         {
           "id": "TRN-01",
           "claim_ids": ["CLM-01"],
-          "coverage_unit_ids": ["paper"],
+          "coverage_unit_ids": ["proposition"],
           "source_population_or_domain": "Parameter values with a strict payoff ranking support a unique optimal action.",
           "target_population_or_domain": "The proposition extends uniqueness to every parameter value, including equality.",
           "transport_basis": "The manuscript relies on strict monotonicity but supplies no tie-breaking condition at equality.",

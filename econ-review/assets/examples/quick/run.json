@@ -64,11 +64,11 @@
     "counterargument": "passed",
     "synthesis": "passed",
     "verification": "passed",
-    "delivery": "passed"
+    "delivery": "pending"
   },
   "gates_loaded": [],
   "counts": {"critical": 0, "major": 1, "minor": 0, "info": 0, "essential": 0},
-  "verification_passed": true,
+  "verification_passed": false,
   "activated_burdens": [
     {
       "id": "logical_validity",

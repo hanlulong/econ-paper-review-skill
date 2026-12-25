@@ -13,7 +13,7 @@
       "what_works": "The economic object and boundary case are easy to locate.",
       "reader_friction": "One subject-verb agreement error interrupts the proposition summary.",
       "revision_direction": "Correct the verb while preserving the concise structure.",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result", "proposition"],
       "evidence_refs": [{"kind": "finding_evidence", "id": "EVD-WRT-01-A", "purpose": "direct_support"}],
       "finding_ids": ["WRT-01"]
     }
@@ -26,7 +26,7 @@
     "sources_checked": ["Complete manuscript, in its Markdown source"],
     "source_ids": ["SRC-01"],
     "scope_anchor_ids": ["ANC-03"],
-    "coverage_unit_ids": ["paper"],
+    "coverage_unit_ids": ["setup-result", "proposition"],
     "render_checked": false,
     "boundary_notes": "The note is one paragraph with no citations, bibliography, or submission context."
   },
@@ -53,7 +53,7 @@
       "priority": "required_copyedit",
       "render_verification": "not_needed",
       "notes": "The subject, “the proposition”, is singular.",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["proposition"],
       "evidence_refs": [{"kind": "finding_evidence", "id": "EVD-WRT-01-A", "purpose": "direct_support"}],
       "finding_ids": ["WRT-01"]
     }
@@ -66,7 +66,7 @@
       "preferred": "equilibrium action",
       "status": "consistent",
       "locations_checked": "Complete manuscript",
-      "coverage_unit_ids": ["paper"],
+      "coverage_unit_ids": ["setup-result", "proposition"],
       "evidence_refs": [
         {"kind": "anchor", "id": "ANC-01", "purpose": "direct_support"},
         {"kind": "anchor", "id": "ANC-03", "purpose": "checked_absence"}

@@ -3,7 +3,7 @@
 Two complete packages for an invented one-page theory note. Each shows the files a reviewer writes by hand, in the state just before `scripts/finalize_review.py` runs. The files that the finalizer writes are left out on purpose.
 
 - `quick/`: a quick review with one major comment, no literature search, and no recomputation.
-- `full/`: a full review with one major comment and one copyedit. The major comment carries every kind of evidence: a quotation, a comparison of two passages, a computation, something missing from the paper, and an earlier paper. `evidence/external-sources.json` records a finished literature search with two invented sources, one read in full and one known only from its abstract.
+- `full/`: a full review with one major comment and one copyedit. The note is split into two coverage units, and every ledger row names the units it covers. `evidence/candidates.json` also keeps one candidate that was refuted; an early pass raised it, so `second_sweep.rejected_candidate_count` in `evidence/coverage.json` stays 0. The major comment carries every kind of evidence: a quotation, a comparison of two passages, a computation, something missing from the paper, and an earlier paper. `evidence/external-sources.json` records a finished literature search with two invented sources, one read in full and one known only from its abstract.
 - `exhibit-rows.json`: one row for `figures.json` and one for `tables.json`, because the note has neither.
 
 How to use them:

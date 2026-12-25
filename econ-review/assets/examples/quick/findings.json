@@ -10,7 +10,7 @@
       "importance_rank": 1,
       "report_channel": "substance",
       "paper_position": {"source_id": "SRC-01", "anchor_id": "ANC-01", "ordinal": 1},
-      "evidence_boundary": "The result holds as stated whenever θ and c differ; only the case of equal payoffs is open.",
+      "evidence_boundary": "The argument for θ ≠ c needs no change, so only the statement of the result has to be corrected.",
       "minimum_repair": "State that the action is unique when θ ≠ c and that both actions are optimal when θ = c.",
       "display_evidence_id": "EVD-LOGIC-01-A",
       "related_evidence_ids": [],
@@ -71,7 +71,7 @@
         "dependencies": [],
         "requires_new_data": false,
         "current_design_can_support_primary_fix": true,
-        "claim_narrowing_alternative": "Limit the proposition to parameter values at which the payoffs differ.",
+        "claim_narrowing_alternative": "The equilibrium action is unique for every parameter value at which the two payoffs differ.",
         "resolved_when": "The proposition and the comparative-static sentence both say what happens when θ = c."
       },
       "verification": "passed"
