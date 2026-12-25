@@ -441,12 +441,11 @@ def render(review_dir: Path) -> str:
     if any(feasibility_text(row) for row in rows):
         reading.append("Unless an item says otherwise, the present design can support the repair.")
     if any(replacements.values()):
-        reading.append(
-            "A **Replace** line gives wording for the present text; use it only if it is still right once the "
-            "action is done."
-        )
+        reading.append("A **Replace** line gives wording for the present text.")
     if any(narrower_claims.values()):
         reading.append("A **Narrower claim** line says what the paper could claim instead.")
+    if any(replacements.values()) or any(narrower_claims.values()):
+        reading.append("Use such wording only if it is still right once the repairs are done.")
     lines = [
         "# Revision Plan",
         "",

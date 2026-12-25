@@ -268,7 +268,7 @@ class GenerateFixPlanTests(unittest.TestCase):
 
     def test_plan_warns_that_replacement_wording_may_not_fit_the_result(self) -> None:
         patch = {"before": "The action is unique.", "after": "The action is unique away from the boundary."}
-        warning = "use it only if it is still right once the action is done"
+        warning = "Use such wording only if it is still right once the repairs are done."
         for value, printed in ((patch, True), (None, False)):
             def change(row: dict) -> None:
                 row["fix"].update(patch=value)
@@ -304,6 +304,8 @@ class GenerateFixPlanTests(unittest.TestCase):
                 item, top = self.plan_item("LOGIC-01", update)
                 self.assertIs(f"- **Narrower claim:** {claim}\n" in item, printed)
                 self.assertIs("**Narrower claim** line" in top, printed)
+                # It may describe a result that another comment still changes.
+                self.assertIs("still right once the repairs are done" in top, printed or bool(change["patch"]))
 
     def test_plan_says_what_the_full_repair_needs(self) -> None:
         data, design = "The full repair needs new data.", "The present design cannot support the full repair."
