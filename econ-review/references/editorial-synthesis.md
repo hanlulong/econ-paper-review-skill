@@ -89,7 +89,7 @@ If both the target venue and broad tier are unspecified, set the publication pos
 
 Use:
 
-- `Reject`: one or more essential problems are not realistically repairable within the present design, the central result may not survive the analysis it needs, or the contribution falls materially short of the target bar. Name the ground in `posture_rationale`.
+- `Reject`: one or more essential problems are not realistically repairable within the present design, the central result may not survive the analysis it needs, or the contribution falls materially short of the target bar. Name the ground in `posture_rationale` and record it as a principal concern; [step 7 of the next-round intake](review-actions-handoff.md#next-round-intake) gives the one exception. A sound paper can fall short of the bar. Record that as an ordinary `contribution_or_positioning` finding, supported by the paper's own claim and the closest work you verified, and do not look for an error to justify the recommendation.
 - `Weak R&R`: substantial uncertainty remains, but a specified revision could produce a publishable paper.
 - `Strong R&R`: the paper is promising and the remaining essential work is clear and feasible.
 - `Accept`: no essential or major issue remains; use rarely in pre-submission review.

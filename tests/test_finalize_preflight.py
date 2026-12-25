@@ -27,6 +27,7 @@ import generate_fix_plan  # noqa: E402
 import review_timing  # noqa: E402
 import skill_version  # noqa: E402
 import test_round_reconciliation as ROUND  # noqa: E402
+import test_second_round as LATER  # noqa: E402
 import validate_review as VALIDATOR  # noqa: E402
 
 GENERATED = (
@@ -725,6 +726,75 @@ class FailingStateTests(PreflightTestCase):
                     write(target / "run.json", run)
                     errors = VALIDATOR.validate_review(target)
                     self.assertEqual(any(expected in error for error in errors), found, errors)
+
+    def test_a_sound_paper_can_be_rejected_for_its_contribution(self) -> None:
+        """The ground is an ordinary finding, and no file has to call the paper wrong."""
+        review = Path(tempfile.mkdtemp(prefix="econ-review-contribution-")).resolve() / "review"
+        self.addCleanup(shutil.rmtree, review.parent, ignore_errors=True)
+        package = review / "supporting"
+        shutil.copytree(LATER.EXAMPLES / "quick", package)
+        claim = "The equilibrium action is unique whenever the two payoffs differ."
+        LATER.revise(package, "The equilibrium action is unique for every parameter value.", claim)
+        ledger, synthesis, run, claims = (
+            read(package / name)
+            for name in ("findings.json", "synthesis.json", "run.json", "evidence/claims.json")
+        )
+        row = ledger["findings"][0]
+        row.update(
+            title="The result is a small step for a general-interest journal",
+            decision_role="potentially_dispositive", essential=True, repairability="no_clear_fix",
+            dimension="contribution", critique_basis="contribution_or_positioning", support_state="supported",
+            issue="The proposition is correct, but it follows in one line from the payoffs in Section 1.",
+            why_it_matters="A general-interest journal expects a result that readers cannot see from the setup.",
+            reader_effect="The signaling setting does not change the comparison of the two payoffs.",
+            evidence_boundary="This comment concerns only what the result adds.",
+            minimum_repair="Derive a result that needs the signaling model, or submit the note to a field journal.",
+            related_locations=["Section 3 proposition"],
+        )
+        row["evidence"][0]["content"] = claim
+        row["counterargument"].update(author_reply="The setting is new.", notes="The parameter is public.")
+        row["confidence"]["would_change_my_mind"] = "A result that holds only because the action is a signal."
+        row["fix"].update(
+            what=row["minimum_repair"], how="Let the parameter be private and show how the chosen action changes.",
+            strategy="other", patch=None, effort="not-estimable", claim_narrowing_alternative=None,
+            current_design_can_support_primary_fix=False,
+            publishability="Matches the size of the result to the audience of the journal.",
+            resolved_when="The paper has a result that depends on the signal, or goes to a field journal.",
+        )
+        run["target"] = {"venue": "Review of Examples", "tier": "top-general"}
+        run["counts"]["essential"] = 1
+        run["finding_granularity"]["occurrence_count"] = 1
+        claims["claim_families"][0]["canonical_supported_claim"] = claim
+        rationale = "The proposition is correct, and the recommendation rests only on the size of the contribution."
+        synthesis.update(
+            overall_assessment="The note shows when the chosen action is unique, and its argument is correct.",
+            review_posture="reject", posture_rationale=rationale, upgrade_conditions=[],
+            convincingness="The argument is convincing as stated.",
+        )
+        synthesis["principal_concerns"][0].update(
+            title="The contribution is small for this journal", decision_effect="potentially_dispositive",
+            repairability="no_clear_fix", rationale="The result can be read directly from the payoffs.",
+            upgrade_condition=row["minimum_repair"],
+        )
+        synthesis["support_mappings"] = [
+            mapping for mapping in synthesis["support_mappings"] if mapping["target_type"] != "upgrade_condition"
+        ]
+        for mapping in synthesis["support_mappings"]:
+            source = synthesis["principal_concerns"][0] if mapping["target_id"] else synthesis
+            field = mapping["target_type"].replace("principal_concern_upgrade", "upgrade_condition")
+            if mapping["target_type"] != "strength":
+                mapping["statement"] = source[field.replace("principal_concern_", "")]
+        for name, value in (
+            ("findings.json", ledger), ("synthesis.json", synthesis), ("run.json", run), ("evidence/claims.json", claims),
+        ):
+            write(package / name, value)
+        result = LATER.finalize(package)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = (review / "reports/referee-report.md").read_text(encoding="utf-8")
+        self.assertIn(f"**Recommendation**: Reject\n\n{rationale}\n\n## Issues that could prevent publication\n", report)
+        self.assertIn("### 1. The contribution is small for this journal\n", report)
+        for false_here in ("not yet supported", "not yet fully supported", "can change the results"):
+            self.assertNotIn(false_here, report)
 
     def test_preflight_notes_a_recommendation_to_check_again(self) -> None:
         notes = FINALIZER.posture_notes
