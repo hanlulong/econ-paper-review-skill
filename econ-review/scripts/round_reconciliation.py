@@ -1044,7 +1044,7 @@ def write_markdown(review_dir: Path) -> list[str]:
 def start_round(review_dir: Path, finished_review: Path) -> dict[str, Any]:
     """Open the next round in its own folder and return its run.json.prior_round.
 
-    The finished review is only read. The new folder receives exact copies of
+    The finished review is only read. The new folder receives copies of
     what this round answers to, and a first draft of its reconciliation.
     """
 
@@ -1062,13 +1062,16 @@ def start_round(review_dir: Path, finished_review: Path) -> dict[str, Any]:
 
     def untouched_template(path: Path) -> bool:
         # An agent may fill in the template and return it under the same name.
-        return ".template" in path.name and strict_json_load(path).get("responded_at") is None
+        if ".template" not in path.name:
+            return False
+        value = strict_json_load(path)
+        return not isinstance(value, dict) or value.get("responded_at") is None
 
     def export(pattern: str, name: str, *, required: bool = True) -> Path | None:
         found = sorted(path for path in finished.glob(pattern) if not untouched_template(path))
         if len(found) > 1:
             raise ValueError(
-                f"{finished} holds more than one {name}; keep only the latest: "
+                f"{finished} holds more than one {name}; ask the author to keep only the latest: "
                 + ", ".join(path.name for path in found)
             )
         if not found and required:
@@ -1096,13 +1099,17 @@ def start_round(review_dir: Path, finished_review: Path) -> dict[str, Any]:
             f"({', '.join(unknown)}); ask the author to export it again from Review Desk"
         )
 
+    def saved(path: Path) -> bytes:
+        # A review package holds no Windows line endings. JSON means the same without them.
+        return path.read_bytes().replace(b"\r\n", b"\n")
+
     copies = {
         "findings.json": (package / "findings.json").read_bytes(),
-        "review-actions.json": actions.read_bytes(),
-        "revision-tasks.json": tasks.read_bytes(),
+        "review-actions.json": saved(actions),
+        "revision-tasks.json": saved(tasks),
     }
     if response is not None:
-        copies["revision-response.json"] = response.read_bytes()
+        copies["revision-response.json"] = saved(response)
     closed: list[dict[str, Any]] = []
     if (package / RECONCILIATION_JSON).is_file():
         earlier_raw = (package / RECONCILIATION_JSON).read_bytes()

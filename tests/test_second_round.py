@@ -549,6 +549,8 @@ class LaterRoundTests(unittest.TestCase):
         write(path, actions)
         second = review.parent / "review-round-2/supporting"
         self.assertIn("does not contain (FIG-02)", start(second, review).stderr)
+        write(review / "example-full-001-review-actions (1).json", actions)
+        self.assertIn("ask the author to keep only the latest", start(second, review).stderr)
         self.assertFalse(second.exists())
 
     def test_a_response_saved_under_the_name_of_the_template_is_not_lost(self) -> None:
@@ -559,10 +561,14 @@ class LaterRoundTests(unittest.TestCase):
             **{field: plan[field] for field in ("plan_id", "source_review_id", "source_review_fingerprint")},
             "responded_at": "2026-07-13T14:00:00Z", "entries": [],
         }
-        write(review / "revision-response.template.json", response)
+        # An agent on Windows may also save it with other line endings.
+        (review / "revision-response.template.json").write_bytes(
+            json.dumps(response, indent=2).replace("\n", "\r\n").encode("utf-8")
+        )
         second = review.parent / "review-round-2/supporting"
         result = start(second, review)
         self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn(b"\r", (second / "evidence/prior-round/revision-response.json").read_bytes())
         self.assertIn('"agent_response_path": "evidence/prior-round/revision-response.json"', result.stdout)
         self.assertEqual(response, read(second / "evidence/prior-round/revision-response.json"))
 

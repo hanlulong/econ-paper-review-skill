@@ -69,7 +69,7 @@ Every round has its own folder: round 2 goes in `review-round-2/` beside the fin
    "$REVIEW_PYTHON" "$SKILL_ROOT/scripts/round_reconciliation.py" review-round-2/supporting --start review
    ```
 
-   The command only reads `review/`. It checks that the review ID, source fingerprint, plan ID, and finding IDs fit together and reports any mismatch; never guess which paper, plan, or comment an entry belongs to. It then copies the intake files unchanged into `review-round-2/supporting/evidence/prior-round/`, where the decisions file is named `review-actions.json`, and drafts `evidence/round-reconciliation.json`.
+   The command only reads `review/`. It checks that the review ID, source fingerprint, plan ID, and finding IDs fit together and reports any mismatch; never guess which paper, plan, or comment an entry belongs to. It then copies the intake files into `review-round-2/supporting/evidence/prior-round/`, where the decisions file is named `review-actions.json`, and drafts `evidence/round-reconciliation.json`.
 3. Copy the revised manuscript into `review-round-2/supporting/` and write this round's `run.json`. Keep `review_id`, because this is a new round on the same manuscript, and add the `prior_round` block that the command printed:
 
    ```json
