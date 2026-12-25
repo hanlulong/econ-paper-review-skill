@@ -24,7 +24,7 @@ The assessment would improve with these revisions:
 
 - State a tie-breaking rule or weaken the proposition at the equality boundary.
 
-Comment 1 is quick to fix and should be corrected first.
+Comment 1 is quick to fix and can be corrected first.
 
 ## Issues that could prevent publication
 

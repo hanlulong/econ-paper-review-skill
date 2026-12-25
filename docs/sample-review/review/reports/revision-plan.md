@@ -10,9 +10,9 @@ Work from P0 to P2. A later review confirms whether each revision resolves the c
 
 Items keep the numbers they have in the referee report (**Comment N**) and the editing comments (**Editing comment N**), so each number names the same issue in every document. The comment gives the evidence and the reasons; the plan gives the steps. Within a priority level, prerequisites come first and the rest follow the report's order of importance.
 
-Unless an item says otherwise, the current design can support the stated repair. Items that need new evidence or claim narrowing say so explicitly.
+Unless an item says otherwise, the current design can support the stated repair. Items that need new evidence or claim narrowing say so explicitly. A **Replace** line gives wording for the present text; use it only if it is still right once the action is done.
 
-This major point is quick to fix and depends on nothing else, so correct it first:
+This major point is quick to fix and depends on nothing else, so it can be corrected first:
 
 - Comment 1: The global uniqueness claim fails at the equality boundary
 
