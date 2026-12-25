@@ -61,7 +61,7 @@ class DesignLensTests(unittest.TestCase):
         bodies = {name: body for text in lenses().values() for name, body in checks(text).items()}
         finds = {
             # An instrument tied to earlier shocks fails in local projections too.
-            "LP-03": ("related only to the current value of its own shock",),
+            "LP-03": ("related only to the current shock of interest, not to earlier shocks",),
             # With a persistent outcome and shock and no lags, robust errors fail in long samples too.
             "LP-05": ("in a sample of any length", "Without them, robust errors can be much too small",
                       "the lags are not enough"),
