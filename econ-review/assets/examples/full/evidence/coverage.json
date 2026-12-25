@@ -27,7 +27,7 @@
       "id": "data-provenance-sample",
       "label": "Data provenance, sample, linkage, and missingness",
       "branch": "universal",
-      "status": "bounded",
+      "status": "not_applicable",
       "finding_ids": [],
       "notes": "The note contains no data or sample."
     },
@@ -51,7 +51,7 @@
       "id": "estimation-computation-inference",
       "label": "Estimation, computation, and inference",
       "branch": "universal",
-      "status": "bounded",
+      "status": "not_applicable",
       "finding_ids": [],
       "notes": "No estimation or computation appears in the note."
     },
@@ -67,7 +67,7 @@
       "id": "results-magnitudes-exhibits",
       "label": "Results, magnitudes, tables, and figures",
       "branch": "universal",
-      "status": "bounded",
+      "status": "not_applicable",
       "finding_ids": [],
       "notes": "The note has one qualitative proposition and no exhibits."
     },
@@ -75,7 +75,7 @@
       "id": "robustness-mechanisms-policy",
       "label": "Robustness, heterogeneity, mechanisms, and policy claims",
       "branch": "universal",
-      "status": "bounded",
+      "status": "not_applicable",
       "finding_ids": [],
       "notes": "These claim types do not appear in the note."
     },

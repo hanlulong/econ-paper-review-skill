@@ -175,7 +175,7 @@
     "scope_summary": "Closest prior work on uniqueness of the chosen action when payoffs can tie.",
     "contribution_dimensions": ["theoretical result"],
     "assessed_at": "2026-07-13",
-    "manuscript_literature_cutoff": {"status": "verified", "date": "2025-12-31", "basis": "The manuscript is dated December 2025."},
+    "manuscript_literature_cutoff": {"status": "estimated", "date": "2026-07-13", "basis": "The manuscript is undated, so the date of this review is used."},
     "query_families": [
       {
         "id": "QRYF-01",
@@ -384,7 +384,7 @@
         "screening_scope": "full_text",
         "citation_status": "not_cited",
         "temporal_relation": "predates_cutoff",
-        "temporal_basis": "First public in March 2024, before the manuscript date.",
+        "temporal_basis": "First public in March 2024, well before the cutoff.",
         "materiality": "material",
         "materiality_effect": "narrows_contribution",
         "disposition": "material_prior_work",
@@ -403,7 +403,7 @@
         "screening_scope": "abstract",
         "citation_status": "not_cited",
         "temporal_relation": "predates_cutoff",
-        "temporal_basis": "First public in 2017, before the manuscript date.",
+        "temporal_basis": "First public in 2017, well before the cutoff.",
         "materiality": "context",
         "materiality_effect": "context_only",
         "disposition": "background",

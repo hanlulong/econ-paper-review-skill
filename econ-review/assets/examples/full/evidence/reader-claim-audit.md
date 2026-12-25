@@ -22,4 +22,4 @@ Not applicable; the note is theoretical.
 
 ## Tone and writing
 
-The report describes the logical mismatch without attributing motive or competence. No typographical issue was found.
+The report describes the logical mismatch without attributing motive or competence. One agreement error is recorded as `WRT-01`.

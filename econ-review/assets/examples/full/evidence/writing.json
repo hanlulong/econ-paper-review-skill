@@ -23,11 +23,11 @@
   "finding_links": [{"finding_id": "WRT-01", "sources": ["mechanics", "section"]}],
   "scope": {
     "inventory_complete_within_assessment_boundary": true,
-    "sources_checked": ["Complete manuscript, source and rendered"],
+    "sources_checked": ["Complete manuscript, in its Markdown source"],
     "source_ids": ["SRC-01"],
     "scope_anchor_ids": ["ANC-03"],
     "coverage_unit_ids": ["paper"],
-    "render_checked": true,
+    "render_checked": false,
     "boundary_notes": "The note is one paragraph with no citations, bibliography, or submission context."
   },
   "mechanics": [
@@ -45,14 +45,14 @@
           "correction": "The proposition characterizes the model's comparative static.",
           "anchor_id": "ANC-02",
           "representation": "verbatim",
-          "render_verification": "verified_render",
+          "render_verification": "not_needed",
           "source_provenance": "main_manuscript"
         }
       ],
-      "reader_consequence": "The sentence states the paper's main proposition, making the agreement error unusually visible.",
+      "reader_consequence": "The sentence sums up the paper's main result, so readers are likely to notice the error.",
       "priority": "required_copyedit",
-      "render_verification": "verified_render",
-      "notes": "The singular grammatical subject is visible in the source and rendered text.",
+      "render_verification": "not_needed",
+      "notes": "The subject, “the proposition”, is singular.",
       "coverage_unit_ids": ["paper"],
       "evidence_refs": [{"kind": "finding_evidence", "id": "EVD-WRT-01-A", "purpose": "direct_support"}],
       "finding_ids": ["WRT-01"]
