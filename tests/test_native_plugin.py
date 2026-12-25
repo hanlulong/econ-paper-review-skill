@@ -47,6 +47,11 @@ class NativePluginTests(unittest.TestCase):
         self.assertIsNotNone(released)
         self.assertNotIn("email", citation)
 
+    def test_scripts_carry_the_plugin_version(self) -> None:
+        # A standalone install has no manifest, so the scripts keep their own copy.
+        text = (PLUGIN_ROOT / "scripts" / "skill_version.py").read_text(encoding="utf-8")
+        self.assertIn(f'\nSKILL_VERSION = "{PLUGIN_VERSION}"\n', text)
+
     def test_source_repository_does_not_publish_a_marketplace(self) -> None:
         self.assertFalse((ROOT / ".claude-plugin" / "marketplace.json").exists())
         release_contract = strict_json(ROOT / "scripts" / "public-release-files.json")

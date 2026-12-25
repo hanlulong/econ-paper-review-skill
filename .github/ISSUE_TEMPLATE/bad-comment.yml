@@ -40,7 +40,7 @@ body:
     id: version
     attributes:
       label: Econ Review version (if known)
-      description: "Plugin users: the plugin manager shows it. For a standalone copy, give the date you installed or last updated it."
+      description: "Plugin users: the plugin manager shows it. For a standalone copy, setup prints it, and .econ-review-install.json in the installed folder has it as skill_version. If yours has none, give the date you installed or last updated it."
   - type: textarea
     id: extra
     attributes:

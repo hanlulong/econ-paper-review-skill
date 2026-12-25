@@ -121,8 +121,9 @@ and the bundled Review Desk. Do not ask the user to copy or run commands.
    silently changed. If both clients were explicitly requested, repeat the
    install and verification independently and confirm that the two standalone
    trees are byte-identical.
-10. Finish with the client, installed source revision, verification result, PDF
-    readiness, Review Desk command and URL, any backup, and any genuine blocker.
+10. Finish with the client, the installed version that setup printed, the
+    source revision, verification result, PDF readiness, Review Desk command
+    and URL, any backup, and any genuine blocker.
     If skill discovery needs a new session or reload, say so once. Do not give
     the user more installation commands.
 

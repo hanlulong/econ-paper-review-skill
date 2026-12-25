@@ -876,6 +876,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "econ-review dry run complete; no files changed."
 else
   echo "econ-review installation complete."
+  sed -n 's/^SKILL_VERSION = "\(.*\)"$/Econ Review version: \1/p' "$SOURCE_DIR/scripts/skill_version.py" 2>/dev/null || true
 fi
 if [ "$BACKUPS_CREATED" -eq 1 ]; then
   echo "Backup locations were reported with each preserved copy above."

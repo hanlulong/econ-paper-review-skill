@@ -256,6 +256,17 @@ class SkillPackageValidationTests(unittest.TestCase):
                 errors = MODULE.validate_skill_package(target)
                 self.assertTrue(any("does not match directory name" in error for error in errors), errors)
 
+    def test_script_version_must_match_the_plugin_manifests(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.copy_skill(temporary)
+            (target / "scripts" / "skill_version.py").write_text(
+                f'SKILL_VERSION = "{DRIFT_VERSION}"\n', encoding="utf-8"
+            )
+            self.assertIn(
+                "scripts/skill_version.py does not carry the plugin manifest version",
+                MODULE.validate_skill_package(target),
+            )
+
     def test_license_is_required_and_nonempty(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             target = self.copy_skill(temporary)

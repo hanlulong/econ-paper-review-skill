@@ -22,6 +22,7 @@ from safe_io import (  # noqa: E402
     strict_json_load,
     strict_json_loads,
 )
+from skill_version import keeps_earlier_wording  # noqa: E402
 from trust_spine import pdf_sources, validate_trust_spine  # noqa: E402
 from generate_verification import render as render_verification  # noqa: E402
 from generate_coverage import render as render_coverage  # noqa: E402
@@ -3218,6 +3219,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
         v4 and run.get("mode") == "quick" and strict_v4_audits
     )
     completion_requested = run.get("status") == "complete" or strict_complete
+    compare_wording = not keeps_earlier_wording(review_dir, run)
     validate_run_execution_contract(
         review_dir,
         run,
@@ -3398,7 +3400,9 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
     )
     validate_quick_exhibit_boundaries(review_dir, run, errors)
     if run.get("prior_round") is not None:
-        errors.extend(validate_round_reconciliation(review_dir, run, ledger))
+        errors.extend(validate_round_reconciliation(
+            review_dir, run, ledger, check_markdown=compare_wording,
+        ))
     if split_contract:
         for item in findings:
             if not isinstance(item, dict):
@@ -4663,6 +4667,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
             readable_sources = review_dir / "evidence" / "sources.md"
             if (
                 strict_v4_audits
+                and compare_wording
                 and isinstance(structured_sources, dict)
                 and readable_sources.exists()
             ):
@@ -4676,7 +4681,11 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                     errors.append(f"cannot render canonical source audit: {exc}")
             structured_verification = load_json(review_dir / "evidence/verification.json", errors)
             readable_verification = review_dir / "evidence" / "verification.md"
-            if isinstance(structured_verification, dict) and readable_verification.exists():
+            if (
+                compare_wording
+                and isinstance(structured_verification, dict)
+                and readable_verification.exists()
+            ):
                 try:
                     expected_verification = render_verification(structured_verification)
                     if readable_verification.read_text(encoding="utf-8") != expected_verification:
@@ -5130,7 +5139,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                         active,
                         errors,
                     )
-                if coverage.get("schema_version") == "0.2":
+                if compare_wording and coverage.get("schema_version") == "0.2":
                     readable_coverage = review_dir / "evidence" / "coverage.md"
                     if readable_coverage.exists():
                         try:
@@ -8492,7 +8501,11 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                                 section_name = row.get("section") if isinstance(row, dict) else None
                                 if isinstance(section_name, str) and normalize_quote(section_name) not in section_block:
                                     errors.append(f"editing-comments section audit omits {section_name!r}")
-                        if strict_burden_coverage and writing_audit_version == "0.4":
+                        if (
+                            compare_wording
+                            and strict_burden_coverage
+                            and writing_audit_version == "0.4"
+                        ):
                             try:
                                 expected_writing_report = render_current_writing_report(
                                     ledger,
