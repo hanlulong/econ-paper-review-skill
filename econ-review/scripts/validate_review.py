@@ -2347,22 +2347,50 @@ def _locator_numbers(field: str, text: str) -> set[str]:
         rf"(?<![A-Za-z])(?i:{_LOCATOR_WORDS[field]})\s*({item}(?:{joiner}{item})*)(?![A-Za-z0-9.]*[A-Za-z0-9])", text,
     ):
         run = match.group(1)
-        numbers.update(value.casefold() for value in re.findall(_LOCATOR_NUMBER, run))
+        numbers.update(_plain_number(value) for value in re.findall(_LOCATOR_NUMBER, run))
         for first, last in re.findall(r"(\d+)\)?\s*(?:[-–]|to)\s*\(?(\d+)", run):
             if int(first) < int(last) <= int(first) + 200:
                 numbers.update(str(value) for value in range(int(first), int(last) + 1))
     return numbers
 
 
+_SECTION_NUMBER = r"(?:(?:[A-Z]\.?)?\d+(?:\.\d+)*|(?:[A-Z]|[IVX]+)(?:\.\d+)*(?![A-Za-z0-9'’]))"
+_ROMAN_NUMBERS = {
+    name: str(value) for value, name in enumerate(
+        "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv".split(), start=1,
+    )
+}
+
+
+def _plain_number(value: str) -> str:
+    """Write "A.2" and "A2" the same way."""
+    return re.sub(r"^([a-z])\.(?=\d)", r"\1", value.casefold())
+
+
 def _locator_sections(text: str) -> set[str]:
-    """Section numbers and names a locator states."""
+    """Section numbers and names a locator states, with ranges written out."""
     sections: set[str] = set()
-    for match in re.finditer(r"(?:\b(?i:sections?|sec\.|appendix)|§)\s*([^,;:()]*)", text):
+    for match in re.finditer(r"(?:(?<![-\w])(?i:sections?|sec\.|appendix)|§+)\s*(?=([^;:()]*))", text):
         label = match.group(1).strip()
-        number = re.match(r"(?:[A-Z]\.?)?\d+(?:\.\d+)*|(?:[A-Z]|[IVX]+)(?:\.\d+)*(?![A-Za-z0-9'’])", label)
-        name = number.group(0) if number else label or ("appendix" if match.group(0)[0] in "Aa" else "")
-        if name:
+        run = re.match(rf"{_SECTION_NUMBER}(?:\s*(?:[-–,&]|to|and)\s*{_SECTION_NUMBER}(?![A-Za-z]))*", label)
+        if run:
+            numbers = re.findall(_SECTION_NUMBER, run.group(0))
+            sections.update(map(_plain_number, numbers))
+            for first, last in zip(numbers, numbers[1:]):
+                stem, low = re.fullmatch(r"(.*?)(\d*)", first).groups()
+                high = last[len(stem):]
+                if (
+                    re.search(rf"{re.escape(first)}\s*(?:[-–]|to)\s*{re.escape(last)}", run.group(0))
+                    and last.startswith(stem) and low and high.isdigit() and int(low) < int(high) <= int(low) + 50
+                ):
+                    sections.update(_plain_number(f"{stem}{value}") for value in range(int(low), int(high)))
+            continue
+        name = label.split(",")[0].strip()
+        # "Section Results" names a section; "section heading" does not.
+        if name[:1].isupper():
             sections.add(name.casefold())
+        elif not name and match.group(0)[0] in "Aa":
+            sections.add("appendix")
     for name in ("abstract", "introduction", "conclusion"):
         if re.search(rf"\b{name}s?\b", text, re.IGNORECASE):
             sections.add(name)
@@ -2384,9 +2412,14 @@ def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool
         given = set() if not re.match(rf"(?:(?i:{prefix})\s*)?\(?{_LOCATOR_NUMBER}", stated) else (
             _locator_numbers(field, stated if re.match(rf"(?i:{prefix})\s*\(?[A-Z]?\.?\d", stated) else f"{field} {stated}")
         )
-        # An anchor on equation 3.2 has always satisfied a finding on "3".
+        # An anchor on equation 3.2 has always satisfied a finding on "3", and
+        # equation (3a) is a part of equation (3).
         return bool(numbers and given) and not any(
-            number == found or found.startswith(number + ".") for number in given for found in numbers
+            number == found or found.startswith(number + ".") or (
+                number.rstrip("abcdefgh") == found.rstrip("abcdefgh")
+                and (number[-1].isdigit() or found[-1].isdigit())
+            )
+            for number in given for found in numbers
         )
     if re.search(r"[A-Za-z]{3}", stated) and stated.casefold() in anchor.casefold():
         return False
@@ -2394,11 +2427,14 @@ def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool
     given = _locator_sections(stated) or _locator_sections(f"Section {stated}")
 
     def numbered(name: str) -> bool:
-        return bool(re.fullmatch(r"(?:[a-z]\.?)?\d+(?:\.\d+)*|[a-z](?:\.\d+)*|[ivx]+(?:\.\d+)*", name))
+        return bool(re.fullmatch(r"[a-z]?\d+(?:\.\d+)*|[a-z](?:\.\d+)*|[ivx]+(?:\.\d+)*", name))
 
     def conflicts(mine: str, theirs: str) -> bool:
         if numbered(mine) and numbered(theirs):
-            return mine != theirs and not theirs.startswith(mine + ".")
+            if _ROMAN_NUMBERS.get(mine, mine) == _ROMAN_NUMBERS.get(theirs, theirs):
+                return False
+            in_appendix = len(mine) == 1 and mine.isalpha() and theirs[0] == mine and theirs[1:2].isdigit()
+            return not in_appendix and not theirs.startswith(mine + ".")
         if numbered(mine) or numbered(theirs):
             name, number = (theirs, mine) if numbered(mine) else (mine, theirs)
             # Only these two names say which kind of number the section has.

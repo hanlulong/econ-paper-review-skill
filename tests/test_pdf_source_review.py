@@ -284,6 +284,14 @@ class LocatorAgreementTests(unittest.TestCase):
             ("equation", "7", "Section 4.2, Equation (7)"),
             ("equation", "(A.2)", "Appendix A, Eq. A.2"),
             ("page", 5, "PDF pp. 5-6, Section 2"),
+            ("section", "3", "PDF pp. 9-10, Sections 2 and 3"),
+            ("section", "5", "Sections 4–6"),
+            ("section", "3", "Appendix A, Section 3, paragraph 1"),
+            ("section", "Appendix A2", "Appendix A.2, paragraph 1"),
+            ("section", "3", "Section III, paragraph 1"),
+            ("section", "Results", "PDF p. 12, cross-section regressions, row 3"),
+            ("section", "Introduction", "PDF p. 3, section heading"),
+            ("equation", "3", "Equation (3a)"),
         ):
             self.assertFalse(self.conflict(field, value, locator), (field, value, locator))
 
