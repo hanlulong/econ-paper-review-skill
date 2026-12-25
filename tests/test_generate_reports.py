@@ -1414,6 +1414,11 @@ class GenerateReportsTests(unittest.TestCase):
             self.assertFalse((target / "editing-comments.md").exists())
             landing = (target / "README.md").read_text(encoding="utf-8")
             self.assertNotIn("[Editing comments](editing-comments.md)", landing)
+            self.assertIn(
+                "**Inventory:** 1 substantive comment and 1 principal publication concern. "
+                "This review did not check the writing.\n", landing,
+            )
+            self.assertNotIn("0 editing comments", landing)
             report = (target / "report.md").read_text(encoding="utf-8")
             self.assertNotIn("editing comments", report.lower())
             self.assertNotIn("The companion editing comments contains", report)

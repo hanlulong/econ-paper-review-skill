@@ -24,7 +24,7 @@ from safe_io import (  # noqa: E402
     strict_json_load,
 )
 from generate_pdf_report import build_professional_pdf, paper_identity  # noqa: E402
-from generate_reports import recommendation, technical_verdict  # noqa: E402
+from generate_reports import WRITING_NOT_CHECKED, recommendation, technical_verdict  # noqa: E402
 from latex_pdf_renderer import LatexRenderError  # noqa: E402
 from validate_review import validate_review  # noqa: E402
 
@@ -114,8 +114,12 @@ def delivery_readme(review_dir: Path) -> str:
         f"# {paper_title}\n\n"
         + verdict_line
         + f"**{mode} review. Recommendation: {posture}. "
-        f"{substance} substantive {'comment' if substance == 1 else 'comments'}; "
-        f"{writing} editing {'comment' if writing == 1 else 'comments'}.**\n\n"
+        f"{substance} substantive {'comment' if substance == 1 else 'comments'}"
+        + (
+            f"; {writing} editing {'comment' if writing == 1 else 'comments'}."
+            if writing_line or writing else f". {WRITING_NOT_CHECKED}"
+        )
+        + "**\n\n"
         + date_line
         + "Start with [paper-review.pdf](paper-review.pdf). It combines "
         + combined_contents(

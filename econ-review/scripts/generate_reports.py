@@ -1323,6 +1323,10 @@ def source_coverage(run: dict[str, Any]) -> str:
     )
 
 
+# Without an editing pass, "0 editing comments" would read as if the text were clean.
+WRITING_NOT_CHECKED = "This review did not check the writing."
+
+
 def render_landing_page(
     review_dir: Path,
     ledger: dict[str, Any],
@@ -1377,7 +1381,11 @@ def render_landing_page(
         "",
         "The Markdown reports and revision plan contain the full review; the local Review Desk is optional.",
         "",
-        f"**Inventory:** {counted(len(substance), 'substantive comment')}, {counted(len(writing), 'editing comment')}, and {counted(len(concerns), 'principal publication concern')}.",
+        f"**Inventory:** {counted(len(substance), 'substantive comment')}, "
+        f"{counted(len(writing), 'editing comment')}, and {counted(len(concerns), 'principal publication concern')}."
+        if include_writing else
+        f"**Inventory:** {counted(len(substance), 'substantive comment')} and "
+        f"{counted(len(concerns), 'principal publication concern')}. {WRITING_NOT_CHECKED}",
         "",
         "## Recommended reading order",
         "",
