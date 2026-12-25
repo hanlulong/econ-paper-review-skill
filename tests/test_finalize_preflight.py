@@ -8,6 +8,7 @@ import copy
 import hashlib
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -461,9 +462,13 @@ class PreflightCommandTests(PreflightTestCase):
         target = self.draft()
         self.edit(target, "findings.json", lambda ledger: ledger["findings"][0].update(
             why_it_matters="The ranking by 户 fails at equality."))
-        code, output, _problems = self.run_command(target, "--preflight")
-        self.assertEqual(code, 0)
-        self.assertRegex(output, r"note: report\.md: .*户 \(U\+6237, first in LOGIC-01\)")
+        for options in (["--preflight"], []):  # Finalizing without a preflight prints them too.
+            with self.subTest(options=options):
+                code, output, _problems = self.run_command(target, *options)
+                self.assertEqual(code, 0)
+                self.assertEqual(
+                    len(re.findall(r"note: report\.md: .*户 \(U\+6237, first in LOGIC-01\)", output)), 1, output,
+                )
 
     def test_a_character_missing_from_the_cover_is_named(self) -> None:
         target = self.draft()

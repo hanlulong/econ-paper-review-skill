@@ -133,6 +133,10 @@ def run_generators(review_dir: Path, *, check: bool, renderer: str = "auto") -> 
         if result.returncode:
             detail = result.stderr.strip() or result.stdout.strip()
             raise ValueError(f"{script.name} failed: {detail}")
+        if not check:  # Such as characters that the fonts of the PDF lack.
+            for line in result.stdout.splitlines():
+                if line.startswith("note: "):
+                    print(line, flush=True)
 
 
 def artifact_hashes(review_dir: Path) -> dict[str, str]:
