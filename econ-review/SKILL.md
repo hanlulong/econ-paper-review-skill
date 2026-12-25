@@ -60,7 +60,7 @@ Paper-family and design tags route attention; they never activate or suppress a 
 ## Apply severity conservatively
 
 - `critical`: a verified issue can invalidate or make uninterpretable a central claim and could plausibly drive rejection. Every critical finding is potentially dispositive, essential before submission, and reviewer P0; the repair may be a correction, decisive reanalysis, redesign, or explicit withdrawal of the affected central claim.
-- `major`: the issue can change a headline conclusion, contribution, or credible interpretation, but a feasible repair or decisive analysis exists.
+- `major`: the issue can change a headline conclusion, contribution, or credible interpretation, but a feasible repair or decisive analysis exists. A wrong number in the abstract or headline result, or an impossible value in a main table, is at least major even when it takes a minute to fix.
 - `minor`: a verified noncentral problem in interpretation, disclosure, exposition, notation, presentation, citation, or reproducibility.
 - `info`: a boundary or useful observation, not a criticism.
 

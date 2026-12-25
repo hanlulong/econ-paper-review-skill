@@ -454,6 +454,54 @@ class FailingStateTests(PreflightTestCase):
                 found = [text for text in expected if any(text in error for error in errors)]
                 self.assertEqual(len(found), count, errors)
 
+    def test_a_new_review_cannot_contradict_its_own_recommendation(self) -> None:
+        target = self.draft()
+        findings, synthesis, run = (
+            read(target / name) for name in ("findings.json", "synthesis.json", "run.json")
+        )
+        run["target"]["venue"] = "Journal of Examples"
+
+        def drop_concerns(value: dict) -> None:
+            value["principal_concerns"] = []
+            value["support_mappings"] = [row for row in value["support_mappings"] if row["target_id"] != "PC-01"]
+
+        cases = (
+            (lambda f, s: s.update(review_posture="accept"),
+             "recommends Accept while critical or major findings are open: LOGIC-01"),
+            (lambda f, s: (s.update(review_posture="reject"), drop_concerns(s)),
+             "recommends Reject but names no principal concern"),
+            (lambda f, s: f["findings"][0].update(severity="major", decision_role="polish"),
+             "finding LOGIC-01 is major but its decision_role is polish"),
+            (lambda f, s: f["findings"][0].update(severity="info", decision_role="posture_material"),
+             "finding LOGIC-01 is info but its decision_role is posture_material"),
+        )
+        shutil.copy2(FIXTURE / "finalization.json", target / "finalization.json")
+        for change, expected in cases:
+            draft = copy.deepcopy((findings, synthesis))
+            change(*draft)
+            write(target / "findings.json", draft[0])
+            write(target / "synthesis.json", draft[1])
+            for version, found in ((skill_version.SKILL_VERSION, True), ("0.0.1", False)):
+                with self.subTest(expected=expected, version=version):
+                    run["status"] = "complete"
+                    run["provenance"]["package_versions"].update({"econ-review": version})
+                    write(target / "run.json", run)
+                    errors = VALIDATOR.validate_review(target)
+                    self.assertEqual(any(expected in error for error in errors), found, errors)
+
+    def test_preflight_notes_a_recommendation_to_check_again(self) -> None:
+        notes = FINALIZER.posture_notes
+        named, unnamed = ({"target": {"venue": venue, "tier": "unspecified"}} for venue in ("Journal of Examples", None))
+
+        def synthesis(posture: str, *repairs: str) -> dict:
+            return {"review_posture": posture, "principal_concerns": [{"repairability": value} for value in repairs]}
+
+        repairable = synthesis("reject", "claim_narrowing", "within_current_design")
+        self.assertIn("every principal concern can be repaired", " ".join(notes(named, repairable)))
+        self.assertEqual(notes(named, synthesis("reject", "claim_narrowing", "additional_analysis")), [])
+        self.assertIn("records no recommendation", " ".join(notes(named, synthesis("not_assessed", "redesign"))))
+        self.assertEqual(notes(unnamed, synthesis("not_assessed", "redesign")), [])
+
     def test_preflight_points_to_repeated_repair_text_without_failing(self) -> None:
         def edit(ledger: dict) -> None:
             first, second = ledger["findings"]

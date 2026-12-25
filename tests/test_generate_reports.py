@@ -309,7 +309,7 @@ class GenerateReportsTests(unittest.TestCase):
         for audit_label in ("Linked findings", "verified render", "**Result:**", "**Checked:**"):
             self.assertNotIn(audit_label, visible_writing)
             self.assertNotIn(audit_label, visible_report)
-        self.assertIn("This can be corrected within the current design.", visible_report)
+        self.assertIn("The paper can fix this within its present design.", visible_report)
         self.assertIn("The proposition characterizes the model's comparative static.", visible_writing)
         self.assertIn("**Why it matters:**", visible_writing)
 
@@ -517,8 +517,11 @@ class GenerateReportsTests(unittest.TestCase):
         synthesis = MODULE.load(FIXTURE / "synthesis.json")
         synthesis["principal_concerns"] = []
         synthesis["other_major_finding_ids"] = []
+        ledger["findings"][0].update(severity="minor", decision_role="revision_value", essential=False)
         rendered = MODULE.render_report(ledger, synthesis)
-        self.assertIn("No verified issue currently meets", rendered)
+        self.assertIn("No issue found in this review would prevent publication by itself.", rendered)
+        self.assertIn("No other issue is likely to change the overall assessment.", rendered)
+        self.assertIn("Nothing in this review overturns the main claim. The comments ask for smaller corrections.", rendered)
 
     def test_verified_material_comparators_are_named_in_the_referee_report(self) -> None:
         external = {
@@ -1242,6 +1245,17 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertRegex(section, r"(?m)^- \*\*.+\n\n<!-- linked_finding_ids: LOGIC-01 -->$")
         self.assertNotIn("LOGIC-01", re.sub(r"<!--.*?-->", "", section))
 
+    def test_other_major_issue_names_its_comment_and_states_the_issue(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            self.write_other_major_variant(target)
+            ledger = MODULE.load(target / "findings.json")
+            report = MODULE.render_report(ledger, MODULE.load(target / "synthesis.json"))
+        row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
+        section = report.split("## Other major issues", 1)[1].split("\n## ", 1)[0]
+        self.assertIn(f"- **Comment 1: {row['title']}.** {row['issue']}\n", section)
+        self.assertNotIn(row["why_it_matters"], section)
+
     def test_review_with_an_other_major_issue_finalizes(self) -> None:
         # Issue #46: the generator omitted the ID that the validator requires,
         # so no full review with an other-major finding could be finalized.
@@ -1256,6 +1270,87 @@ class GenerateReportsTests(unittest.TestCase):
                     text=True,
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_opening_reaches_every_major_comment(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
+        ledger["findings"] += [
+            {**row, "id": "NUM-01", "severity": "major", "decision_role": "revision_value", "essential": False,
+             "title": "The abstract reports ten times the estimate",
+             "issue": "The abstract says 34 percent and Table 2 says 3.4 percent"},
+            {**row, "id": "SCOPE-01", "severity": "minor", "decision_role": "revision_value", "essential": False,
+             "title": "One number in the text is rounded", "issue": "The text rounds 0.24 to 0.3."},
+        ]
+        report = MODULE.render_report(ledger, synthesis)
+        section = report.split("## Other major issues", 1)[1].split("\n## ", 1)[0]
+        # No finding was called an important issue for the assessment, but the
+        # wrong number in the abstract must still be reachable from the opening.
+        self.assertIn("No other issue is likely to change the overall assessment.", section)
+        self.assertIn(
+            "- **Comment 2: The abstract reports ten times the estimate.** "
+            "The abstract says 34 percent and Table 2 says 3.4 percent.\n\n"
+            "<!-- linked_finding_ids: NUM-01 -->",
+            section,
+        )
+        self.assertNotIn("rounded", section)
+        # The list points to the comment. It does not copy its Concern.
+        self.assertNotIn(row["why_it_matters"], section)
+        landing = MODULE.render_landing_page(
+            FIXTURE, ledger, synthesis, MODULE.load(FIXTURE / "run.json"), include_writing=True,
+        )
+        self.assertIn("The referee report also lists 1 other major issue.", landing)
+
+    def test_principal_concern_ends_with_its_comment_numbers(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
+        ledger["findings"] += [{**row, "id": "LOGIC-02"}, {**row, "id": "LOGIC-03"}]
+        for ids, expected in (
+            (["LOGIC-01"], "See Comment 1."),
+            (["LOGIC-03", "LOGIC-01"], "See Comments 1 and 3."),
+            (["LOGIC-02", "LOGIC-03", "LOGIC-01"], "See Comments 1, 2 and 3."),
+        ):
+            with self.subTest(ids=ids):
+                synthesis["principal_concerns"][0]["finding_ids"] = ids
+                report = MODULE.render_report(ledger, synthesis)
+                concern = report.split("### 1. ", 1)[1].split("\n## ", 1)[0].rstrip()
+                self.assertTrue(concern.endswith(expected), concern[-80:])
+
+    def test_review_without_a_venue_leads_with_a_technical_verdict(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        concern = synthesis["principal_concerns"][0]
+
+        def lead(*changes: dict, posture: str = "not_assessed") -> str:
+            draft = {
+                **synthesis, "review_posture": posture,
+                "principal_concerns": [{**concern, **change} for change in changes],
+            }
+            section = MODULE.render_report(ledger, draft).split("## Recommendation and main grounds\n\n", 1)[1]
+            return section.split("\n\n", 1)[0]
+
+        analysis = {"repairability": "additional_analysis"}
+        cases = (
+            (({"repairability": "claim_narrowing"},),
+             "The main claim is not yet supported. Rewording the claim would settle the main concern."),
+            ((concern,),
+             "The main claim is not yet supported. The paper can fix the main concern within its present design."),
+            # The heaviest repair decides.
+            (({"repairability": "claim_narrowing"}, analysis),
+             "The main claim is not yet supported. The paper needs new analysis, not only rewording, "
+             "and the result may change."),
+            (({**analysis, "upgrade_condition": "The transition, solved again with interest, shows lower debt."},),
+             "The main claim is not yet supported. The paper needs a new solution of its model, "
+             "not only rewording, and the result may change."),
+            (({"decision_effect": "posture_material", "repairability": "new_evidence"},),
+             "The main claim is not yet fully supported. The paper needs new evidence or a narrower claim."),
+        )
+        for changes, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(lead(*changes), expected)
+        # With a recommendation, the recommendation leads.
+        self.assertEqual(lead(concern, posture="weak_r_and_r"), "**Recommendation**: Weak R&R")
 
     def test_unknown_other_major_finding_fails_with_reference_context(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

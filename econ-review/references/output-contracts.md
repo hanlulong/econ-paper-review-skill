@@ -19,7 +19,7 @@ The installed schemas and validator support v0.4, v0.3, v0.2, and legacy v0.1. N
 
 ## `README.md` — v0.3/v0.4 start-here page
 
-Generate this author-facing landing page from `run.json`, `synthesis.json`, `findings.json`, and the available human-readable artifacts. It must show the reviewer posture, active comment counts, reading order, principal concerns, a concise three-line account of what was and was not checked, and a file map. Keep the full assessment boundary in canonical state; do not reintroduce an `Assessment Boundary` section into either author-facing report.
+Generate this author-facing landing page from `run.json`, `synthesis.json`, `findings.json`, and the available human-readable artifacts. It must show the reviewer posture (after the technical verdict when the posture is `not_assessed`; the delivery `README.md` does the same), active comment counts, reading order, principal concerns, a concise three-line account of what was and was not checked, and a file map. Keep the full assessment boundary in canonical state; do not reintroduce an `Assessment Boundary` section into either author-facing report.
 
 State plainly that the Markdown reports and plan are complete without the optional local viewer. Explain that checking a plan item records author progress but does not close a finding: later review must verify the `resolved_when` evidence. If `review-actions.json` is used, gloss author dispositions in ordinary language and point to the handoff protocol.
 
@@ -121,7 +121,7 @@ Contract v0.4 also requires canonical `paper_position`; stable evidence IDs and 
 
 ## `synthesis.json` — v0.3/v0.4 referee synthesis
 
-Validate against `assets/synthesis.schema.json`. Record the overall assessment, specific strengths, review posture, posture rationale, upgrade conditions, convincingness, companion writing count, and principal concerns. When both target venue and tier are unspecified, use `not_assessed` for the publication posture while retaining a decisive technical and revision assessment. A principal concern may group several findings with one root cause or several findings that jointly determine the posture. Every potentially dispositive finding must appear in a principal concern. Do not create a new concern during synthesis; all linked findings must already be active, verification-passed, and routed to substance. In v0.4, `support_mappings` must cover every overall-assessment, strength, posture, upgrade, principal-concern, and convincingness statement with resolving claim, finding, and/or evidence IDs. Current strict full reviews resolve claim IDs only from anchored canonical claim families, never from a finding's self-declared links. Finding and evidence support is eligible only while the owning finding remains active and verification-passed; every evidence ID must name its reciprocal finding owner in the same mapping. A clean strength uses one or more precisely anchored canonical claims without adverse finding evidence. Each principal-concern rationale and upgrade mapping uses exactly that concern's linked active, verification-passed findings. These rules keep a dismissed concern, failed verification, or orphaned quotation from silently supporting the referee synthesis.
+Validate against `assets/synthesis.schema.json`. Record the overall assessment, specific strengths, review posture, posture rationale, upgrade conditions, convincingness, companion writing count, and principal concerns. When both target venue and tier are unspecified, use `not_assessed` for the publication posture. The reports then open with a technical verdict built from the principal concerns (their `decision_effect` and `repairability`), so set those two fields with care, and use `posture_rationale` to explain that verdict in terms of the paper instead of repeating it or explaining the missing venue. Accept is refused while a critical or major finding is open, and Reject is refused without a principal concern. A principal concern may group several findings with one root cause or several findings that jointly determine the posture. Every potentially dispositive finding must appear in a principal concern. Do not create a new concern during synthesis; all linked findings must already be active, verification-passed, and routed to substance. In v0.4, `support_mappings` must cover every overall-assessment, strength, posture, upgrade, principal-concern, and convincingness statement with resolving claim, finding, and/or evidence IDs. Current strict full reviews resolve claim IDs only from anchored canonical claim families, never from a finding's self-declared links. Finding and evidence support is eligible only while the owning finding remains active and verification-passed; every evidence ID must name its reciprocal finding owner in the same mapping. A clean strength uses one or more precisely anchored canonical claims without adverse finding evidence. Each principal-concern rationale and upgrade mapping uses exactly that concern's linked active, verification-passed findings. These rules keep a dismissed concern, failed verification, or orphaned quotation from silently supporting the referee synthesis.
 
 ## `report.md` — v0.3/v0.4 substance report
 
@@ -136,6 +136,8 @@ Use this structure:
 [A cohesive referee narrative: question, design/model, evidence, main answer, verified contribution, specific strengths, and bottom-line credibility judgment.]
 
 ## Recommendation and main grounds
+[Only when the recommendation is Not assessed: two generated sentences that say whether the main claim is supported and whether the paper needs rewording, new analysis, a new solution, or more.]
+
 **Recommendation**: [Reject / Weak R&R / Strong R&R / Accept / Not assessed]
 
 [Explain why the assessment follows, what is repairable, and what observable revision would change it.]
@@ -144,10 +146,12 @@ Use this structure:
 ### 1. [Principal concern title]
 <!-- principal_concern_id: PC-01 -->
 <!-- linked_finding_ids: LOGIC-01 -->
-[State the claim, evidence delivered, exact gap, decision consequence, repairability in plain language, and upgrade condition. Keep stable links in hidden metadata.]
+[State the claim, evidence delivered, exact gap, and decision consequence. The generator closes with what the repair takes, the upgrade condition, and "See Comments 1, 2 and 9." Keep stable links in hidden metadata.]
 
 ## Other major issues
-[Synthesize every posture-material finding not already grouped above without exposing internal IDs. The generator lists their IDs in the same hidden metadata.]
+- **Comment 7: [title].** [The one-sentence issue, not the Concern.]
+
+[Generated: first every posture-material finding not already grouped above, then every other critical or major comment, so the opening reaches all of them.]
 <!-- linked_finding_ids: LOGIC-02, EMP-01 -->
 
 ## Is the argument convincing?

@@ -3918,6 +3918,26 @@ def _collect_review_errors(
                 )
             active_by_id = {item.get("id"): item for item in active}
             raw_concerns = synthesis.get("principal_concerns")
+            if v4 and compare_wording:
+                open_major = [
+                    str(item.get("id")) for item in substance_active
+                    if item.get("severity") in {"critical", "major"}
+                ]
+                if synthesis.get("review_posture") == "accept" and open_major:
+                    errors.append(
+                        "synthesis recommends Accept while critical or major findings are open: "
+                        + ", ".join(open_major)
+                    )
+                if synthesis.get("review_posture") == "reject" and not raw_concerns:
+                    errors.append("synthesis recommends Reject but names no principal concern as its ground")
+                for item in substance_active:
+                    if (item.get("severity"), item.get("decision_role")) in {
+                        ("major", "polish"), ("info", "posture_material"),
+                    }:
+                        errors.append(
+                            f"finding {item.get('id')} is {item.get('severity')} but its decision_role is "
+                            f"{item.get('decision_role')}; change the one that is wrong"
+                        )
             concern_rows = [row for row in raw_concerns if isinstance(row, dict)] if isinstance(raw_concerns, list) else []
             concern_ids = [row.get("id") for row in concern_rows]
             if concern_ids != [f"PC-{index:02d}" for index in range(1, len(concern_ids) + 1)]:

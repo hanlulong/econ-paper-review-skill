@@ -839,6 +839,96 @@ def active_rows(ledger: dict[str, Any], channel: str) -> list[dict[str, Any]]:
     ))
 
 
+def comment_numbers(ledger: dict[str, Any]) -> dict[str, int]:
+    """The number that each substantive comment carries in the referee report."""
+    return {
+        str(row.get("id")): number
+        for number, row in enumerate(active_rows(ledger, "substance"), start=1)
+    }
+
+
+def comment_list(numbers: list[int]) -> str:
+    """Name comments in prose: "Comment 3", "Comments 1, 2 and 9"."""
+    values = [str(number) for number in sorted(set(numbers))]
+    if len(values) == 1:
+        return f"Comment {values[0]}"
+    return f"Comments {', '.join(values[:-1])} and {values[-1]}"
+
+
+# What a repair takes, from the lightest to the heaviest.
+REPAIR_SENTENCES = {
+    "claim_narrowing": "Rewording the claim would settle this.",
+    "within_current_design": "The paper can fix this within its present design.",
+    "additional_analysis": "This needs new analysis, and the result may change.",
+    "unclear": "It is not yet clear how this can be fixed.",
+    "new_evidence": "This needs evidence that the paper does not have.",
+    "redesign": "This needs a different design.",
+    "no_clear_fix": "There is no clear way to fix this in the present paper.",
+}
+_NEW_SOLUTION = re.compile(
+    r"\bnew solution\b|\bre-solv(?:e|ed|ing)\b|\bsolv(?:e|ed|ing) (?:it )?again\b"
+    r"|\bsolv(?:e|ed|ing) the (?:\w+ )?(?:model|transition|economy|equilibrium)\b",
+    re.IGNORECASE,
+)
+
+
+def repair_sentence(concern: dict[str, Any], context: str) -> str:
+    repairability = required_text(concern, "repairability", context)
+    if repairability not in REPAIR_SENTENCES:
+        raise ValueError(f"{context}.repairability has unsupported value {repairability!r}")
+    return REPAIR_SENTENCES[repairability]
+
+
+def unlisted_major_rows(ledger: dict[str, Any], synthesis: dict[str, Any]) -> list[dict[str, Any]]:
+    """Critical and major comments that no part of the synthesis names."""
+    named = set(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
+    for concern in synthesis.get("principal_concerns") or []:
+        if isinstance(concern, dict):
+            named.update(concern.get("finding_ids") or [])
+    return [
+        row for row in active_rows(ledger, "substance")
+        if row.get("severity") in {"critical", "major"} and row.get("id") not in named
+    ]
+
+
+def technical_verdict(ledger: dict[str, Any], synthesis: dict[str, Any]) -> tuple[str, str]:
+    """Say whether the main claim holds and what the paper needs, in two sentences.
+
+    A review for no named journal records "Not assessed" as its recommendation.
+    The author still needs the answer, and the principal concerns hold it.
+    """
+    raw_concerns = synthesis.get("principal_concerns")
+    if not isinstance(raw_concerns, list):
+        return "", ""
+    concerns = [row for row in raw_concerns if isinstance(row, dict)]
+    if not concerns:
+        major = synthesis.get("other_major_finding_ids") or unlisted_major_rows(ledger, synthesis)
+        return (
+            "Nothing in this review overturns the main claim.",
+            "The major comments still call for changes." if major else "The comments ask for smaller corrections.",
+        )
+    decisive = [row for row in concerns if row.get("decision_effect") == "potentially_dispositive"]
+    verdict = "The main claim is not yet supported." if decisive else "The main claim is not yet fully supported."
+    decisive = decisive or concerns
+    order = list(REPAIR_SENTENCES)
+    needed = max(
+        (str(row.get("repairability")) for row in decisive),
+        key=lambda value: order.index(value) if value in order else -1,
+    )
+    concern_words = "main concern" if len(decisive) == 1 else "main concerns"
+    text = " ".join(f"{row.get('rationale')} {row.get('upgrade_condition')}" for row in decisive)
+    new_work = "a new solution of its model" if _NEW_SOLUTION.search(text) else "new analysis"
+    return verdict, {
+        "claim_narrowing": f"Rewording the claim would settle the {concern_words}.",
+        "within_current_design": f"The paper can fix the {concern_words} within its present design.",
+        "additional_analysis": f"The paper needs {new_work}, not only rewording, and the result may change.",
+        "unclear": f"It is not yet clear how the {concern_words} can be fixed.",
+        "new_evidence": "The paper needs new evidence or a narrower claim.",
+        "redesign": "The paper needs a different design or a narrower claim.",
+        "no_clear_fix": f"There is no clear way to fix the {concern_words} in the present paper.",
+    }.get(needed, "")
+
+
 def canonical_manifest(
     review_dir: Path,
     ledger: dict[str, Any],
@@ -1058,6 +1148,10 @@ def render_landing_page(
     lines = [
         "# Start here: paper review",
         "",
+        *(
+            [" ".join(technical_verdict(ledger, synthesis)).strip(), ""]
+            if posture_key == "not_assessed" else []
+        ),
         f"**Recommendation:** {POSTURE[posture_key]}",
         "",
         "The Markdown reports and revision plan contain the full review; the local Review Desk is optional.",
@@ -1070,7 +1164,7 @@ def render_landing_page(
     ]
     lines.extend(["", "## Highest-priority concerns", ""])
     if not concerns:
-        lines.append("No verified issue currently meets the principal-concern threshold.")
+        lines.append("No issue found in this review would prevent publication by itself.")
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
         if not isinstance(concern, dict):
@@ -1078,18 +1172,15 @@ def render_landing_page(
         title = required_text(concern, "title", context)
         required_text(concern, "rationale", context)
         string_list(concern, "finding_ids", context)
-        repairability = humanize(required_text(concern, "repairability", context))
         lines.append(
-            f"{index}. [{title}](report.md#{markdown_anchor(index, title)}) — revision path: {repairability}."
+            f"{index}. [{title}](report.md#{markdown_anchor(index, title)}). {repair_sentence(concern, context)}"
         )
-    other_major = synthesis.get("other_major_finding_ids")
-    if not isinstance(other_major, list):
-        raise ValueError("synthesis.json.other_major_finding_ids must be an array")
+    other_major = (
+        len(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
+        + len(unlisted_major_rows(ledger, synthesis))
+    )
     if other_major:
-        lines.extend([
-            "",
-            f"The referee report also identifies {len(other_major)} other important issue{'s' if len(other_major) != 1 else ''}.",
-        ])
+        lines.extend(["", f"The referee report also lists {counted(other_major, 'other major issue')}."])
 
     figures = required_text(boundary, "figures", "run.json.assessment_boundary")
     equations = required_text(boundary, "equations", "run.json.assessment_boundary")
@@ -1621,6 +1712,10 @@ def render_report(
         "",
         "## Recommendation and main grounds",
         "",
+        *(
+            [" ".join(technical_verdict(ledger, synthesis)).strip(), ""]
+            if posture_key == "not_assessed" else []
+        ),
         f"**Recommendation**: {POSTURE[posture_key]}",
         "",
         posture_rationale,
@@ -1633,7 +1728,8 @@ def render_report(
     if not isinstance(concerns, list):
         raise ValueError("synthesis.json.principal_concerns must be an array")
     if not concerns:
-        lines.extend(["No verified issue currently meets the threshold for a principal publication concern.", ""])
+        lines.extend(["No issue found in this review would prevent publication by itself.", ""])
+    numbers = comment_numbers(ledger)
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
         if not isinstance(concern, dict):
@@ -1645,8 +1741,13 @@ def render_report(
         for finding_id in finding_ids:
             if finding_id not in by_id:
                 raise ValueError(f"{context}.finding_ids references unknown finding {finding_id}")
-        repairability = required_text(concern, "repairability", context)
         upgrade_condition = required_text(concern, "upgrade_condition", context)
+        closing = [
+            repair_sentence(concern, context),
+            f"What would change the assessment: {_sentence(upgrade_condition)}",
+        ]
+        if linked := [numbers[finding_id] for finding_id in finding_ids if finding_id in numbers]:
+            closing.append(f"See {comment_list(linked)}.")
         lines.extend([
             f"### {index}. {concern_title}",
             f"<!-- principal_concern_id: {concern_id} -->",
@@ -1654,36 +1755,41 @@ def render_report(
             "",
             rationale,
             "",
-            {
-                "within_current_design": "This can be corrected within the current design.",
-                "claim_narrowing": "This can be addressed by narrowing the affected claim.",
-                "additional_analysis": "This requires additional analysis using the current evidence base.",
-                "new_evidence": "Resolving this fully requires new evidence.",
-                "redesign": "Resolving this fully requires a redesign.",
-                "unclear": "The feasible revision path is not yet clear.",
-                "no_clear_fix": "No credible correction is currently apparent.",
-            }[repairability],
-            "",
-            f"What would change the assessment: {upgrade_condition}",
+            " ".join(closing),
             "",
         ])
     lines.extend(["## Other major issues", ""])
-    other_ids = string_list(synthesis, "other_major_finding_ids", "synthesis.json")
-    if other_ids:
-        for finding_id in other_ids:
-            row = by_id.get(finding_id)
-            if row is None:
-                raise ValueError(f"synthesis.json.other_major_finding_ids references unknown finding {finding_id}")
-            context = finding_context(row)
-            title = optional_text(row, "title", context) or required_text(row, "issue", context)
-            why_it_matters = required_text(row, "why_it_matters", context)
-            lines.append(f"- **{title}:** {why_it_matters}")
-        # The same hidden marker the principal concerns use: the validator reads
-        # the IDs from it and Review Desk turns it into jump buttons. One marker
-        # after the list keeps the bullets a single list in the PDF.
-        lines.extend(["", f"<!-- linked_finding_ids: {', '.join(other_ids)} -->"])
-    else:
-        lines.append("No other major substantive issues were identified.")
+    other_rows: list[dict[str, Any]] = []
+    for finding_id in string_list(synthesis, "other_major_finding_ids", "synthesis.json"):
+        if finding_id not in by_id:
+            raise ValueError(f"synthesis.json.other_major_finding_ids references unknown finding {finding_id}")
+        other_rows.append(by_id[finding_id])
+    unlisted = unlisted_major_rows(ledger, synthesis)
+
+    def issue_line(row: dict[str, Any]) -> str:
+        context = finding_context(row)
+        issue = _sentence(required_text(row, "issue", context))
+        title = optional_text(row, "title", context).rstrip(".")
+        number = numbers.get(str(row.get("id")))
+        lead = ": ".join(part for part in (f"Comment {number}" if number else "", title) if part)
+        return f"- **{lead}.** {issue}" if lead else f"- {issue}"
+
+    lines.extend(issue_line(row) for row in other_rows)
+    if not other_rows:
+        lines.append("No other issue is likely to change the overall assessment.")
+    if unlisted:
+        lines.extend([
+            "",
+            "These major comments also need a response, but none is likely to change the assessment by itself:"
+            if other_rows else "These major comments still need a response:",
+            "",
+            *(issue_line(row) for row in unlisted),
+        ])
+    # The same hidden marker the principal concerns use: the validator reads
+    # the IDs from it and Review Desk turns it into jump buttons. One marker
+    # after the lists keeps the bullets a single list in the PDF.
+    if listed := [str(row.get("id")) for row in other_rows + unlisted]:
+        lines.extend(["", f"<!-- linked_finding_ids: {', '.join(listed)} -->"])
     lines.extend([
         "",
         "## Is the argument convincing?",

@@ -452,9 +452,28 @@ def wording_notes(review_dir: Path) -> list[str]:
                 f"\"it shows X; it does not show Y\" ({', '.join(refrain)}); keep it only where "
                 "the limit changes what the author should do"
             )
+        notes.extend(posture_notes(
+            load_object(review_dir / "run.json"), load_object(review_dir / "synthesis.json"),
+        ))
     except (AttributeError, OSError, TypeError, ValueError):
         pass  # The preflight errors name what cannot be read.
     return notes
+
+
+def posture_notes(run: dict[str, Any], synthesis: dict[str, Any]) -> list[str]:
+    """Point to a recommendation that its own grounds may not support."""
+
+    posture = synthesis.get("review_posture")
+    repairs = {row.get("repairability") for row in synthesis.get("principal_concerns") or []}
+    if posture == "reject" and repairs and repairs <= {"within_current_design", "claim_narrowing"}:
+        return [
+            "synthesis recommends Reject, but every principal concern can be repaired within the paper; "
+            "state in posture_rationale which ground for Reject applies, or recommend a revision"
+        ]
+    venue = (run.get("target") or {}).get("venue")
+    if posture == "not_assessed" and isinstance(venue, str) and venue.strip():
+        return [f"the review names {venue.strip()} as its target but records no recommendation; say why, or give one"]
+    return []
 
 
 def tex_errors(review_dir: Path, renderer: str) -> list[str]:
