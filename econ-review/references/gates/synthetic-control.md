@@ -17,17 +17,17 @@ Record:
 - the fit before treatment, in the units of the outcome;
 - the version of the estimator and the method of inference.
 
-If a material fact is missing from the weights table, path plot, and appendix, classify the judgment `inconclusive_from_text`.
+If a material fact is missing from the tables, plots, and appendix, classify the judgment `inconclusive_from_text`.
 
 ## Conditional checks
 
 ### SC-01 — Fit before treatment
 
-**Trigger:** every design in this lens. Compare the gap before treatment with the estimated effect and with the normal movement of the outcome. The authors of the method advise against using it when the fit is poor. With imperfect fit the estimate is generally biased if treatment is related to unobserved factors, even with a long earlier period. A close fit over a short earlier period is weak evidence too: with few periods, noisy outcomes, or many donors, the weights can match noise. Look for the plot, a fit statistic, the gaps in the last periods before treatment, which an average can hide, and a check on earlier periods that were left out of the fitting. Even a perfect fit cannot separate the policy from another event that hit only the treated unit at the same time; look for one, and raise this only if you can name it. Repairs: that check, a demeaned or augmented version beside the original, or a narrower claim.
+**Trigger:** every design in this lens. Compare the gap before treatment with the estimated effect and with the normal movement of the outcome. The authors of the method advise against using it when the fit is poor. With imperfect fit the estimate is generally biased if treatment is related to unobserved factors, even with a long earlier period. A close fit over a short earlier period is weak evidence too: with few periods, noisy outcomes, or many donors, the weights can match noise. Look for the plot, a fit statistic, the gaps in the last periods before treatment, which an average can hide, and a check on earlier periods left out of the fitting. Repairs: that check, a demeaned or augmented version beside the original, or a narrower claim. Even a perfect fit cannot separate the policy from another event that hit the treated unit, but not its donors, at the same time; raise this only if you can name one.
 
 ### SC-02 — Who is in the donor pool
 
-**Trigger:** every design in this lens. Donors should not have adopted a similar policy, had large shocks of their own, or been affected by the treated unit's policy, for example by losing firms or workers to it. Look for the rule used to choose them, the events in the donors with the most weight, and any flows between them and the treated unit that the paper reports. With the weights held fixed, the error is minus the donor's weight times its response: with a positive weight, a policy that hurts a donor makes a gain look larger and a loss look smaller; a negative weight reverses this. State the direction, count only the change from earlier flows, and keep the comment conditional if the donor's response is not shown. Repairs: drop doubtful donors, and show the estimate and the fit leaving out each weighted donor in turn. If the estimate moves and the fit does not, ask what happened in that donor; if the fit worsens, show both estimates.
+**Trigger:** every design in this lens. Donors should not have adopted a similar policy, had large shocks of their own, or been affected by the treated unit's policy, for example by losing firms or workers to it. Look for the rule used to choose them, the events in the donors with the most weight, and any flows between them and the treated unit that the paper reports. With weights held fixed, the error is minus the donor's weight times its response: with a positive weight, a policy that hurts a donor makes a gain look larger and a loss look smaller; a negative weight reverses this. State the direction, count only the change from earlier flows, and keep the comment conditional if the donor's response is not shown. Repairs: drop doubtful donors, and show the estimate and the fit leaving out each weighted donor in turn. If the estimate moves and the fit does not, ask what happened in that donor; if the fit worsens, show both estimates.
 
 ### SC-03 — A plausible average, not only a matching one
 
@@ -35,17 +35,17 @@ If a material fact is missing from the weights table, path plot, and appendix, c
 
 ### SC-04 — Choices that could move the result
 
-**Trigger:** the matched variables, earlier outcomes, or sample are chosen without a stated reason. Trying many combinations makes a significant result easy to find. Look for a small set of reasonable alternatives and whether the conclusion holds across them. One choice has a cost either way. Matching on many earlier outcomes leaves less room for searching, but matching on all of them, with the usual variable weights chosen from the data, gives the other matched variables no practical weight. Raise the second point only if the paper did this and matched on other variables too.
+**Trigger:** the matched variables, earlier outcomes, or sample are chosen without a stated reason. Trying many combinations makes a significant result easy to find. Look for a small set of reasonable alternatives and whether the conclusion holds across them. One choice has a cost either way. Matching on many earlier outcomes leaves less room for searching, but matching on all of them, with variable weights set by regression or the fit to those outcomes, gives the other matched variables no practical weight. Raise the second point only if the paper did this and matched on other variables too.
 
 ### SC-05 — What placebo inference can show
 
 **Trigger:** the paper reports a p-value, rank, or interval from placebo estimates. The usual procedure applies the method to each donor, computes one statistic per unit, such as the average effect or the ratio of error after treatment to error before, and ranks the treated unit. Check three things.
 
-- *The count.* With one of N units treated, the smallest possible p-value is 1/N, so fewer than 20 units cannot reach 5 percent. With several treated, count the possible sets: two of ten make 45. Periods do not add units: 10 donors over 20 quarters give 10 placebos, not 200, and the treated unit's average must not be ranked against single quarters of the donors. A leave-two-out test can print a value below 1/N. Its proven limit on false positives at such levels is still 1/N, although the rate in its authors' simulations was lower. The value is suggestive, not exact; ask for that wording, not for another test.
+- *The count.* With one of N units treated, the smallest possible p-value is 1/N, so fewer than 20 units cannot reach 5 percent. With several treated at once, count the possible sets: two of ten make 45. Periods do not add units: 10 donors over 20 quarters give 10 placebos, not 200, and the treated unit's average must not be ranked against single quarters of the donors. A leave-two-out test can print a value below 1/N. Its proven limit on false positives at such levels is still 1/N, although the rate in its authors' simulations was lower. The value is suggestive, not exact; ask for that wording, not for another test.
 - *Donors that fit poorly.* When raw gaps are ranked, dropping these donors is common, and keeping them all is cautious if the treated unit fits better than they do. The ratio also handles them, but an unusually close fit before treatment then makes the treated unit look more extreme.
-- *The wording.* The p-value is exact, as a test of no effect at all, when every unit was equally likely to be treated and would have gone through the same steps. Dropping donors by the treated unit's fit breaks the second condition. Equal chances are rare, so the rank is usually a comparison with a benchmark, and econometricians disagree on how far to trust it.
+- *The wording.* The p-value is exact, as a test of no effect at all, when every unit was equally likely to be treated and the same estimates would be ranked whichever one was. Dropping donors by the treated unit's fit breaks the second condition. Equal chances are rare, so the rank is usually a comparison with a benchmark, and econometricians disagree on how far to trust it.
 
-Repairs: report the rank and number of units, describe the result as unusual relative to the donors, or add inference based on variation over time. The last needs errors that behave the same way before and after treatment, and many more periods before it than after.
+Repairs: report the rank and number of units, describe the result as unusual relative to the donors, or add inference based on variation over time. The last needs errors that behave alike before and after treatment, and many more periods before it than after.
 
 ### SC-06 — Timing and a short period after treatment
 
@@ -57,7 +57,7 @@ Repairs: report the rank and number of units, describe the result as unusual rel
 
 - *Synthetic difference-in-differences* also weights periods and removes fixed differences between units. Its bootstrap and jackknife errors are designed for many treated units, and the jackknife is undefined with one. The placebo alternative relies on treated and control units being equally noisy. Check that the method fits the number of treated units.
 - *Augmented synthetic control* corrects remaining gaps with an outcome model and may use negative weights, which extrapolate beyond the donors. Ask how far the corrected and uncorrected estimates differ.
-- *Several adoption dates:* a good average fit can hide poor fits for single units, and the reverse. Look for both. A later adopter is a valid donor only until it adopts or people there react.
+- *Several adoption dates:* a good average fit can hide poor fits for single units, and the reverse. Look for both. A later adopter can be a donor only until people there adopt or react.
 
 ## Do not overclaim
 
