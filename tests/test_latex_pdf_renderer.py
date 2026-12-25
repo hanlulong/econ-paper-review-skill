@@ -177,6 +177,117 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         self.assertIn(r"finding\_id", rendered)
 
 
+    def test_significance_stars_are_text_and_never_emphasis(self) -> None:
+        for text in (
+            "0.031*** (0.010) in column 1 and 0.012*** (0.004) in column 2",
+            "0.12** for men but 0.05** for women; 0.004* and 0.034*, both marginal",
+            "*** p<0.01, ** p<0.05, * p<0.1",
+            "***p<0.01, **p<0.05, *p<0.1",
+            "*, **, and *** mark the 10, 5, and 1 percent levels",
+            "The optimum q* exceeds p* by 2pp** or [0.1]**",
+        ):
+            for quoted in (False, True):
+                with self.subTest(text=text, quoted=quoted):
+                    self.assertEqual(MODULE.render_inline(text, quoted=quoted), text)
+        self.assertEqual(
+            MODULE.render_inline(r"$\beta$***, $\gamma$*** and $q^*$, $p^*$"),
+            r"$\beta$***, $\gamma$*** and $q^*$, $p^*$",
+        )
+        self.assertEqual(
+            MODULE.render_inline("**The 0.12** for men and 0.05** for women differ.** Say why."),
+            r"\textbf{The 0.12** for men and 0.05** for women differ.} Say why.",
+        )
+        self.assertEqual(
+            MODULE.render_inline("**Table 2** reports *one* 0.12** and **bold *italic***."),
+            r"\textbf{Table 2} reports \emph{one} 0.12** and \textbf{bold \emph{italic}}.",
+        )
+        self.assertEqual(MODULE.render_inline("结果**显著**为0.03***"), r"结果\textbf{显著}为0.03***")
+        # A quotation keeps the author's marks when their meaning is unclear.
+        note = "**p<0.05; the estimate is 0.03** (0.01)"
+        self.assertEqual(MODULE.render_inline(note, quoted=True), note)
+
+    def test_text_after_a_less_than_sign_survives(self) -> None:
+        rendered = MODULE.markdown_to_latex(
+            "Pairs $\\sum_{i<j} w_{ij}$ count once. **The core sentence.**\n\n"
+            "> The treatment is assigned at the cutoff.\n\n"
+            "It sets p<c in the text and p>c in the code, with a<b>c.\n\n"
+            "```\nif a <b> c\n```\n"
+        )
+
+        self.assertIn(r"Pairs $\sum_{i<j} w_{ij}$ count once. \textbf{The core sentence.}", rendered)
+        self.assertIn("The treatment is assigned at the cutoff.", rendered)
+        self.assertIn("It sets p<c in the text and p>c in the code, with a<b>c.", rendered)
+        self.assertIn("if a <b> c", rendered)
+
+    def test_only_real_html_tags_are_removed_from_prose(self) -> None:
+        rendered = MODULE.markdown_to_latex(
+            '<details open="open">\n<summary>More</summary>\n\n'
+            'A <span class="x">plain</span> <b>line</b><br>break, code `<b>`.\n</details>\n'
+        )
+
+        self.assertIn(r"More\par", rendered)
+        self.assertIn(r"A plain line break, code \texttt{<b>}.\par", rendered)
+        self.assertNotIn("details", rendered)
+        self.assertNotIn("span", rendered)
+
+    def test_money_is_not_math(self) -> None:
+        self.assertEqual(
+            MODULE.render_inline("between $20,000-$30,000, or $5 million ($x$ percent)"),
+            r"between \$20,000-\$30,000, or \$5 million ($x$ percent)",
+        )
+        # A lone sign set as math before a number is not a price.
+        self.assertEqual(MODULE.render_inline("$-$0.8 and $<$0.05"), "$-$0.8 and $<$0.05")
+
+    def test_links_keep_their_address_and_other_brackets_stay_text(self) -> None:
+        doi = "https://doi.org/10.1016/S0304-3932(02)00116-7"
+        self.assertEqual(
+            MODULE.render_inline(rf"**Smets (2003), [A \[new\] model](<{doi}>), JME.** Text"),
+            rf"\textbf{{Smets (2003), \href{{{doi}}}{{A [new] model}}, JME.}} Text",
+        )
+        self.assertEqual(
+            MODULE.render_inline(f"[comparator 1]({doi}); next"), rf"\href{{{doi}}}{{comparator 1}}; next"
+        )
+        for text in (f"See <{doi}>.", f"See {doi}."):
+            with self.subTest(text=text):
+                rendered = MODULE.render_inline(text)
+                self.assertIn(rf"\href{{{doi}}}", rendered)
+                self.assertIn("3932(02)00116", rendered)
+        self.assertIn(r"/a\_b?x=1\&y=2\#s\_1}", MODULE.render_inline("https://x.org/a_b?x=1&y=2#s_1"))
+        self.assertIn(r"x.org/\string~han}", MODULE.render_inline("[page](https://x.org/~han)"))
+        self.assertEqual(MODULE.render_inline(f"[{doi}]({doi})").count(r"\href"), 1)
+        self.assertEqual(MODULE.render_inline("[Referee report](report.md#a)"), "Referee report")
+        interval = "The interval [0.01, 0.05](see Table 3) excludes zero"
+        self.assertEqual(MODULE.render_inline(interval), interval)
+
+    def test_quotations_print_plain_text_math_as_written(self) -> None:
+        literal = r"B\_\{t+1\}=B\_t+G\_t-T\_t"
+        block = MODULE.markdown_to_latex("> B_{t+1}=B_t+G_t-T_t, where $r_t$ is a rate\n")
+        self.assertIn(literal + ", where $r_t$ is a rate", block)
+        copyedit = MODULE.render_inline(
+            "Replace “B_{t+1}=B_t+G_t-T_t” with “$B_{t+1}=B_t$”, as B_{t+1} is a stock"
+        )
+        self.assertIn(f"Replace “{literal}” with “$B_{{t+1}}=B_t$”", copyedit)
+        self.assertIn("as $B_{t+1}$ is a stock", copyedit)
+        self.assertIn(literal, MODULE.render_inline('The text says "B_{t+1}=B_t+G_t-T_t" here'))
+        self.assertIn(
+            r"$\displaystyle Y_t=C_t$", MODULE.markdown_to_latex("> \\[Y_t=C_t\\]\n")
+        )
+        # The fonts would otherwise turn both sides of this correction into
+        # the same dash, and ``<<`` into a quotation mark.
+        self.assertIn(
+            r"“1990-{\kern0pt}-2000” with “1990–2000”",
+            MODULE.render_inline("Replace “1990--2000” with “1990–2000”"),
+        )
+        self.assertEqual(MODULE.render_inline("p<<0.01"), r"p<{\kern0pt}<0.01")
+
+    def test_escaped_pipe_in_a_table_cell_is_a_plain_pipe(self) -> None:
+        rendered = MODULE.markdown_to_latex(
+            "| Object | Form |\n|---|---|\n| Posterior | P(A\\|B) and $P(A\\|B)$ |\n"
+        )
+
+        self.assertIn("Posterior & P(A|B) and $P(A|B)$", rendered)
+
+
 class LatexSourceContractTests(unittest.TestCase):
     def source(self, markdown: str, *, role: str = "referee_report", title: str = "Referee report", page_size: str = "letter") -> str:
         return MODULE.build_latex_source(
@@ -337,6 +448,15 @@ class LatexSourceContractTests(unittest.TestCase):
         self.assertNotIn(r"\begin{longtable}", rendered)
         self.assertIn(r"{\sffamily\bfseries\color{ReviewInk} Abstract}", rendered)
         self.assertIn(r"\textbf{Direction.} Add benchmark", rendered)
+
+    def test_variants_column_prints_each_wording_as_written(self) -> None:
+        rendered = MODULE.markdown_to_latex(
+            "| Object | Status | Preferred form | Variants checked | Locations checked |\n"
+            "|---|---|---|---|---|\n"
+            "| Debt | issue | $B_t$ | B_t; $B_t$ | Section 2 |\n"
+        )
+
+        self.assertIn(r"\textbf{Variants checked.} B\_t; $B_t$\par", rendered)
 
 
 class LatexToolchainAndProfileTests(unittest.TestCase):
@@ -603,6 +723,37 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
                 self.assertIn("END", segments[1::2], log[-2000:])
                 self.assertEqual(failures, {})
                 self.assertEqual(completed.returncode, 0, log[-2000:])
+
+    def test_stars_links_and_quotations_reach_the_printed_page(self) -> None:
+        doi = "https://doi.org/10.1016/S0304-3932(02)00116-7"
+        home = "https://example.org/~han/a_b?x=1&y=2#s_1"
+        report = document(
+            "# Referee report\n\n## Assessment\n\n"
+            "We see 0.031*** (0.010) and 0.012*** (0.004) if p<c, not p>c, at 5% & $20,000-$30,000.\n\n"
+            f"**Smets (2003), [A model](<{doi}>).** See <{home}>.\n\n"
+            "> B_{t+1}=B_t in 1990--2000 at p<<0.01 is \"exact\"\n"
+        )
+        result = MODULE.render_review_pdf(
+            paper_title=PAPER_TITLE,
+            assessment_date=ASSESSMENT_DATE,
+            documents=[report],
+            renderer="lualatex",
+            timeout=90,
+        )
+        reader = PdfReader(io.BytesIO(result.pdf_bytes))
+        text = " ".join(" ".join((page.extract_text() or "") for page in reader.pages).split())
+        for expected in (
+            "0.031*** (0.010) and 0.012*** (0.004) if p<c, not p>c, at 5% & $20,000-$30,000.",
+            'B_{t+1}=B_t in 1990--2000 at p<<0.01 is "exact"',
+        ):
+            self.assertIn(expected, text)
+        addresses = [
+            annotation.get_object()["/A"]["/URI"]
+            for page in reader.pages
+            for annotation in page.get("/Annots") or []
+            if "/URI" in annotation.get_object().get("/A", {})
+        ]
+        self.assertEqual(addresses, [doi, home])
 
     def test_priority_heading_and_complete_first_action_share_a_page(self) -> None:
         priority_sentinel = "PRIORITYSENTINEL"

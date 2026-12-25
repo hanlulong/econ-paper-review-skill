@@ -155,7 +155,7 @@ class GeneratePdfReportTests(unittest.TestCase):
                 "Detailed Editing Comments (1)", "Revision plan",
                 "Overall assessment", "Recommendation and main grounds",
                 "Editing assessment", "Highest-return editing revisions",
-                "How to use this plan", "P0 - essential before submission",
+                "How to use this plan", "P0 — essential before submission",
             ):
                 self.assertIn(destination, contents)
 
@@ -427,6 +427,43 @@ class GeneratePdfReportTests(unittest.TestCase):
             self.assertIn("An authenticated source transcription.", text)
             self.assertNotIn("[Reviewer observation]", text)
             self.assertNotIn("[Rendered transcription]", text)
+
+    def test_stars_links_and_quotations_survive_in_the_reportlab_pdf(self) -> None:
+        doi = "https://doi.org/10.1016/S0304-3932(02)00116-7"
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.copy_fixture(temporary)
+            report = target / "report.md"
+            report.write_text(
+                report.read_text(encoding="utf-8")
+                + "\n\n## Rendering check\n\n"
+                + "We see 0.031*** (0.010) and 0.012*** (0.004) if p<c, not p>c, at 5% & $20,000-$30,000.\n\n"
+                + "Then 0.12** for men but 0.05** for women, with $q^*$ and $p^*$.\n\n"
+                + f"**Smets (2003), [A \\[new\\] model](<{doi}>).** See [comparator 1]({doi}).\n\n"
+                + "> B_{t+1}=B_t; *** p<0.01, ** p<0.05, * p<0.1\n\n"
+                + "Replace “1990-2000” with “1990–2000”.\n\n"
+                + "| Object | Form |\n|---|---|\n| Posterior | P(A\\|B) |\n",
+                encoding="utf-8",
+            )
+            output = Path(temporary) / "hard.pdf"
+            output.write_bytes(MODULE.build_pdf(target, output, page_size="letter", font_dir=None))
+            reader = PdfReader(output)
+        text = " ".join(" ".join((page.extract_text() or "") for page in reader.pages).split())
+        for expected in (
+            "0.031*** (0.010) and 0.012*** (0.004) if p<c, not p>c, at 5% & $20,000-$30,000.",
+            "0.12** for men but 0.05** for women, with $q^*$ and $p^*$.",
+            "A [new] model",
+            "B_{t+1}=B_t; *** p<0.01, ** p<0.05, * p<0.1",
+            "“1990-2000” with “1990–2000”",
+            "P(A|B)",
+        ):
+            self.assertIn(expected, text)
+        addresses = {
+            annotation.get_object()["/A"]["/URI"]
+            for page in reader.pages
+            for annotation in page.get("/Annots") or []
+            if "/URI" in annotation.get_object().get("/A", {})
+        }
+        self.assertEqual(addresses, {doi})
 
     def test_cover_omits_internal_mode_audience_and_recommendation_cards(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

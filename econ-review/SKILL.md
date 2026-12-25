@@ -136,7 +136,7 @@ Write each comment so an author can understand it without consulting the audit f
 
 Verify every evidence item, locator, omission scope, direction, magnitude, fairness result, repair, and cross-artifact link. Run a cold-reader and tone pass. Remove overstatement, motive attribution, generic boilerplate, infeasible demands, and style preferences without reader or publication value.
 
-Use explicit Markdown math delimiters in reviewer-authored prose. Preserve source evidence exactly even when an older extraction contains bare TeX-style symbols; presentation layers may normalize only unambiguous legacy symbols without changing canonical evidence.
+Use explicit Markdown math delimiters in reviewer-authored prose. Preserve source evidence exactly, including bare TeX-style symbols: the PDF prints a quotation as written and typesets only the math that the source delimits.
 
 For a declared prior round, preserve the validated handoff files under `evidence/prior-round/` and create the reviewer-owned `evidence/round-reconciliation.json` described in [revision-cycle.md](references/revision-cycle.md). Adjudicate every prior plan row from the revised manuscript and current evidence before classifying current findings as successors or new. If one current finding consolidates multiple superseded prior concerns, declare the exact ownership once in `successor_consolidations`; never create an ambiguous repeated successor. Do not infer resolution from the implementation agent's status, and do not copy user notes or agent prose into reviewer-authored ledger fields.
 
