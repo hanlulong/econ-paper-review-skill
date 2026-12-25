@@ -99,10 +99,13 @@ separately from the PDF doctor. Omit the flag when Review Desk is not wanted. Se
 
 The default `--semantic-backend auto` uses Docling only when its command and required model artifacts are already available; it does not download models unless `--allow-model-downloads` is supplied. Review the code and model licenses before enabling downloads in a distributed product. See `THIRD_PARTY_NOTICES.md` and `econ-review/references/pdf-backends.md` before adding, invoking, or distributing another conversion backend.
 
+Install them into the managed runtime, because reviews run every script with that interpreter. Packages in another Python are not seen.
+
 ```bash
-python3 -m pip install -r econ-review/requirements-docling.txt     # optional local semantic structure
-python3 -m pip install -r econ-review/requirements-markitdown.txt  # optional local comparison only
-python3 -m pip install -r econ-review/requirements-mathpix.txt     # hosted premium adapter (server-side only)
+REVIEW_PYTHON="$(python3 econ-review/scripts/setup_econ_review.py --runtime-path)"
+"$REVIEW_PYTHON" -m pip install -r econ-review/requirements-docling.txt     # optional local semantic structure
+"$REVIEW_PYTHON" -m pip install -r econ-review/requirements-markitdown.txt  # optional local comparison only
+"$REVIEW_PYTHON" -m pip install -r econ-review/requirements-mathpix.txt     # hosted premium adapter (server-side only)
 ```
 
 Hosted deployments may request a Mathpix proposal, but only after the user authorizes that specific manuscript upload and acknowledges the provider's retention policy. Credentials must come from server-side environment variables, never browser code or review artifacts:
@@ -110,7 +113,7 @@ Hosted deployments may request a Mathpix proposal, but only after the user autho
 ```bash
 export MATHPIX_APP_ID='...'
 export MATHPIX_APP_KEY='...'
-python3 econ-review/scripts/pdf_ingestion.py ingest manuscript.pdf review \
+"$REVIEW_PYTHON" econ-review/scripts/pdf_ingestion.py ingest manuscript.pdf review/supporting \
   --review-id REVIEW-ID --source-id SRC-01 --mathpix \
   --authorize-external-upload mathpix --accept-mathpix-retention
 ```
@@ -225,8 +228,20 @@ The source-inventory proposer may run immediately after the source manifest, bef
 create, the result marks it `planned`, and `coverage_unit_anchor_ids_to_add` lists
 the exact granular and scope anchors that unit must receive. If coverage already
 exists, the helper fails unless that unit exists and belongs to the selected source.
+The source-binding proposer also runs before `coverage.json` exists; it then treats
+each document source as one planned unit.
 
 Inspect every proposal against the retained source. Create a narrower anchor when a proposed span is broader than the quoted text, and record checked absence only after searching the complete declared scope.
+
+### Example packages
+
+`econ-review/assets/examples/quick` and `econ-review/assets/examples/full` are the
+packages a reviewing agent copies from. They hold only hand-written files, in the
+state just before finalization, and began as a copy of `tests/fixtures/valid-review`
+with one richer finding. `tests/test_written_instructions.py` finalizes both, so a
+new required field or a new validator rule fails there until the examples show it.
+Edit them by hand, keep their text free of audit vocabulary, and update the anchor
+offsets and hashes if you change `sources/paper.md`.
 
 ## Review Desk (development)
 
@@ -283,7 +298,7 @@ bash -n scripts/install.sh
 
 ## Benchmark harness
 
-A public-safe six-family synthetic benchmark supplies rubric-only manuscripts for testing core routing, connective issue recall, and clean false-positive traps; additional contract tests cover the newer conditional lenses. Review outputs are not shipped, so a clean checkout reports every case as `not_run` until those packages are generated. The harness is not evidence of superiority; strict end-to-end review results must be reported before making comparative quality claims.
+A public-safe six-family synthetic benchmark supplies rubric-only manuscripts for testing which audits a review runs. It also lists the comments whose words match a seeded problem or a clean trap, as a reading aid that never decides a pass; additional contract tests cover the newer conditional lenses. Review outputs are not shipped, so a clean checkout reports every case as `not_run` until those packages are generated. The harness is not evidence of superiority; strict end-to-end review results must be reported before making comparative quality claims.
 
 ## Release process
 

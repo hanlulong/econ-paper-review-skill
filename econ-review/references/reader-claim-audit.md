@@ -21,7 +21,7 @@ For the title, abstract, introduction, each substantive section, and conclusion,
 - the evidence or formal result that is supposed to make the takeaway convincing;
 - any question a reasonable reader must answer by searching elsewhere in the paper.
 
-Mark `clear` when the passage is understandable and supported. Do not manufacture a comment merely because a sentence could be written differently.
+Mark `clear_and_convincing` when the passage is understandable and supported, and `clear_but_provisional` when it is understandable but its support is not yet complete. Do not manufacture a comment merely because a sentence could be written differently.
 
 ## 2. Build the cross-section claim ledger
 

@@ -95,7 +95,8 @@ if [ "$SETUP_REQUESTED" -eq 1 ]; then
   select_python || fail "Python 3.10 or newer is required; on macOS, install Python 3.13 or 3.14 from https://www.python.org/downloads/macos/ or run 'brew install python@3.12' or 'uv python install 3.12', then rerun this script"
   [ -n "$REPO_ROOT" ] && [ -f "$REPO_ROOT/scripts/install_econ_review.py" ] \
     || fail "--setup requires a complete local checkout; run scripts/install_econ_review.py from the repository"
-  exec "$PYTHON" "$REPO_ROOT/scripts/install_econ_review.py" "${SETUP_ARGS[@]}"
+  # Bash before 4.4 (macOS ships 3.2) treats an empty array as unset under set -u.
+  exec "$PYTHON" "$REPO_ROOT/scripts/install_econ_review.py" ${SETUP_ARGS[@]+"${SETUP_ARGS[@]}"}
 fi
 
 set_mode() {
@@ -720,13 +721,19 @@ find_source() {
   SOURCE_DIR="$TEMP_DIR/source/econ-review"
 }
 
+# Say where a refused link leads; the guide has the command for each layout.
+link_note() {
+  [ -L "$1" ] || return 0
+  printf ' is a link to %s, and Econ Review does not write through links; see "A linked settings or skills folder" in INSTALL.md' "$(readlink "$1")"
+}
+
 install_one() {
   source_dir="$1"
   destination="$2"
   label="$3"
 
   unsafe_ancestor="$(skill_destination_is_safe "$destination")" \
-    || fail "refusing unsafe $label ancestor: $unsafe_ancestor"
+    || fail "refusing unsafe $label ancestor: $unsafe_ancestor$(link_note "$unsafe_ancestor")"
 
   if skill_tree_is_current "$source_dir" "$destination"; then
     if [ "$DRY_RUN" -eq 1 ]; then

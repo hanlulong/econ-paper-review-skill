@@ -24,7 +24,7 @@ The synthetic manuscript is concise and readable. One objective subject-verb agr
 
 ## Terminology, definitions, and notation
 
-The fixture uses its equilibrium and boundary terminology consistently. No notation variant requires harmonization.
+The paper uses its terms for the equilibrium and the boundary case consistently. No symbol or term needs to change.
 
 | Object | Status | Preferred form | Variants checked | Locations checked | Related comments |
 |---|---|---|---|---|---|
@@ -32,7 +32,7 @@ The fixture uses its equilibrium and boundary terminology consistently. No notat
 
 ## Tables and figures as writing
 
-The synthetic fixture contains no tables or figures, so no exhibit-writing issue is applicable.
+The paper contains no tables or figures, so there is no exhibit wording to review.
 
 ## Mechanics and copyedit inventory
 
@@ -42,7 +42,11 @@ The synthetic fixture contains no tables or figures, so no exhibit-writing issue
 <!-- occurrence_source: main_manuscript; render_verification: verified_render -->
 - **Section 3, paragraph 2:** Replace “The proposition characterize the model's comparative static.” with “The proposition characterizes the model's comparative static.”
 
-See editing comment 1: The proposition summary has a subject-verb agreement error.
+See editing comment 1: The proposition summary has a subject-verb agreement error for the full explanation and revision request.
+
+**Why it matters:** The sentence states the paper's main proposition, making the agreement error unusually visible.
+
+The singular subject is visible in both the source and the rendered page.
 
 ## Style and writing improvements
 

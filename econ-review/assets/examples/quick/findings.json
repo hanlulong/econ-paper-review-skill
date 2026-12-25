@@ -1,0 +1,80 @@
+{
+  "schema_version": "0.4",
+  "review_id": "example-quick-001",
+  "findings": [
+    {
+      "id": "LOGIC-01",
+      "title": "The uniqueness claim fails when the two payoffs are equal",
+      "decision_role": "posture_material",
+      "repairability": "within_current_design",
+      "importance_rank": 1,
+      "report_channel": "substance",
+      "paper_position": {"source_id": "SRC-01", "anchor_id": "ANC-01", "ordinal": 1},
+      "evidence_boundary": "The result holds as stated whenever θ and c differ; only the case of equal payoffs is open.",
+      "minimum_repair": "State that the action is unique when θ ≠ c and that both actions are optimal when θ = c.",
+      "display_evidence_id": "EVD-LOGIC-01-A",
+      "related_evidence_ids": [],
+      "related_locations": ["Section 2 boundary case", "Section 3 proposition"],
+      "dimension": "logic",
+      "critique_basis": "internal_inconsistency",
+      "data_limitation": "not_data_related",
+      "claim_ids": ["CLM-01"],
+      "reader_effect": "The next sentence uses the proposition to summarize the comparative static, so the reader is not told what the agent does at the point where the choice switches from action 0 to action 1.",
+      "severity": "major",
+      "essential": false,
+      "status": "open",
+      "support_state": "in_conflict",
+      "issue": "The proposition says that the action is unique for every parameter value, but at θ = c the two actions give the same payoff.",
+      "why_it_matters": "Section 2 already shows that both actions maximize the payoff when θ = c. The proposition therefore contradicts the paper's own calculation at the one point where uniqueness is in doubt. A reader who relies on the stated result would conclude that the model always predicts a single action, although at the boundary it allows either one.",
+      "evidence": [
+        {
+          "id": "EVD-LOGIC-01-A",
+          "type": "quote",
+          "representation": "verbatim",
+          "anchor_id": "ANC-01",
+          "computation_id": null,
+          "source_record_id": null,
+          "source": "sources/paper.md",
+          "locator": {
+            "section": "3",
+            "page": null,
+            "paragraph": "1",
+            "lines": null,
+            "exhibit": null,
+            "equation": null,
+            "file": "sources/paper.md"
+          },
+          "content": "The equilibrium action is unique for every parameter value.",
+          "scope_checked": null
+        }
+      ],
+      "confidence": {
+        "level": "high",
+        "would_change_my_mind": "A stated rule for equal payoffs, or a restriction that excludes θ = c."
+      },
+      "counterargument": {
+        "author_reply": "The equality case may be meant to lie outside the parameter domain.",
+        "search_scope": "Sections 1 to 3, read in full.",
+        "result": "survived",
+        "notes": "Section 1 restricts only c > 0, and Section 2 discusses θ = c explicitly."
+      },
+      "fix": {
+        "what": "State that the action is unique when θ ≠ c and that both actions are optimal when θ = c.",
+        "how": "Make the same change in the sentence that summarizes the comparative static. If you prefer to keep a single prediction, name the rule that selects an action when the payoffs are equal and explain why it is reasonable in this setting.",
+        "strategy": "correct_error",
+        "patch": {
+          "before": "The equilibrium action is unique for every parameter value.",
+          "after": "The equilibrium action is unique when θ ≠ c. When θ = c, both actions are optimal."
+        },
+        "effort": "hours",
+        "publishability": "Removes a direct contradiction between the main result and the calculation behind it.",
+        "dependencies": [],
+        "requires_new_data": false,
+        "current_design_can_support_primary_fix": true,
+        "claim_narrowing_alternative": "Limit the proposition to parameter values at which the payoffs differ.",
+        "resolved_when": "The proposition and the comparative-static sentence both say what happens when θ = c."
+      },
+      "verification": "passed"
+    }
+  ]
+}

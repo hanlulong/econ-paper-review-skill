@@ -1,0 +1,481 @@
+{
+  "schema_version": "0.4",
+  "review_id": "example-full-001",
+  "search_confidentiality": "deidentified",
+  "sources": [
+    {
+      "id": "EXT-01",
+      "title": "Ties in Static Choice (invented example)",
+      "stable_id": "doi:10.0000/example.ties",
+      "url": "https://doi.org/10.0000/example.ties",
+      "accessed_at": "2026-07-13",
+      "snapshot_kind": "source_capture",
+      "snapshot_path": "evidence/external/EXT-01.txt",
+      "bibliographic_metadata": {
+        "authors": [{"name": "Alex Example", "author_type": "person", "stable_id": null}],
+        "identifiers": [{"scheme": "doi", "value": "10.0000/example.ties"}],
+        "source_type": "working_paper",
+        "venue": "Example Working Paper Series",
+        "publication_date": "2025-02-01",
+        "first_public_date": "2024-03-15",
+        "first_public_date_status": "verified",
+        "metadata_source_url": "https://doi.org/10.0000/example.ties",
+        "record_status": "current",
+        "record_status_checked_at": "2026-07-13",
+        "record_status_source_url": "https://doi.org/10.0000/example.ties",
+        "work_family_id": "WORK-01",
+        "field_support_record_ids": {
+          "authors": "EXT-01-SUP-09",
+          "title": "EXT-01-SUP-09",
+          "identifiers": "EXT-01-SUP-09",
+          "source_type": "EXT-01-SUP-09",
+          "venue": "EXT-01-SUP-09",
+          "publication_date": "EXT-01-SUP-09",
+          "first_public_date": "EXT-01-SUP-09",
+          "first_public_date_status": "EXT-01-SUP-09",
+          "metadata_source_url": "EXT-01-SUP-09",
+          "record_status": "EXT-01-SUP-09",
+          "record_status_checked_at": "EXT-01-SUP-09",
+          "record_status_source_url": "EXT-01-SUP-09"
+        }
+      },
+      "capture_policy": {
+        "lawful_access_basis": "open_or_public",
+        "retained_material": "minimal_excerpt",
+        "redistribution": "permitted"
+      },
+      "support_records": [
+        {
+          "id": "EXT-01-SUP-01",
+          "proposition": "When the payoffs from the two actions are equal, both actions are optimal.",
+          "proposition_kind": "reported_main_result",
+          "support_state": "supported",
+          "access_scope": "full_text",
+          "locator": "Section 2, Proposition 1",
+          "finding_ids": ["LOGIC-01"],
+          "scope_complete": false,
+          "scope_complete_basis": null,
+          "assessment_note": null,
+          "boundary_reason": null,
+          "snapshot_excerpt": "When the payoffs from the two actions are equal, both actions are optimal.",
+          "snapshot_start": 0,
+          "snapshot_end": 74,
+          "snapshot_excerpt_sha256": "0b2a25716cdcd7620e64995aef9e2408462d4cd4ff2732638cdab00b8df0610d"
+        },
+        {
+          "id": "EXT-01-SUP-09",
+          "proposition": "{\"authors\":[{\"author_type\":\"person\",\"name\":\"Alex Example\",\"stable_id\":null}],\"first_public_date\":\"2024-03-15\",\"first_public_date_status\":\"verified\",\"identifiers\":[{\"scheme\":\"doi\",\"value\":\"10.0000/example.ties\"}],\"metadata_source_url\":\"https://doi.org/10.0000/example.ties\",\"publication_date\":\"2025-02-01\",\"record_status\":\"current\",\"record_status_checked_at\":\"2026-07-13\",\"record_status_source_url\":\"https://doi.org/10.0000/example.ties\",\"source_type\":\"working_paper\",\"title\":\"Ties in Static Choice (invented example)\",\"venue\":\"Example Working Paper Series\"}",
+          "proposition_kind": "bibliographic_metadata",
+          "support_state": "supported",
+          "access_scope": "metadata",
+          "scope_complete": false,
+          "scope_complete_basis": null,
+          "assessment_note": null,
+          "locator": "DOI record",
+          "boundary_reason": null,
+          "finding_ids": [],
+          "snapshot_excerpt": "{\"authors\":[{\"author_type\":\"person\",\"name\":\"Alex Example\",\"stable_id\":null}],\"first_public_date\":\"2024-03-15\",\"first_public_date_status\":\"verified\",\"identifiers\":[{\"scheme\":\"doi\",\"value\":\"10.0000/example.ties\"}],\"metadata_source_url\":\"https://doi.org/10.0000/example.ties\",\"publication_date\":\"2025-02-01\",\"record_status\":\"current\",\"record_status_checked_at\":\"2026-07-13\",\"record_status_source_url\":\"https://doi.org/10.0000/example.ties\",\"source_type\":\"working_paper\",\"title\":\"Ties in Static Choice (invented example)\",\"venue\":\"Example Working Paper Series\"}",
+          "snapshot_start": 76,
+          "snapshot_end": 633,
+          "snapshot_excerpt_sha256": "6f8043fd20b4fceaa65186096dda685fe5e492c475dfe3a05832b8a9215b016e"
+        }
+      ],
+      "supported_propositions": [
+        "When the payoffs from the two actions are equal, both actions are optimal.",
+        "{\"authors\":[{\"author_type\":\"person\",\"name\":\"Alex Example\",\"stable_id\":null}],\"first_public_date\":\"2024-03-15\",\"first_public_date_status\":\"verified\",\"identifiers\":[{\"scheme\":\"doi\",\"value\":\"10.0000/example.ties\"}],\"metadata_source_url\":\"https://doi.org/10.0000/example.ties\",\"publication_date\":\"2025-02-01\",\"record_status\":\"current\",\"record_status_checked_at\":\"2026-07-13\",\"record_status_source_url\":\"https://doi.org/10.0000/example.ties\",\"source_type\":\"working_paper\",\"title\":\"Ties in Static Choice (invented example)\",\"venue\":\"Example Working Paper Series\"}"
+      ],
+      "snapshot_sha256": "786e056db540779cfd25b6ae2f7622ce69fcd23e29a3c4202fccd86c74ea6935"
+    },
+    {
+      "id": "EXT-02",
+      "title": "Signals and Costly Action (invented example)",
+      "stable_id": "doi:10.0000/example.signals",
+      "url": "https://doi.org/10.0000/example.signals",
+      "accessed_at": "2026-07-13",
+      "snapshot_kind": "source_capture",
+      "snapshot_path": "evidence/external/EXT-02.txt",
+      "bibliographic_metadata": {
+        "authors": [{"name": "Alex Example", "author_type": "person", "stable_id": null}],
+        "identifiers": [{"scheme": "doi", "value": "10.0000/example.signals"}],
+        "source_type": "journal_article",
+        "venue": "Example Journal",
+        "publication_date": "2019-06-01",
+        "first_public_date": "2017-09-01",
+        "first_public_date_status": "verified",
+        "metadata_source_url": "https://doi.org/10.0000/example.signals",
+        "record_status": "current",
+        "record_status_checked_at": "2026-07-13",
+        "record_status_source_url": "https://doi.org/10.0000/example.signals",
+        "work_family_id": "WORK-02",
+        "field_support_record_ids": {
+          "authors": "EXT-02-SUP-09",
+          "title": "EXT-02-SUP-09",
+          "identifiers": "EXT-02-SUP-09",
+          "source_type": "EXT-02-SUP-09",
+          "venue": "EXT-02-SUP-09",
+          "publication_date": "EXT-02-SUP-09",
+          "first_public_date": "EXT-02-SUP-09",
+          "first_public_date_status": "EXT-02-SUP-09",
+          "metadata_source_url": "EXT-02-SUP-09",
+          "record_status": "EXT-02-SUP-09",
+          "record_status_checked_at": "EXT-02-SUP-09",
+          "record_status_source_url": "EXT-02-SUP-09"
+        }
+      },
+      "capture_policy": {
+        "lawful_access_basis": "open_or_public",
+        "retained_material": "minimal_excerpt",
+        "redistribution": "permitted"
+      },
+      "support_records": [
+        {
+          "id": "EXT-02-SUP-01",
+          "proposition": "We study when a sender chooses a costly action.",
+          "proposition_kind": "reported_main_result",
+          "support_state": "supported",
+          "access_scope": "abstract",
+          "locator": "Abstract",
+          "finding_ids": [],
+          "scope_complete": false,
+          "scope_complete_basis": null,
+          "assessment_note": null,
+          "boundary_reason": null,
+          "snapshot_excerpt": "We study when a sender chooses a costly action.",
+          "snapshot_start": 0,
+          "snapshot_end": 47,
+          "snapshot_excerpt_sha256": "a16075c864048a35a32dbe9a0f904cce3f48ca9d466ea13da1cc4b9c8e703a16"
+        },
+        {
+          "id": "EXT-02-SUP-09",
+          "proposition": "{\"authors\":[{\"author_type\":\"person\",\"name\":\"Alex Example\",\"stable_id\":null}],\"first_public_date\":\"2017-09-01\",\"first_public_date_status\":\"verified\",\"identifiers\":[{\"scheme\":\"doi\",\"value\":\"10.0000/example.signals\"}],\"metadata_source_url\":\"https://doi.org/10.0000/example.signals\",\"publication_date\":\"2019-06-01\",\"record_status\":\"current\",\"record_status_checked_at\":\"2026-07-13\",\"record_status_source_url\":\"https://doi.org/10.0000/example.signals\",\"source_type\":\"journal_article\",\"title\":\"Signals and Costly Action (invented example)\",\"venue\":\"Example Journal\"}",
+          "proposition_kind": "bibliographic_metadata",
+          "support_state": "supported",
+          "access_scope": "metadata",
+          "scope_complete": false,
+          "scope_complete_basis": null,
+          "assessment_note": null,
+          "locator": "DOI record",
+          "boundary_reason": null,
+          "finding_ids": [],
+          "snapshot_excerpt": "{\"authors\":[{\"author_type\":\"person\",\"name\":\"Alex Example\",\"stable_id\":null}],\"first_public_date\":\"2017-09-01\",\"first_public_date_status\":\"verified\",\"identifiers\":[{\"scheme\":\"doi\",\"value\":\"10.0000/example.signals\"}],\"metadata_source_url\":\"https://doi.org/10.0000/example.signals\",\"publication_date\":\"2019-06-01\",\"record_status\":\"current\",\"record_status_checked_at\":\"2026-07-13\",\"record_status_source_url\":\"https://doi.org/10.0000/example.signals\",\"source_type\":\"journal_article\",\"title\":\"Signals and Costly Action (invented example)\",\"venue\":\"Example Journal\"}",
+          "snapshot_start": 49,
+          "snapshot_end": 608,
+          "snapshot_excerpt_sha256": "f8cae9266f929523ab8f78a50800a265650a3d40014026a0caad14e9c5297b33"
+        }
+      ],
+      "supported_propositions": [
+        "We study when a sender chooses a costly action.",
+        "{\"authors\":[{\"author_type\":\"person\",\"name\":\"Alex Example\",\"stable_id\":null}],\"first_public_date\":\"2017-09-01\",\"first_public_date_status\":\"verified\",\"identifiers\":[{\"scheme\":\"doi\",\"value\":\"10.0000/example.signals\"}],\"metadata_source_url\":\"https://doi.org/10.0000/example.signals\",\"publication_date\":\"2019-06-01\",\"record_status\":\"current\",\"record_status_checked_at\":\"2026-07-13\",\"record_status_source_url\":\"https://doi.org/10.0000/example.signals\",\"source_type\":\"journal_article\",\"title\":\"Signals and Costly Action (invented example)\",\"venue\":\"Example Journal\"}"
+      ],
+      "snapshot_sha256": "cc33c1fdc0c37524f18ef871d3403cca7155e774807077a38f5118f4d046a2bb"
+    }
+  ],
+  "frontier_audit": {
+    "status": "complete",
+    "scope_summary": "Closest prior work on uniqueness of the chosen action when payoffs can tie.",
+    "contribution_dimensions": ["theoretical result"],
+    "assessed_at": "2026-07-13",
+    "manuscript_literature_cutoff": {"status": "estimated", "date": "2026-07-13", "basis": "The manuscript is undated, so the date of this review is used."},
+    "query_families": [
+      {
+        "id": "QRYF-01",
+        "family": "concept and object",
+        "rationale": "Finds work on ties and uniqueness in choice between two actions.",
+        "discovery_route": "concept_search",
+        "claim_ids": ["LIT-CLM-01"],
+        "status": "completed",
+        "query_logs": [
+          {
+            "id": "QRY-01",
+            "query_text": "binary choice ties set-valued optimum uniqueness",
+            "executed_at": "2026-07-13",
+            "search_system": "IDEAS/RePEc",
+            "disclosure_classification": "deidentified",
+            "result_source_ids": ["EXT-01", "EXT-02"],
+            "notes": "Uses economic objects only; no title or manuscript phrase."
+          }
+        ],
+        "boundary": null
+      },
+      {
+        "id": "QRYF-02",
+        "family": "references of the closest paper",
+        "rationale": "Follows the references of EXT-01.",
+        "discovery_route": "backward_citation_chain",
+        "claim_ids": ["LIT-CLM-01"],
+        "status": "completed",
+        "query_logs": [
+          {
+            "id": "QRY-02",
+            "query_text": "references cited by EXT-01",
+            "executed_at": "2026-07-13",
+            "search_system": "IDEAS/RePEc",
+            "disclosure_classification": "deidentified",
+            "result_source_ids": [],
+            "notes": "Uses economic objects only; no title or manuscript phrase."
+          }
+        ],
+        "boundary": null
+      },
+      {
+        "id": "QRYF-03",
+        "family": "later work citing the closest paper",
+        "rationale": "Follows papers that cite EXT-01.",
+        "discovery_route": "forward_citation_chain",
+        "claim_ids": ["LIT-CLM-01"],
+        "status": "completed",
+        "query_logs": [
+          {
+            "id": "QRY-03",
+            "query_text": "papers citing EXT-01",
+            "executed_at": "2026-07-13",
+            "search_system": "IDEAS/RePEc",
+            "disclosure_classification": "deidentified",
+            "result_source_ids": [],
+            "notes": "Uses economic objects only; no title or manuscript phrase."
+          }
+        ],
+        "boundary": null
+      },
+      {
+        "id": "QRYF-04",
+        "family": "recent working papers",
+        "rationale": "Covers work too recent for journals.",
+        "discovery_route": "recent_working_papers",
+        "claim_ids": ["LIT-CLM-01"],
+        "status": "completed",
+        "query_logs": [
+          {
+            "id": "QRY-04",
+            "query_text": "tie-breaking static choice 2025 2026 working paper",
+            "executed_at": "2026-07-13",
+            "search_system": "IDEAS/RePEc",
+            "disclosure_classification": "deidentified",
+            "result_source_ids": [],
+            "notes": "Uses economic objects only; no title or manuscript phrase."
+          }
+        ],
+        "boundary": null
+      },
+      {
+        "id": "QRYF-05",
+        "family": "mechanism or model",
+        "rationale": "Repeats the search from the model side.",
+        "discovery_route": "mechanism_or_model_search",
+        "claim_ids": ["LIT-CLM-01"],
+        "status": "completed",
+        "query_logs": [
+          {
+            "id": "QRY-05",
+            "query_text": "static signaling model indifference boundary equilibrium selection",
+            "executed_at": "2026-07-13",
+            "search_system": "IDEAS/RePEc",
+            "disclosure_classification": "deidentified",
+            "result_source_ids": [],
+            "notes": "Uses economic objects only; no title or manuscript phrase."
+          }
+        ],
+        "boundary": null
+      },
+      {
+        "id": "QRYF-06",
+        "family": "setting or object",
+        "rationale": "Repeats the search from the application side.",
+        "discovery_route": "setting_or_object_search",
+        "claim_ids": ["LIT-CLM-01"],
+        "status": "completed",
+        "query_logs": [
+          {
+            "id": "QRY-06",
+            "query_text": "costly binary action public parameter indifference",
+            "executed_at": "2026-07-13",
+            "search_system": "IDEAS/RePEc",
+            "disclosure_classification": "deidentified",
+            "result_source_ids": [],
+            "notes": "Uses economic objects only; no title or manuscript phrase."
+          }
+        ],
+        "boundary": null
+      },
+      {
+        "id": "QRYF-07",
+        "family": "works the manuscript cites",
+        "rationale": "Checks the sources that the manuscript itself names.",
+        "discovery_route": "manuscript_bibliography",
+        "claim_ids": ["LIT-CLM-01"],
+        "status": "completed",
+        "query_logs": [
+          {
+            "id": "QRY-07",
+            "query_text": "manuscript reference list",
+            "executed_at": "2026-07-13",
+            "search_system": "IDEAS/RePEc",
+            "disclosure_classification": "deidentified",
+            "result_source_ids": [],
+            "notes": "Uses economic objects only; no title or manuscript phrase."
+          }
+        ],
+        "boundary": null
+      }
+    ],
+    "closest_papers": [],
+    "work_families": [
+      {
+        "id": "WORK-01",
+        "canonical_title": "Ties in Static Choice (invented example)",
+        "member_source_ids": ["EXT-01"],
+        "preferred_source_id": "EXT-01",
+        "first_public_date": "2024-03-15",
+        "resolution_status": "resolved",
+        "resolution_basis": "One DOI record; no other version was found.",
+        "resolution_support_record_ids": ["EXT-01-SUP-09"]
+      },
+      {
+        "id": "WORK-02",
+        "canonical_title": "Signals and Costly Action (invented example)",
+        "member_source_ids": ["EXT-02"],
+        "preferred_source_id": "EXT-02",
+        "first_public_date": "2017-09-01",
+        "resolution_status": "resolved",
+        "resolution_basis": "One DOI record; no other version was found.",
+        "resolution_support_record_ids": ["EXT-02-SUP-09"]
+      }
+    ],
+    "claim_assessments": [
+      {
+        "id": "LIT-CLM-01",
+        "internal_claim_ids": ["CLM-01"],
+        "claim_type": "contribution",
+        "claim_text": "The manuscript presents uniqueness for every parameter value as its result.",
+        "manuscript_anchor_ids": ["ANC-01"],
+        "contribution_dimensions": ["theoretical result"],
+        "source_ids_under_assessment": [],
+        "query_family_ids": ["QRYF-01", "QRYF-02", "QRYF-03", "QRYF-04", "QRYF-05", "QRYF-06", "QRYF-07"],
+        "assessment": "materially_overstated",
+        "assessment_note": "Earlier work already shows that two actions are optimal when their payoffs are equal, so uniqueness cannot hold at that point.",
+        "fair_restatement": "The chosen action is unique whenever the two payoffs differ.",
+        "finding_ids": ["LOGIC-01"]
+      }
+    ],
+    "literature_comparisons": [
+      {
+        "id": "LIT-CMP-01",
+        "source_id": "EXT-01",
+        "claim_id": "LIT-CLM-01",
+        "support_record_ids": ["EXT-01-SUP-01"],
+        "contribution_dimensions": ["theoretical result"],
+        "relation_type": "closest_antecedent",
+        "source_contribution": "The paper studies choice between two actions and shows that both are optimal when their payoffs are equal.",
+        "overlap": "Both papers ask when a payoff comparison selects one action.",
+        "surviving_difference": "The manuscript places the choice in a signaling model with a public parameter.",
+        "assessment_state": "supported",
+        "assessment_note": null,
+        "confidence": "high"
+      }
+    ],
+    "candidate_screening": [
+      {
+        "id": "LIT-SCR-01",
+        "source_id": "EXT-01",
+        "query_family_ids": ["QRYF-01"],
+        "query_log_ids": ["QRY-01"],
+        "claim_ids": ["LIT-CLM-01"],
+        "comparison_ids": ["LIT-CMP-01"],
+        "screening_scope": "full_text",
+        "citation_status": "not_cited",
+        "temporal_relation": "predates_cutoff",
+        "temporal_basis": "First public in March 2024, well before the cutoff.",
+        "materiality": "material",
+        "materiality_effect": "narrows_contribution",
+        "disposition": "material_prior_work",
+        "recommended_actions": ["add_citation", "clarify_difference"],
+        "recommended_insertion_anchor_ids": ["ANC-01"],
+        "recommended_change": "Cite Example (2024) where the proposition is stated and limit uniqueness to unequal payoffs.",
+        "reasoning": "The earlier result covers the case in which the proposition fails."
+      },
+      {
+        "id": "LIT-SCR-02",
+        "source_id": "EXT-02",
+        "query_family_ids": ["QRYF-01"],
+        "query_log_ids": ["QRY-01"],
+        "claim_ids": ["LIT-CLM-01"],
+        "comparison_ids": [],
+        "screening_scope": "abstract",
+        "citation_status": "not_cited",
+        "temporal_relation": "predates_cutoff",
+        "temporal_basis": "First public in 2017, well before the cutoff.",
+        "materiality": "context",
+        "materiality_effect": "context_only",
+        "disposition": "background",
+        "recommended_actions": ["no_action"],
+        "recommended_insertion_anchor_ids": [],
+        "recommended_change": null,
+        "reasoning": "The abstract describes a costly signaling choice and makes no uniqueness claim, so it does not change the assessment."
+      }
+    ],
+    "claim_search_coverage": [
+      {
+        "claim_id": "LIT-CLM-01",
+        "query_family_ids": ["QRYF-01", "QRYF-02", "QRYF-03", "QRYF-04", "QRYF-05", "QRYF-06", "QRYF-07"],
+        "discovery_routes": [
+          "concept_search",
+          "backward_citation_chain",
+          "forward_citation_chain",
+          "recent_working_papers",
+          "mechanism_or_model_search",
+          "setting_or_object_search",
+          "manuscript_bibliography"
+        ],
+        "status": "complete",
+        "boundary": null
+      }
+    ],
+    "search_closure": {
+      "status": "satisfied",
+      "covered_claim_ids": ["LIT-CLM-01"],
+      "independent_discovery_routes": [
+        "concept_search",
+        "backward_citation_chain",
+        "forward_citation_chain",
+        "recent_working_papers",
+        "mechanism_or_model_search",
+        "setting_or_object_search",
+        "manuscript_bibliography"
+      ],
+      "screened_candidate_ids": ["LIT-SCR-01", "LIT-SCR-02"],
+      "unresolved_candidate_ids": [],
+      "citation_chaining": {
+        "backward": {"status": "completed", "query_log_ids": ["QRY-02"], "note": "No new material work."},
+        "forward": {"status": "completed", "query_log_ids": ["QRY-03"], "note": "No new material work."}
+      },
+      "recent_frontier_coverage": {
+        "status": "completed",
+        "query_log_ids": ["QRY-04"],
+        "searched_through": "2026-07-13",
+        "note": "No new material work."
+      },
+      "final_zero_yield_rounds": [
+        {
+          "id": "LIT-RND-01",
+          "executed_at": "2026-07-13",
+          "discovery_routes": ["mechanism_or_model_search"],
+          "query_log_ids": ["QRY-05"],
+          "new_material_source_ids": [],
+          "note": "No new material work."
+        },
+        {
+          "id": "LIT-RND-02",
+          "executed_at": "2026-07-13",
+          "discovery_routes": ["setting_or_object_search"],
+          "query_log_ids": ["QRY-06"],
+          "new_material_source_ids": [],
+          "note": "No new material work."
+        }
+      ],
+      "stopping_basis": "The one contribution claim was searched by every route, both candidates were screened, and two further rounds found nothing new.",
+      "boundary": null
+    },
+    "boundary": null,
+    "notes": "Two candidates were retained; one changes the claim."
+  }
+}

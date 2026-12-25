@@ -48,7 +48,7 @@ For every surviving finding, including minor comments, record:
 | Alternative repair paths are distinguished from cumulative requirements, and each requested analysis has at least one plausible result that changes the claim or assessment | pass/fail/not applicable |
 | Detailed-comment boilerplate and acronym lints pass | pass/fail |
 
-Store the canonical results in `review/evidence/verification.json`; finalization writes `review/evidence/verification.md` from that state. Each finding record must identify each evidence item, its evidence representation, the source anchor or computation/external-source record that verifies it, the result, and any boundary. Prose that says a check passed without resolving those links is not verification.
+Store the results in `review/supporting/evidence/verification.json`. The finalizer writes `verification.md` from it; do not write that file by hand. Each finding record must identify each evidence item, its evidence representation, the source anchor or computation/external-source record that verifies it, the result, and any boundary. Prose that says a check passed without resolving those links is not verification.
 
 Use the representation-specific rule:
 
@@ -164,7 +164,7 @@ Open every named source. Confirm metadata and the exact claim attributed. Do not
 - When candidates were merged, the distinct point of each survives in the retained comment, or its disposition says why it was dropped.
 - A plan item that reports results of a new solution or estimate lists the item that produces it as a dependency.
 - Counts and posture must agree across `run.json`, `report.md`, and `findings.json`.
-- Full mode must include a complete `evidence/coverage.md` matrix and satisfy the recorded comment policy without truncating verified issues. Author-facing channel capacities never authorize stopping discovery or omitting an active finding; unresolved overflow pauses completion.
+- Full mode must account for every unit and burden in `evidence/coverage.json`, from which the finalizer writes `coverage.md`, and satisfy the recorded comment policy without truncating verified issues. Author-facing channel capacities never authorize stopping discovery or omitting an active finding; unresolved overflow pauses completion.
 - Full-mode coverage must record reader clarity, cross-section claim consistency, terminology/variable definitions, data-limitation fairness, review tone, and writing/typographical passes.
 - Every table coverage unit must appear exactly once in the separate rendered-table audit. Extraction/render conflicts must be resolved or bounded, and every adverse table state must map to an active finding.
 - The analytical audit must contain all seven ledger domains. In v0.2, every evidence locator must bind through `record_ref` to the same canonical record cited directly by its entry, and its source, locator, and representation-appropriate content must reconcile to that record. Every adverse entry or check must map to an active finding; every bounded entry or check propagates to a bounded domain and reciprocal coverage dimension; every bounded or inapplicable domain must explain why.

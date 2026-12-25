@@ -622,6 +622,39 @@ def reject_source_overlap(path: Path, source: Path, label: str) -> None:
         raise InstallError(f"{label} must not overlap the installed plugin or skill package: {path}")
 
 
+def linked_ancestor_advice(link: Path, destination: Path, label: str) -> str:
+    """Say where a refused link leads and which command works for that layout."""
+
+    try:
+        target = link.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return f"{link} is a link to a folder that does not exist; repair or remove the link and run this again"
+    found = f"{link} is a link to {target}, and Econ Review does not write through links"
+    replace = "replace the link with a real folder, or install for one project with --local PROJECT"
+    if not label.endswith("(global)"):
+        return f"{found}; replace the link with a real folder and run this again"
+    skills = (target / destination.parent.relative_to(link)).resolve(strict=False)
+    if label.startswith("Claude Code"):
+        if skills == (Path.home() / ".agents" / "skills").resolve(strict=False):
+            return (
+                f"{found}. That is the skills folder Codex uses: install with --codex, and the same "
+                f"copy appears under {destination.parent}"
+            )
+        if skills.name == "skills":
+            return (
+                f"{found}. Set CLAUDE_CONFIG_DIR to {skills.parent} for this one command only; Claude "
+                "Code also keeps its settings under that path, so do not set it permanently"
+            )
+    else:
+        claude_root = environment_path("CLAUDE_CONFIG_DIR", Path.home() / ".claude")
+        if skills == (claude_root / "skills").resolve(strict=False):
+            return (
+                f"{found}. That is the skills folder Claude Code uses: install with --claude, and the "
+                f"same copy appears under {destination.parent}"
+            )
+    return f"{found}; {replace}"
+
+
 def require_safe_skill_destination(destination: Path, label: str) -> None:
     """Reject linked, junction, or non-directory ancestors before skill writes."""
 
@@ -638,10 +671,14 @@ def require_safe_skill_destination(destination: Path, label: str) -> None:
         raise InstallError(f"cannot establish a safe boundary for {label}: {destination}") from exc
     for part in relative.parts:
         candidate = candidate / part
-        if _path_present(candidate) and (
-            _is_link_or_junction(candidate) or not candidate.is_dir()
-        ):
-            raise InstallError(f"refusing unsafe {label} ancestor: {candidate}")
+        if not _path_present(candidate):
+            continue
+        if _is_link_or_junction(candidate):
+            raise InstallError(
+                f"refusing unsafe {label} ancestor: {linked_ancestor_advice(candidate, destination, label)}"
+            )
+        if not candidate.is_dir():
+            raise InstallError(f"refusing unsafe {label} ancestor: {candidate} is not a folder")
 
 
 def require_safe_support_path(path: Path, scope_root: Path, label: str) -> None:
@@ -1098,6 +1135,95 @@ def recorded_runtime_python(descriptor: Path, source: Path) -> Path | None:
     return actual_python
 
 
+def missing_runtime_reason(
+    scope: str,
+    project: Path | None,
+    source: Path,
+    descriptor: Path,
+) -> str:
+    """Say in one line why no runtime was returned and which command repairs it."""
+
+    root = support_scope_root(scope, project)
+    legacy = support_descriptor_default(scope, project)
+    current = requirements_digest(source / "requirements-core.txt")
+    recorded = [path for path in (legacy, *sorted(descriptor.parent.glob("*.json"))) if path.is_file()]
+    for_current = False
+    for path in recorded:
+        try:
+            value = _strict_json_object(path.read_bytes(), "runtime descriptor")
+        except (InstallError, OSError):
+            continue
+        for_current = for_current or value.get("requirements_sha256") == current
+    scope_flags = "--global" if project is None else f"--local {shlex.quote(str(project))}"
+    repair = (
+        "rerun setup with Python 3.10 or newer: setup_econ_review.py --support-only "
+        f"{scope_flags} --dry-run, then the same command without --dry-run"
+    )
+    if for_current:
+        return f"The recorded Econ Review runtime is missing files or no longer works; {repair}."
+    if recorded:
+        return f"The recorded Econ Review runtime was built for older requirements; {repair}."
+    if project is None and any(root.glob("projects/*/runtime-descriptors/*.json")):
+        return (
+            "No global Econ Review runtime is recorded, but one was set up for a single project; "
+            "retry with --runtime-path --local PROJECT."
+        )
+    return f"No Econ Review runtime is recorded; {repair}."
+
+
+def pip_failure_reason(output: str) -> str:
+    """Name the likely cause of a failed install in fixed words.
+
+    pip's text can hold credentials (index and proxy URLs, headers), so nothing
+    from it is ever repeated; only a match selects one of these sentences.
+    """
+
+    text = output.casefold()
+
+    def seen(*fragments: str) -> bool:
+        return any(fragment in text for fragment in fragments)
+
+    if seen("no space left on device", "not enough space on the disk", "disk quota exceeded"):
+        return "The disk is full or over its quota. Free some space and run this again."
+    # pip lists the versions it found; "none" means it got nothing from the index.
+    unanswered = seen("(from versions: none)")
+    if seen(
+        "failed building wheel", "failed to build", "metadata-generation-failed",
+        "subprocess-exited-with-error", "require a different python version",
+    ) or (seen("no matching distribution found") and not unanswered):
+        return (
+            "A package has no ready-made version for this Python and system. Python 3.12 to 3.14 from "
+            "python.org, Homebrew, or uv usually avoids it; on an old Linux system (glibc before 2.28) "
+            "a newer Python does not help, so use a newer system."
+        )
+    if seen("certificate_verify_failed", "certificate verify failed", "confirming the ssl certificate", "sslerror"):
+        return (
+            "The secure connection to the package index failed its certificate check. Networks that "
+            "inspect traffic, such as some universities, cause this; ask IT for the network's "
+            "certificate file and set PIP_CERT to its path."
+        )
+    if seen("407 proxy authentication", "proxy authentication required"):
+        return "The network's proxy asks for a login. Configure pip's proxy in your own terminal, then run this again."
+    if seen("401 error", "403 error", "401 client error", "403 client error"):
+        return "The configured package index refused the login. Correct it in your own terminal, then run this again."
+    if seen(
+        "newconnectionerror", "nameresolutionerror", "failed to establish a new connection",
+        "failed to resolve", "connecttimeout", "readtimeout", "timed out", "proxyerror",
+        "connection refused", "connection reset", "connection aborted", "network is unreachable",
+    ):
+        return (
+            "The package index could not be reached. Check the network and any proxy; if an agent ran "
+            "this in a sandbox, allow network access for this command and run it again."
+        )
+    if unanswered:
+        return (
+            "The package index offered no packages. It may need a login, or be out of reach behind a "
+            "proxy, a firewall, or an agent's sandbox; allow network access for this command and run "
+            "it again."
+        )
+    return "The cause is not one that setup recognizes."
+
+
 def ensure_runtime(
     runtime: Path,
     source: Path,
@@ -1181,11 +1307,17 @@ def ensure_runtime(
             cwd=created_runtime,
         )
         if installed.returncode:
+            diagnose = format_launch_command([
+                # --target lets this run under Homebrew, Debian, and uv Pythons,
+                # which refuse other installs; --dry-run means it stays unused.
+                sys.executable, "-m", "pip", "install", "--dry-run", "--target", "unused",
+                "--prefer-binary", "-r", source / "requirements-core.txt",
+            ])
             raise InstallError(
-                "core Python dependency installation failed; no command output was echoed to avoid "
-                "leaking credentials from package-index configuration. A common cause is a package "
-                "with no prebuilt wheel for this Python and platform, which pip then tries to build "
-                "from source; Python 3.12 to 3.14 from python.org, Homebrew, or uv usually avoids it"
+                f"core Python dependency installation failed (pip exit code {installed.returncode}). "
+                f"{pip_failure_reason(installed.stdout + installed.stderr)}\n"
+                "To avoid leaking credentials, no command output was echoed. To see pip's own messages, "
+                f"run this in your own terminal; it installs nothing:\n  {diagnose}"
             )
         runtime_version = python_major_minor(python)
         if runtime_version is None or runtime_version < MINIMUM_PYTHON:
@@ -2038,6 +2170,8 @@ def _perform_setup(
     )
     for destination, label in destinations:
         reject_source_overlap(destination, source, f"{label} destination")
+        # Refuse a linked folder before downloading a runtime for it.
+        require_safe_skill_destination(destination, label)
     runtime_python: Path | None = None
     runtime: Path | None = None
     if not args.copy_only:
@@ -2159,7 +2293,9 @@ def _perform_setup(
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    if sys.version_info < MINIMUM_PYTHON:
+    # The read-only lookup works on an older system Python, so a user without a
+    # newer one on PATH can still find the runtime that setup prepared.
+    if sys.version_info < MINIMUM_PYTHON and not args.runtime_path:
         raise InstallError(
             "Python 3.10 or newer is required; "
             "on macOS, install Python 3.13 or 3.14 from https://www.python.org/downloads/macos/ or run 'brew install python@3.12' or 'uv python install 3.12', "
@@ -2259,6 +2395,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if legacy_descriptor != support_descriptor:
                 python = recorded_runtime_python(legacy_descriptor, source)
         if python is None:
+            print(
+                missing_runtime_reason(scope, project, source, support_descriptor),
+                file=sys.stderr,
+            )
             return 2
         print(python)
         return 0

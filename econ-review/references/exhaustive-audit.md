@@ -25,7 +25,7 @@ A minimum is a search and coverage obligation, not permission to invent issues. 
 
 ## 2. Build the coverage matrix
 
-Build source-derived review units in `review/evidence/coverage.json` for every material object represented by the authenticated source inventory, including, when present:
+Build source-derived review units in `review/supporting/evidence/coverage.json` for every material object represented by the authenticated source inventory, including, when present:
 
 - title, abstract, main section, and subsection;
 - table, figure, numbered equation, and proposition;
@@ -35,7 +35,7 @@ Build source-derived review units in `review/evidence/coverage.json` for every m
 
 For each unit record `checked_no_issue`, finding IDs, `bounded`, or `not_applicable`, plus its source and anchor IDs. Every internal source—manuscript, appendix, supplement, supplied bibliography, supplied code, and supplied data dictionary—must also appear in the assessment boundary, needs a complete-source `scope` anchor, and has every anchor assigned to a review unit. Equation, table, figure, and code-range anchors also require a matching typed unit; hiding them inside one generic whole-paper row is not coverage. External literature records remain in the separate external-source ledger. This is an anchored completeness guarantee: it does not prove that a defective source manifest discovered every semantic heading or object, so reconcile the manifest inventory against the complete rendered source before declaring it complete.
 
-Mirror the readable matrix in `review/evidence/coverage.json` using `assets/coverage.schema.json`. Derive the unit inventory from the source manifest rather than asking the reviewer to attest that it is complete. Record activated inferential burdens, every checked unit, linked finding IDs, and structured second-sweep state. Finalization writes the readable matrix, `coverage.md`, from this state.
+Record coverage in `review/supporting/evidence/coverage.json` using `assets/coverage.schema.json`. Derive the unit inventory from the source manifest rather than asking the reviewer to attest that it is complete. Record activated inferential burdens, every checked unit, linked finding IDs, and structured second-sweep state. The finalizer writes the readable `coverage.md` from this file; do not write it by hand.
 
 Add one burden-audit row for every row in `run.json.activated_burdens`; the sets must match exactly. That audit, not a paper-family label or a legacy dimension list, is the scope authority. The three separate logical, technical, and methodological views must remain explicit.
 
@@ -161,7 +161,7 @@ Run a cold second sweep when:
 - source-derived coverage or an activated burden remains thin relative to the manuscript objects it contains.
 - a headline economic link, load-bearing comparison, related-result edge, promised evidence object, headline magnitude, or broad transport claim lacks a source-specific audit row.
 - either author-facing channel has reached its capacity; capacity is not evidence that discovery is complete.
-- a full review has fewer than 30 substantive survivors after challenge. Run a distinct `low_count_recovery` pass over every applicable unit and burden; for a genuinely short paper it may be compact. This is a diagnostic trigger, not a minimum or permission to pad.
+- a full review has fewer than 30 substantive survivors after challenge. Run a distinct `low_count_recovery` pass over every applicable unit and burden, looking mainly for minor correctness, definitions, units, cross-references, exhibit notes, and consistency across sections; for a genuinely short paper it may be compact. This is a diagnostic trigger, not a minimum or permission to pad.
 
 The second sweep searches for missed issues; it does not relax the admission standard. Run it as a saturation loop:
 

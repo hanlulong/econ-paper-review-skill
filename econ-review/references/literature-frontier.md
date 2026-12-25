@@ -100,7 +100,7 @@ Journal pages, DOI landing pages, established working-paper repositories, and au
 Keep a candidate ledger for every plausibly close result, including candidates later excluded. Record:
 
 - source ID, discovery query or route, and claims screened;
-- relation: `closest`, `material_adjacent`, `method_or_data_precedent`, `context`, `not_close`, or `unresolved`;
+- `disposition`: `closest`, `material_prior_work`, `material_adjacent`, `background`, `version_duplicate`, `excluded`, or `unresolved`; the kind of overlap goes in the comparison row's `relation_type`, and the size of its effect on the claim in `materiality`;
 - exact overlap and surviving difference on the activated comparison dimensions;
 - manuscript citation status and any characterization problem;
 - temporal relation to a reasonable manuscript cutoff;
@@ -185,7 +185,7 @@ For an abstract-only source, set `access_scope` to `abstract` and leave `proposi
 Run the command without write flags first. The helper requires `spec.review_id` to match the target review identity in `run.json` and/or `findings.json`; if both files exist, their identities must also agree. It then stages LF-only UTF-8 bytes, re-reads the staged file, derives character spans and hashes from those bytes, validates the source definition plus trust-spine support joins, prints the v0.4 fragment, and changes no package file:
 
 ```text
-REVIEW_PYTHON scripts/capture_external_source.py REVIEW_DIR capture-spec.json
+"$REVIEW_PYTHON" "$SKILL_ROOT/scripts/capture_external_source.py" review/supporting capture-spec.json
 ```
 
 For deliberate fragment construction before a review directory exists, use `--standalone`. This exception is explicit, dry-run only, and cannot be combined with `--write`; once a target review exists, its identity is still enforced.
@@ -234,7 +234,7 @@ Search may stop without a fixed paper count only when all of these conditions ho
 2. Complementary concept/object and design/model/evidence routes have been run, with backward and forward chaining from salient candidates when available.
 3. Every plausibly close result retained from those routes is screened and every exclusion has a concrete reason.
 4. Work families, public dates, and material chronology are resolved or explicitly bounded.
-5. Current-frontier coverage is complete through claim-appropriate working-paper, publication, book, or synthesis routes, and two successive reasonable expansion rounds—new synonyms, citation chains, surveys, authors, or repositories as appropriate—use distinct logged searches and produce no new `closest` or `material_adjacent` work.
+5. Current-frontier coverage is complete through claim-appropriate working-paper, publication, book, or synthesis routes, and two successive reasonable expansion rounds—new synonyms, citation chains, surveys, authors, or repositories as appropriate—use distinct logged searches and produce no new `closest`, `material_prior_work`, or `material_adjacent` work.
 6. No unresolved candidate could reasonably change a novelty, attribution, or missing-citation verdict.
 
 Before you finish, go back over every source you found but did not use. Use those that bear directly on the main claim, including any that support the paper, and make sure each of the others has a reason for being left out.

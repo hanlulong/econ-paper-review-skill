@@ -818,6 +818,74 @@ class GeneratePdfReportTests(unittest.TestCase):
             self.assertEqual(obsolete.read_text(encoding="utf-8"), "old output")
             self.assertEqual((delivery_root / "paper-review.pdf").read_bytes(), pdf_before)
 
+    HANDOFF_FILES = (
+        "synthetic-valid-001-review-actions.json",
+        "revision-tasks.json",
+        "revision-tasks (1).json",
+        "revision-agent-brief.md",
+        "revision-response.json",
+        "revision-response.template.json",
+    )
+
+    def finalize_here(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(FINALIZER), *arguments, "--renderer", "reportlab"],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_saved_handoff_files_survive_the_next_finalization(self) -> None:
+        # The delivery README tells the author to save these files in the folder.
+        for separate in (False, True):
+            with self.subTest(separate=separate), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary) / "review"
+                target = Path(temporary) / "package" if separate else root / "supporting"
+                shutil.copytree(FIXTURE, target)
+                arguments = [str(target)] + (["--delivery-dir", str(root)] if separate else [])
+                first = self.finalize_here(*arguments)
+                self.assertEqual(first.returncode, 0, first.stderr)
+                for name in self.HANDOFF_FILES:
+                    (root / name).write_text(f"saved {name}\n", encoding="utf-8")
+                ledger_path = target / "findings.json"
+                ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+                ledger["findings"][0]["title"] = "The uniqueness claim fails when payoffs tie"
+                ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+                second = self.finalize_here(*arguments)
+                self.assertEqual(second.returncode, 0, second.stderr)
+                self.assertIn(
+                    "The uniqueness claim fails when payoffs tie",
+                    (root / "reports" / "referee-report.md").read_text(encoding="utf-8"),
+                )
+                for name in self.HANDOFF_FILES:
+                    self.assertEqual(
+                        (root / name).read_text(encoding="utf-8"), f"saved {name}\n"
+                    )
+
+    def test_an_unknown_delivery_entry_stops_finalization_before_it_changes_anything(self) -> None:
+        # A separate delivery folder is replaced as a whole, so an unknown file
+        # there would be deleted, not only left beside the new reports.
+        def hashes(folder: Path) -> dict[str, str]:
+            return {
+                path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in folder.rglob("*") if path.is_file()
+            }
+
+        for separate in (False, True):
+            for name in ("notes.txt", "reports/my-notes.md"):
+                with self.subTest(separate=separate, name=name), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary) / "review"
+                    target = Path(temporary) / "package" if separate else root / "supporting"
+                    shutil.copytree(FIXTURE, target)
+                    unknown = root / name
+                    unknown.parent.mkdir(parents=True, exist_ok=True)
+                    unknown.write_text("mine\n", encoding="utf-8")
+                    before = hashes(Path(temporary))
+                    arguments = [str(target)] + (["--delivery-dir", str(root)] if separate else [])
+                    result = self.finalize_here(*arguments)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(unknown.name, result.stderr)
+                    self.assertEqual(hashes(Path(temporary)), before)
+
 
 if __name__ == "__main__":
     unittest.main()

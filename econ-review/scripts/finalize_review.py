@@ -752,13 +752,15 @@ def main() -> int:
             if errors:
                 raise ValueError("\n- ".join(errors))
         else:
-            finalize(args.review_dir, renderer=args.renderer)
             delivery_dir = args.delivery_dir
             if delivery_dir is None and args.review_dir.name == "supporting":
                 delivery_dir = args.review_dir.parent
             if delivery_dir is not None:
-                from create_delivery import create_delivery
+                from create_delivery import check_delivery_destination, create_delivery
 
+                check_delivery_destination(args.review_dir, delivery_dir)
+            finalize(args.review_dir, renderer=args.renderer)
+            if delivery_dir is not None:
                 create_delivery(
                     args.review_dir,
                     delivery_dir,

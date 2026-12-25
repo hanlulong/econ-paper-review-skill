@@ -21,6 +21,11 @@ updates:
     # Raise a floor only when the current range excludes the new release;
     # every requirements-core.txt edit changes the managed-runtime hash.
     versioning-strategy: increase-if-necessary
+    ignore:
+      # ReportLab 5.1.1 and later need Pillow 13, which needs Python 3.11, while
+      # setup supports Python 3.10. Remove this when the minimum moves to 3.11.
+      - dependency-name: reportlab
+        versions: [">=5.1.1"]
     groups:
       python-minor-and-patch:
         patterns: ["*"]

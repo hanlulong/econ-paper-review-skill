@@ -31,7 +31,16 @@ from difflib import SequenceMatcher
 from pathlib import Path, PurePath
 from typing import Any, Iterable
 
-from defusedxml import ElementTree as ET
+try:
+    from defusedxml import ElementTree as ET
+except ModuleNotFoundError as exc:
+    if __name__ != "__main__":
+        raise
+    raise SystemExit(
+        f"PDF ingestion failed: the Python package {(exc.name or 'defusedxml').split('.')[0]} is not installed in "
+        f"{sys.executable}. Run this command with REVIEW_PYTHON, the interpreter that "
+        "setup_econ_review.py --runtime-path prints. If it prints none, run setup first."
+    )
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -2476,6 +2485,16 @@ def verify_package(package_dir: Path, *, quiet: bool = False) -> list[str]:
     return errors
 
 
+def require_package_folder(review_dir: Path) -> None:
+    """Catch the reader folder being passed where the package folder belongs."""
+    supporting = review_dir / "supporting"
+    advice = f"pass {supporting} as the review folder, so that the evidence is stored with the review package"
+    if supporting.is_dir():
+        raise IngestionError(f"{review_dir} is the folder for the finished reports; {advice}")
+    if review_dir.name == "review" and not (review_dir / "run.json").exists():
+        print(f"Warning: new reviews keep their files in a supporting folder; {advice}.", file=sys.stderr)
+
+
 def ingest(args: argparse.Namespace) -> Path:
     if not 1 <= args.max_pages <= MAX_PAGES_HARD:
         raise IngestionError(f"--max-pages must be between 1 and {MAX_PAGES_HARD}")
@@ -2512,6 +2531,7 @@ def ingest(args: argparse.Namespace) -> Path:
     if review_dir.is_symlink():
         raise IngestionError("review directory must not be a symbolic link")
     review_dir = review_dir.resolve()
+    require_package_folder(review_dir)
     private_mkdir(review_dir)
     output = args.output if args.output is not None else DEFAULT_OUTPUT_ROOT / source_id
     output_rel = safe_relative(output)

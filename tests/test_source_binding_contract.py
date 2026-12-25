@@ -311,6 +311,26 @@ class SourceBindingContractTests(unittest.TestCase):
                 [{"kind": "anchor", "id": "ANC-03", "purpose": "checked_absence"}],
             )
 
+    def test_source_binding_proposer_runs_before_coverage_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = self.copy_fixture(tmp)
+            existing = PROPOSER.propose(target, source_id="SRC-01", coverage_unit_id="paper")
+            self.assertEqual("existing", existing["coverage_unit_status"])
+            (target / "evidence" / "coverage.json").unlink()
+            planned = PROPOSER.propose(target, source_id="SRC-01", coverage_unit_id="paper")
+            self.assertEqual("planned", planned["coverage_unit_status"])
+            self.assertEqual(existing["scope_templates"], planned["scope_templates"])
+            by_anchor = lambda rows: {
+                row["anchor_id"]: row for row in rows[0]["precise_anchor_templates"]
+            }
+            self.assertEqual(
+                by_anchor(existing["unit_templates"]), by_anchor(planned["unit_templates"])
+            )
+            unnamed = PROPOSER.propose(target)
+            self.assertEqual("SRC-01", unnamed["unit_templates"][0]["coverage_unit_id"])
+            with self.assertRaisesRegex(ValueError, "unknown source ID"):
+                PROPOSER.propose(target, source_id="SRC-99")
+
     def test_clean_strength_can_use_canonical_claim_without_adverse_finding(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             errors = MODULE.validate_review(self.copy_fixture(tmp))

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -37,6 +38,13 @@ READER_FILES = {
 }
 DELIVERY_ROOT_NAMES = {"README.md", PDF_NAME, "reports", "supporting"}
 DELIVERY_REPORT_NAMES = {Path(path).name for path in READER_FILES.values()}
+# The delivery README asks the author to save these Review Desk downloads here.
+HANDOFF_PATTERNS = (
+    "*review-actions*.json",
+    "revision-tasks*.json",
+    "revision-agent-brief*.md",
+    "revision-response*.json",
+)
 OS_JUNK_NAMES = {".ds_store", "thumbs.db", "desktop.ini"}
 NAVIGATION_BLOCK = re.compile(
     r"<!-- review-navigation:start -->.*?<!-- review-navigation:end -->",
@@ -203,6 +211,42 @@ def copy_reader_files(review_dir: Path, delivery_dir: Path, pdf_bytes: bytes) ->
             atomic_write_text(delivery_dir, destination, markdown)
 
 
+def is_handoff_file(path: Path) -> bool:
+    """Return whether a delivery entry is a saved Review Desk or agent handoff."""
+    return (
+        any(fnmatch.fnmatchcase(path.name.casefold(), pattern) for pattern in HANDOFF_PATTERNS)
+        and not is_link_or_junction(path)
+        and path.is_file()
+    )
+
+
+def reject_unexpected_entries(delivery_dir: Path) -> None:
+    """Stop when a rebuild would delete, or mix with, files this tool did not write."""
+    unexpected_root = sorted(
+        path.name for path in delivery_dir.iterdir()
+        if path.name not in DELIVERY_ROOT_NAMES
+        and path.name.casefold() not in OS_JUNK_NAMES
+        and not is_handoff_file(path)
+    )
+    if unexpected_root:
+        raise ValueError(
+            "reader delivery contains unexpected root entries; move them before rebuilding: "
+            + ", ".join(unexpected_root)
+        )
+    reports = delivery_dir / "reports"
+    if is_link_or_junction(reports) or not reports.is_dir():
+        return
+    unexpected_reports = sorted(
+        path.name for path in reports.iterdir()
+        if path.name not in DELIVERY_REPORT_NAMES and path.name.casefold() not in OS_JUNK_NAMES
+    )
+    if unexpected_reports:
+        raise ValueError(
+            "reader delivery reports contains unexpected entries; move them before rebuilding: "
+            + ", ".join(unexpected_reports)
+        )
+
+
 def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[Path]:
     """Reject ambiguous parent contents before refreshing generated reader files."""
     junk: list[Path] = []
@@ -211,15 +255,7 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
             if is_link_or_junction(path) or not path.is_file():
                 raise ValueError(f"delivery OS metadata must be a regular file: {path.name}")
             junk.append(path)
-    unexpected_root = sorted(
-        path.name for path in delivery_dir.iterdir()
-        if path.name not in DELIVERY_ROOT_NAMES and path.name.casefold() not in OS_JUNK_NAMES
-    )
-    if unexpected_root:
-        raise ValueError(
-            "reader delivery contains unexpected root entries; move them before rebuilding: "
-            + ", ".join(unexpected_root)
-        )
+    reject_unexpected_entries(delivery_dir)
     for name in ("README.md", PDF_NAME):
         path = delivery_dir / name
         if path.exists() and (is_link_or_junction(path) or not path.is_file()):
@@ -228,15 +264,6 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
     if reports.exists():
         if is_link_or_junction(reports) or not reports.is_dir():
             raise ValueError("delivery reports path must be a real directory")
-        unexpected_reports = sorted(
-            path.name for path in reports.iterdir()
-            if path.name not in DELIVERY_REPORT_NAMES and path.name.casefold() not in OS_JUNK_NAMES
-        )
-        if unexpected_reports:
-            raise ValueError(
-                "reader delivery reports contains unexpected entries; move them before rebuilding: "
-                + ", ".join(unexpected_reports)
-            )
         for path in reports.iterdir():
             if path.name.casefold() in OS_JUNK_NAMES:
                 if is_link_or_junction(path) or not path.is_file():
@@ -247,6 +274,16 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
     if review_dir != delivery_dir / "supporting":
         raise ValueError("in-place reader delivery must contain the canonical supporting directory")
     return junk
+
+
+def check_delivery_destination(review_dir: Path, delivery_dir: Path) -> None:
+    """Stop before finalization when the delivery folder could not be refreshed."""
+    review_dir = review_dir.expanduser().resolve(strict=True)
+    delivery_dir = delivery_dir.expanduser().resolve(strict=False)
+    if review_dir.name == "supporting" and review_dir.parent == delivery_dir:
+        validate_in_place_destination(review_dir, delivery_dir)
+    elif delivery_dir.is_dir():
+        reject_unexpected_entries(delivery_dir)
 
 
 def create_delivery(
@@ -342,6 +379,8 @@ def create_delivery(
         )
     if delivery_dir.exists() and not replace:
         raise ValueError("delivery directory already exists; pass --replace to rebuild it")
+    if delivery_dir.is_dir():
+        reject_unexpected_entries(delivery_dir)
     delivery_dir.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
         prefix="econ-review-delivery-", dir=delivery_dir.parent
@@ -356,6 +395,10 @@ def create_delivery(
             ),
         )
         copy_reader_files(review_dir, staged, pdf_bytes)
+        if delivery_dir.is_dir():
+            for path in delivery_dir.iterdir():
+                if is_handoff_file(path):
+                    shutil.copy2(path, staged / path.name)
         previous = None
         if delivery_dir.exists():
             previous = delivery_dir.with_name(f".{delivery_dir.name}.backup-{os.getpid()}")

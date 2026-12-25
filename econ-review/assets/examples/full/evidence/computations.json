@@ -1,0 +1,17 @@
+{
+  "schema_version": "0.1",
+  "review_id": "example-full-001",
+  "computations": [
+    {
+      "id": "CMP-01",
+      "finding_ids": ["LOGIC-01"],
+      "input_anchor_ids": ["ANC-101"],
+      "tool": "Python 3.12",
+      "method": "Evaluate both payoffs in Section 1 at theta = c.",
+      "result": "At theta = c = 1 the payoff from action 1 is 0, equal to the payoff from action 0.",
+      "artifact_path": "evidence/computations/CMP-01.json",
+      "artifact_sha256": "70d22f9f4df747368b30dbeca1263cc111f662cdab34f63ad48a2b71b554a258",
+      "tolerance": "exact"
+    }
+  ]
+}

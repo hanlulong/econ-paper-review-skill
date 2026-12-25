@@ -72,6 +72,52 @@ class ReviewTimingTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("stages remain active", result.stderr)
 
+    def test_timing_creates_a_missing_telemetry_record(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            review = self.make_review(tmp)
+            (review / "run.json").write_text('{"review_id": "x"}\n', encoding="utf-8")
+            self.assertEqual(
+                self.command("start", str(review), "--stage", "intake").returncode, 0
+            )
+            moved = self.command(
+                "transition", str(review),
+                "--from-stage", "intake", "--to-stage", "reconstruction",
+            )
+            self.assertEqual(moved.returncode, 0, moved.stderr)
+            telemetry = json.loads((review / "run.json").read_text(encoding="utf-8"))["telemetry"]
+            self.assertGreaterEqual(telemetry["stage_seconds"]["intake"], 0)
+            self.assertEqual(telemetry["passes"], [])
+
+    def test_a_failed_step_saves_nothing_and_can_be_repeated(self) -> None:
+        steps = {
+            "transition": ("--from-stage", "intake", "--to-stage", "reconstruction"),
+            "finish": ("--stage", "intake"),
+        }
+        for command, arguments in steps.items():
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as tmp:
+                review = self.make_review(tmp)
+                self.assertEqual(
+                    self.command("start", str(review), "--stage", "intake").returncode, 0
+                )
+                run_path = review / "run.json"
+                state_path = review / ".econ-review-timing.json"
+                good, before = run_path.read_bytes(), state_path.read_bytes()
+                run_path.write_text("{ not json", encoding="utf-8")
+                self.assertNotEqual(self.command(command, str(review), *arguments).returncode, 0)
+                self.assertEqual(state_path.read_bytes(), before)
+                run_path.write_bytes(good)
+                repeated = self.command(command, str(review), *arguments)
+                self.assertEqual(repeated.returncode, 0, repeated.stderr)
+
+    def test_start_refuses_a_missing_run_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            review = Path(tmp) / "review"
+            review.mkdir()
+            self.assertNotEqual(
+                self.command("start", str(review), "--stage", "intake").returncode, 0
+            )
+            self.assertEqual(list(review.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,30 @@ Use these visible fields exactly once and in this order:
 4. `Suggestions`: give the minimum repair first, explain how it resolves the concern, and say what the proposed check would teach the reader if the broader claim is retained. Label optional strengthening as optional.
 5. `Status`: `[Pending]`, always last.
 
+The author never sees `findings.json`; the report is generated from it. Write these fields knowing where each one appears:
+
+| Report label | Taken from |
+|---|---|
+| Heading | section, exhibit and page of the displayed evidence, then `title` |
+| `Issue` | `issue` |
+| `Relevant text` | `content` of the evidence row named in `display_evidence_id` |
+| `Concern` | `why_it_matters`, then `reader_effect`, then `evidence_boundary` only where it states a limit the comment has not stated; a later sentence that repeats the issue or an earlier sentence is left out |
+| `Suggestions` | `minimum_repair`, then the sentences of `fix.how` that add something new |
+| Revision plan, "Done when" | `fix.resolved_when` |
+| Revision plan, "Payoff" | `fix.publishability` |
+
+`Concern` is therefore three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and the point up to which the paper is right.
+
+A worked example, from `assets/examples/full/findings.json`:
+
+> **Issue**: The proposition says that the action is unique for every parameter value, but at θ = c the two actions give the same payoff.
+>
+> **Concern**: Section 2 already shows that both actions maximize the payoff when θ = c. The proposition therefore contradicts the paper's own calculation at the one point where uniqueness is in doubt. A reader who relies on the stated result would conclude that the model always predicts a single action, although at the boundary it allows either one. *(`why_it_matters`)* The next sentence uses the proposition to summarize the comparative static, so the reader is not told what the agent does at the point where the choice switches from action 0 to action 1. *(`reader_effect`)* The result holds as stated whenever θ and c differ; only the case of equal payoffs is open. *(`evidence_boundary`)*
+>
+> **Suggestions**: State that the action is unique when θ ≠ c and that both actions are optimal when θ = c. *(`minimum_repair`)* Make the same change in the sentence that summarizes the comparative static. If you prefer to keep a single prediction, name the rule that selects an action when the payoffs are equal and explain why it is reasonable in this setting. *(`fix.how`)*
+
+Before finalizing, run `"$REVIEW_PYTHON" "$SKILL_ROOT/scripts/generate_reports.py" review/supporting` and read `report.md` once from start to end as the author would. Fix whatever is unclear, repeated, or abrupt in `findings.json`, never in `report.md`, and generate it again.
+
 The visible merge is presentational. Keep `fix.what`, `fix.how`, and `fix.resolved_when` distinct in canonical state. Also store `minimum_repair`, `evidence_boundary` (what the evidence can and cannot settle; the report prints it only where it says something the comment does not), one `display_evidence_id`, and any `related_evidence_ids` or `related_locations`. Multi-location conflicts must expose the other checked locations in a compact sentence. Do not copy the same recommendation into multiple fields.
 
 Leave a blank line after the block quote. This is a rendering requirement, not cosmetic: without it, CommonMark may absorb the following bold label into the quotation.

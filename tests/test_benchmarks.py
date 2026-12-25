@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -150,9 +151,8 @@ class BenchmarkHarnessTests(unittest.TestCase):
                 MODULE.subprocess, "run", return_value=mock.Mock(returncode=0)
             ):
                 result = MODULE.evaluate_case(case, reviews=reviews)
-            self.assertTrue(result["required_issue_concepts"]["promised-object"])
             self.assertEqual(
-                result["required_issue_matches"]["promised-object"][0]["finding_id"],
+                result["keyword_mentions"]["expected_issues"]["promised-object"][0]["finding_id"],
                 "<unnamed>",
             )
 
@@ -213,8 +213,7 @@ class BenchmarkHarnessTests(unittest.TestCase):
                 MODULE.subprocess, "run", return_value=mock.Mock(returncode=0)
             ):
                 result = MODULE.evaluate_case(case, reviews=reviews)
-            self.assertFalse(result["required_issue_concepts"]["promised-object"])
-            self.assertEqual(result["required_issue_matches"]["promised-object"], [])
+            self.assertEqual(result["keyword_mentions"]["expected_issues"]["promised-object"], [])
 
     def test_source_quote_without_reviewer_diagnosis_cannot_satisfy_rubric(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -244,7 +243,96 @@ class BenchmarkHarnessTests(unittest.TestCase):
                 MODULE.subprocess, "run", return_value=mock.Mock(returncode=0)
             ):
                 result = MODULE.evaluate_case(case, reviews=reviews)
-            self.assertFalse(result["required_issue_concepts"]["promised-object"])
+            self.assertEqual(result["keyword_mentions"]["expected_issues"]["promised-object"], [])
+
+    def test_keyword_mentions_never_decide_a_pass(self) -> None:
+        # Praise matches the same words as criticism, so mentions are a reading aid.
+        contract = MODULE.load_json(ROOT / "benchmarks" / "cases.json")
+        case = next(case for case in contract["cases"] if case["id"] == "hybrid-mechanism")
+        praise = (
+            "The mechanism is convincing: effort raises sales, multiple outcomes agree, "
+            "and customer demand is not affected."
+        )
+        burdens = [
+            {"id": burden, "parent_id": burden, "status": "active"}
+            for burden in case["required_active_burdens"] + case["required_active_parent_burdens"]
+        ]
+        for text, mentioned in ((praise, True), ("The notation is clear.", False)):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as temporary:
+                review = Path(temporary) / case["id"]
+                review.mkdir()
+                (review / "run.json").write_text(
+                    json.dumps({"status": "complete", "activated_burdens": burdens}),
+                    encoding="utf-8",
+                )
+                (review / "findings.json").write_text(
+                    json.dumps({"findings": [{"id": "SUB-01", "status": "open", "issue": text}]}),
+                    encoding="utf-8",
+                )
+                with mock.patch.object(
+                    MODULE.subprocess, "run", return_value=mock.Mock(returncode=0)
+                ):
+                    result = MODULE.evaluate_case(case, reviews=Path(temporary))
+                expected = result["keyword_mentions"]["expected_issues"]
+                self.assertEqual(all(expected.values()), mentioned)
+                self.assertFalse(MODULE.result_failed(result, require_all=True))
+                self.assertNotIn("required_issue_concepts", result)
+
+    def test_delivered_review_folder_is_read_from_supporting(self) -> None:
+        delivered = ROOT / "docs" / "sample-review" / "review"
+        for layout in ("delivered", "canonical files only"):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as temporary:
+                review = Path(temporary) / "synthetic-case"
+                shutil.copytree(
+                    delivered if layout == "delivered" else delivered / "supporting", review
+                )
+                with mock.patch.object(
+                    MODULE.subprocess, "run", return_value=mock.Mock(returncode=0)
+                ) as finalizer:
+                    result = MODULE.evaluate_case(self.minimal_case(), reviews=Path(temporary))
+                self.assertEqual(result["status"], "evaluated")
+                self.assertTrue(result["contract_valid"])
+                checked = Path(finalizer.call_args.args[0][2])
+                self.assertEqual(checked, review / "supporting" if layout == "delivered" else review)
+
+    def test_patterns_accept_plain_wording_and_respect_word_boundaries(self) -> None:
+        contract = MODULE.load_json(ROOT / "benchmarks" / "cases.json")
+        patterns = {
+            (case["id"], concept["id"]): concept["patterns"]
+            for case in contract["cases"]
+            for concept in case["required_issue_concepts"]
+        }
+        cases = (
+            ("macro-transition", "cross-result-coherence", True,
+             "The text says output falls at every horizon, but the reported response turns "
+             "positive after four periods."),
+            ("macro-transition", "cross-result-coherence", True,
+             "Both descriptions cannot fit the same series."),
+            ("macro-transition", "calibration-transport-scope", True,
+             "One calibration cannot support a conclusion about small open economies in general."),
+            ("macro-transition", "shock-units", True,
+             "The policy is a one-unit shock, but the rule is never written down."),
+            ("macro-transition", "shock-units", False,
+             "Earlier work estimates that contractionary shocks in the United States raise debt."),
+            ("structural-counterfactual", "counterfactual-transport-scope", True,
+             "A single calibration cannot support a claim about every retail market."),
+            ("empirical-randomized", "claim-scope", True,
+             "Volunteers at one factory cannot support a conclusion about all manufacturing workers."),
+            ("empirical-randomized", "claim-scope", False,
+             "The smallest gap is found among workers who answered twice."),
+            ("empirical-randomized", "inconsistent-p-value", True,
+             "The reported p-value of 0.04 does not follow from the reported rates and sample sizes."),
+            ("empirical-randomized", "inconsistent-p-value", True,
+             "The reported counts imply a two-sided p-value of about 0.10 or more."),
+            ("empirical-randomized", "inconsistent-p-value", False,
+             "The paper reports a p-value of 0.04 for the main outcome."),
+            ("formal-theory-existence", "uniqueness", False,
+             "The properties of the utility function are standard."),
+        )
+        for case_id, concept_id, expected, text in cases:
+            with self.subTest(concept=concept_id, text=text):
+                matches = MODULE.concept_matches([("SUB-01", text)], patterns[case_id, concept_id])
+                self.assertEqual(bool(matches), expected)
 
     def test_parent_aggregation_uses_active_precedence_and_not_absence(self) -> None:
         burdens = [
@@ -285,13 +373,18 @@ class BenchmarkHarnessTests(unittest.TestCase):
                 MODULE.subprocess, "run", return_value=mock.Mock(returncode=0)
             ):
                 result = MODULE.evaluate_case(case, reviews=reviews)
-            self.assertFalse(result["required_issue_concepts"]["promised-object"])
+            self.assertEqual(result["keyword_mentions"]["expected_issues"]["promised-object"], [])
 
     def test_cross_family_connective_rubrics_and_clean_traps_are_declared(self) -> None:
         contract = MODULE.load_json(ROOT / "benchmarks" / "cases.json")
         self.assertEqual(contract["case_contract"], "rubric_only_seed")
         cases = {case["id"]: case for case in contract["cases"]}
         expected_required = {
+            "empirical-randomized": {
+                "attrition",
+                "collected-unreported-outcome",
+                "inconsistent-p-value",
+            },
             "descriptive-index": {
                 "index-interpretation-bridge",
                 "promised-unreported-decomposition",
