@@ -9,10 +9,15 @@ import re
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from round_reconciliation import (  # noqa: E402
+    printed_literature,
+    printed_writing_audit,
+    set_aside_comments,
+)
 from safe_io import atomic_write_text, canonical_portable_path, strict_json_load  # noqa: E402
 from source_text import drop_pdf_markers  # noqa: E402
 
@@ -1009,18 +1014,42 @@ def unlisted_major_rows(ledger: dict[str, Any], synthesis: dict[str, Any]) -> li
     ]
 
 
-def technical_verdict(ledger: dict[str, Any], synthesis: dict[str, Any]) -> tuple[str, str]:
+def set_aside_phrase(set_aside: Iterable[dict[str, Any]]) -> str:
+    """Name the critical and major comments that the author set aside, if any."""
+    severities = [row.get("severity") for row in set_aside if row.get("severity") in {"critical", "major"}]
+    if not severities:
+        return ""
+    kind = " or ".join(sorted(set(severities)))
+    return f"{counted(len(severities), kind + ' comment')} that the author set aside"
+
+
+def no_blocking_issue(left_out: str) -> str:
+    start = f"Apart from {left_out}, no issue" if left_out else "No issue"
+    return f"{start} found in this review would prevent publication by itself."
+
+
+def technical_verdict(
+    ledger: dict[str, Any],
+    synthesis: dict[str, Any],
+    set_aside: Iterable[dict[str, Any]] = (),
+) -> tuple[str, str]:
     """Say whether the main claim holds and what the paper needs, in two sentences.
 
     A review for no named journal records "Not assessed" as its recommendation.
-    The author still needs the answer, and the principal concerns hold it.
+    The author still needs the answer, and the principal concerns hold it. A
+    major comment that the author set aside is no longer a concern of this
+    review, but the paper may still contain the problem, so the verdict says so.
     """
+    left_out = set_aside_phrase(set_aside)
     raw_concerns = synthesis.get("principal_concerns")
     if not isinstance(raw_concerns, list):
         return "", ""
     concerns = [row for row in raw_concerns if isinstance(row, dict)]
     if not concerns:
-        verdict = "Nothing in this review overturns the main claim."
+        verdict = (
+            f"Apart from {left_out}, nothing in this review overturns the main claim."
+            if left_out else "Nothing in this review overturns the main claim."
+        )
         if synthesis.get("other_major_finding_ids") or unlisted_major_rows(ledger, synthesis):
             return verdict, "The major comments still call for changes."
         comments = active_rows(ledger, "substance") + active_rows(ledger, "writing")
@@ -1036,7 +1065,7 @@ def technical_verdict(ledger: dict[str, Any], synthesis: dict[str, Any]) -> tupl
     concern_words = "main concern" if len(decisive) == 1 else "main concerns"
     text = " ".join(f"{row.get('rationale')} {row.get('upgrade_condition')}" for row in decisive)
     new_work = "a new solution of its model" if _NEW_SOLUTION.search(text) else "new analysis"
-    return verdict, {
+    needs = {
         "claim_narrowing": f"Rewording the claim would settle the {concern_words}.",
         "within_current_design": f"The paper can fix the {concern_words} within its present design.",
         "additional_analysis": f"The paper needs {new_work}, not only rewording, and the result may change.",
@@ -1045,6 +1074,7 @@ def technical_verdict(ledger: dict[str, Any], synthesis: dict[str, Any]) -> tupl
         "redesign": "The paper needs a different design or a narrower claim.",
         "no_clear_fix": f"There is no clear way to fix the {concern_words} in the present paper.",
     }.get(needed, "")
+    return verdict, f"{needs} This leaves out {left_out}.".strip() if left_out else needs
 
 
 def canonical_manifest(
@@ -1263,11 +1293,12 @@ def render_landing_page(
             "terminology, mechanics, figures, and style."
         )
 
+    set_aside = set_aside_comments(review_dir, run).values()
     lines = [
         "# Start here: paper review",
         "",
         *(
-            [" ".join(technical_verdict(ledger, synthesis)).strip(), ""]
+            [" ".join(technical_verdict(ledger, synthesis, set_aside)).strip(), ""]
             if posture_key == "not_assessed" else []
         ),
         f"**Recommendation:** {POSTURE[posture_key]}",
@@ -1282,7 +1313,7 @@ def render_landing_page(
     ]
     lines.extend(["", "## Highest-priority concerns", ""])
     if not concerns:
-        lines.append("No issue found in this review would prevent publication by itself.")
+        lines.append(no_blocking_issue(set_aside_phrase(set_aside)))
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
         if not isinstance(concern, dict):
@@ -1805,6 +1836,7 @@ def render_report(
     include_writing: bool = True,
     round_reconciliation: dict[str, Any] | None = None,
     external_sources: dict[str, Any] | None = None,
+    set_aside: Iterable[dict[str, Any]] = (),
 ) -> str:
     all_rows = finding_rows(ledger)
     by_id: dict[str, dict[str, Any]] = {}
@@ -1885,7 +1917,7 @@ def render_report(
         "## Recommendation and main grounds",
         "",
         *(
-            [" ".join(technical_verdict(ledger, synthesis)).strip(), ""]
+            [" ".join(technical_verdict(ledger, synthesis, set_aside)).strip(), ""]
             if posture_key == "not_assessed" else []
         ),
         f"**Recommendation**: {POSTURE[posture_key]}",
@@ -1903,8 +1935,11 @@ def render_report(
     concerns = synthesis.get("principal_concerns")
     if not isinstance(concerns, list):
         raise ValueError("synthesis.json.principal_concerns must be an array")
+    left_out = set_aside_phrase(set_aside)
     if not concerns:
-        lines.extend(["No issue found in this review would prevent publication by itself.", ""])
+        lines.extend([no_blocking_issue(left_out), ""])
+    elif left_out:
+        lines.extend([f"This section leaves out {left_out}.", ""])
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
         if not isinstance(concern, dict):
@@ -1983,7 +2018,10 @@ def render_report(
         f"## Detailed Comments ({len(substance)})",
         "",
     ])
-    lines.append("\n\n".join(detail_block(index, row) for index, row in enumerate(substance, start=1)))
+    lines.append(
+        "\n\n".join(detail_block(index, row) for index, row in enumerate(substance, start=1))
+        or "There are no open comments on the substance of the paper."
+    )
     rendered = "\n".join(lines).rstrip() + "\n"
     assert_author_facing_markdown_safe(rendered, "report.md")
     return rendered
@@ -2505,6 +2543,11 @@ def main() -> int:
             indent=2,
             ensure_ascii=False,
         ) + "\n"
+        set_aside = set_aside_comments(args.review_dir, run)
+        if writing_audit is not None:
+            writing_audit = printed_writing_audit(writing_audit, set_aside)
+        if external_sources is not None:
+            external_sources = printed_literature(external_sources, set_aside)
         if args.check:
             if not manifest_path.exists() or manifest_path.read_text(encoding="utf-8") != manifest_output:
                 raise ValueError(f"{manifest_path} is not synchronized with the v0.3 document set")
@@ -2517,6 +2560,7 @@ def main() -> int:
                 include_writing,
                 round_reconciliation,
                 external_sources,
+                set_aside.values(),
             ),
             args.review_dir / "README.md": render_landing_page(
                 args.review_dir,

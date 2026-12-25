@@ -21,11 +21,13 @@ from safe_io import (  # noqa: E402
     atomic_write_text,
     is_link_or_junction,
     require_valid_pdf_bytes,
+    sha256_bytes,
     strict_json_load,
 )
 from generate_pdf_report import build_professional_pdf, paper_identity  # noqa: E402
 from generate_reports import technical_verdict  # noqa: E402
 from latex_pdf_renderer import LatexRenderError  # noqa: E402
+from round_reconciliation import PRIOR_ROUND_DIR, set_aside_comments  # noqa: E402
 from validate_review import validate_review  # noqa: E402
 
 
@@ -96,7 +98,9 @@ def delivery_readme(review_dir: Path) -> str:
     mode = str(run.get("mode") or "review").title()
     target = run.get("target") if isinstance(run.get("target"), dict) else {}
     if posture_key == "not_assessed":
-        verdict = " ".join(technical_verdict(findings, synthesis)).strip()
+        verdict = " ".join(
+            technical_verdict(findings, synthesis, set_aside_comments(review_dir, run).values())
+        ).strip()
         verdict_line = f"**{verdict}**\n\n" if verdict else ""
         if not str(target.get("venue") or "").strip() and target.get("tier") in {None, "unspecified"}:
             posture += ", because no target journal was named"
@@ -153,15 +157,28 @@ def delivery_readme(review_dir: Path) -> str:
         + "Your decisions are saved in that browser for that address only. Export them before you switch "
         + "browsers, computers, or the `--port` setting.\n\n"
         + "## Next round\n\n"
-        + "1. In Review Desk, decide every comment, open **My revision plan**, click **Download decisions** "
-        + "(it saves `<review-id>-review-actions.json`) and **Advanced task file** (`revision-tasks.json`), "
-        + "and save both in this folder.\n"
-        + "2. Revise the paper, or hand the exported revision plan to your agent.\n"
-        + "3. Ask your agent: \"Review the revised paper as round 2 using this review folder.\" "
-        + "The next round rechecks every decision and sweeps the whole paper again.\n\n"
+        + next_round_text(bool(active))
         + "## Supporting material\n\n"
         + "The `supporting/` folder keeps the source evidence and working files needed for later review rounds. "
         + "You normally do not need to open or edit it.\n"
+    )
+
+
+def next_round_text(has_open_comments: bool) -> str:
+    if not has_open_comments:
+        return (
+            "No comments are open, so no further round is needed. If the paper changes, ask your agent "
+            "for a new review.\n\n"
+        )
+    return (
+        "1. In Review Desk, decide every comment, open **My revision plan**, click **Download decisions** "
+        "(it saves `<review-id>-review-actions.json`) and **Advanced task file** (`revision-tasks.json`), "
+        "and save both in this folder.\n"
+        "2. Revise the paper, or hand the exported revision plan to your agent. If an agent did the work, "
+        "save its `revision-response.json` in this folder too.\n"
+        "3. Ask your agent: \"Review the revised paper as the next round of the review in this folder.\" "
+        "The next round rechecks every decision and sweeps the whole paper again. It gets a folder of its own, "
+        "so this review stays as it is.\n\n"
     )
 
 
@@ -276,10 +293,35 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
     return junk
 
 
+def earlier_round_files(review_dir: Path, delivery_dir: Path) -> list[str]:
+    """Name the files in a delivery folder that belong to the round before this one."""
+    run = load_object(review_dir / "run.json")
+    snapshots = review_dir / PRIOR_ROUND_DIR
+    if run.get("prior_round") is None or not snapshots.is_dir() or not delivery_dir.is_dir():
+        return []
+    prior = {path.name: path.read_bytes() for path in snapshots.glob("*.json")}
+    files = [
+        path.name for path in delivery_dir.iterdir()
+        if is_handoff_file(path) and path.read_bytes() in prior.values()
+    ]
+    # Finalizing the earlier round recorded the ledger that this round answers to.
+    receipt = review_dir / "finalization.json"
+    recorded = load_object(receipt).get("artifacts") if receipt.is_file() else None
+    if isinstance(recorded, dict) and recorded.get("findings.json") in map(sha256_bytes, prior.values()):
+        files += [name for name in ("README.md", PDF_NAME) if (delivery_dir / name).is_file()]
+    return sorted(files)
+
+
 def check_delivery_destination(review_dir: Path, delivery_dir: Path) -> None:
     """Stop before finalization when the delivery folder could not be refreshed."""
     review_dir = review_dir.expanduser().resolve(strict=True)
     delivery_dir = delivery_dir.expanduser().resolve(strict=False)
+    if earlier := earlier_round_files(review_dir, delivery_dir):
+        raise ValueError(
+            f"{delivery_dir} still holds files of the earlier round: {', '.join(earlier)}. Every round has its "
+            "own folder: move this round's supporting/ into a new one, such as review-round-2/, and finalize "
+            "it there"
+        )
     if review_dir.name == "supporting" and review_dir.parent == delivery_dir:
         validate_in_place_destination(review_dir, delivery_dir)
     elif delivery_dir.is_dir():
