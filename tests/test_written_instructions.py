@@ -165,6 +165,12 @@ class ExamplePackageTests(unittest.TestCase):
             errors = [error.message for error in Draft202012Validator(schema(kind)).iter_errors(value)]
             self.assertEqual([], errors)
 
+    def test_round_example_matches_its_schema(self) -> None:
+        value = json.loads((EXAMPLES / "round-reconciliation.json").read_text(encoding="utf-8"))
+        errors = [error.message for error in Draft202012Validator(schema("round-reconciliation")).iter_errors(value)]
+        self.assertEqual([], errors)
+        self.assertEqual({"unchanged", "user_excluded"}, {row["outcome"] for row in value["records"]})
+
     def test_examples_can_be_finalized(self) -> None:
         for mode in ("quick", "full"):
             with self.subTest(mode), tempfile.TemporaryDirectory() as tmp:
