@@ -1774,6 +1774,22 @@ def validate_evidence(evidence: Any, label: str, errors: list[str]) -> None:
             errors.append(f"{item_label} requires non-empty content")
 
 
+def states_what_the_text_leaves_open(item: dict[str, Any]) -> bool:
+    """Say whether a finding records why the manuscript cannot settle the point."""
+
+    boundary = item.get("evidence_boundary")
+    if isinstance(boundary, str) and boundary.strip():
+        return True
+    evidence = item.get("evidence")
+    return any(
+        isinstance(row, dict)
+        and row.get("type") == "absence_scope"
+        and isinstance(row.get("scope_checked"), str)
+        and bool(row["scope_checked"].strip())
+        for row in (evidence if isinstance(evidence, list) else [])
+    )
+
+
 def validate_finding(item: Any, index: int, errors: list[str]) -> str | None:
     label = f"findings[{index}]"
     if not isinstance(item, dict):
@@ -4532,9 +4548,17 @@ def _collect_review_errors(
         for item in active:
             if item.get("verification") != "passed":
                 errors.append(f"complete run requires passed verification for {item.get('id')}")
-            if item.get("support_state") not in {"supported", "partially_supported", "in_conflict"}:
+            support_state = item.get("support_state")
+            if support_state == "inconclusive_from_text":
+                if not states_what_the_text_leaves_open(item):
+                    errors.append(
+                        f"finding {item.get('id')} is inconclusive_from_text, so it must rest on a "
+                        "checked absence (evidence type absence_scope with scope_checked) or state "
+                        "its evidence_boundary"
+                    )
+            elif support_state not in {"supported", "partially_supported", "in_conflict"}:
                 errors.append(
-                    f"complete run cannot report unresolved support state {item.get('support_state')!r} for {item.get('id')}"
+                    f"complete run cannot report unresolved support state {support_state!r} for {item.get('id')}"
                 )
         required_artifacts = [
             "evidence/reconstruction.md",

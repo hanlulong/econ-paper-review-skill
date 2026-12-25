@@ -42,7 +42,7 @@ Classify claim support as:
 - `inconclusive_from_text`
 - `not_assessed`
 
-Prefer `inconclusive_from_text` to a manufactured pass or failure. An omission becomes a criticism only after a targeted absence search and only when disclosure is necessary to evaluate or reproduce a material claim.
+Prefer `inconclusive_from_text` to a manufactured pass or failure. A finding in a finished review may keep that state when it rests on a checked absence or states its `evidence_boundary`; `not_assessed` may not remain. An omission becomes a criticism only after a targeted absence search and only when disclosure is necessary to evaluate or reproduce a material claim.
 
 ## Minimize bias and protect confidentiality
 

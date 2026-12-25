@@ -433,6 +433,38 @@ class FailingStateTests(PreflightTestCase):
         self.assertNotIn("LOGIC-05", plan)
 
 
+class InconclusiveFindingTests(PreflightTestCase):
+    def errors_for(self, change) -> list[str]:
+        target = self.draft()
+
+        def edit(ledger: dict) -> None:
+            row = ledger["findings"][0]
+            row["support_state"] = "inconclusive_from_text"
+            change(row)
+
+        self.edit(target, "findings.json", edit)
+        return [error for error in self.preflight(target) if "inconclusive_from_text" in error]
+
+    def test_recorded_evidence_boundary_is_enough(self) -> None:
+        self.assertEqual(self.errors_for(lambda row: None), [])
+
+    def test_checked_absence_is_enough(self) -> None:
+        def change(row: dict) -> None:
+            row.pop("evidence_boundary")
+            row["evidence"].append({
+                **row["evidence"][0], "id": "EVD-LOGIC-01-B", "type": "absence_scope",
+                "representation": "checked_absence",
+                "scope_checked": "Sections 1 to 3 were searched for a tie-breaking rule.",
+            })
+        self.assertEqual(self.errors_for(change), [])
+
+    def test_an_unexplained_doubt_is_refused(self) -> None:
+        errors = self.errors_for(lambda row: row.pop("evidence_boundary"))
+        self.assertEqual(len(errors), 1)
+        self.assertIn("finding LOGIC-01", errors[0])
+        self.assertIn("evidence_boundary", errors[0])
+
+
 class BrokenLedgerTests(PreflightTestCase):
     def test_a_null_array_never_crashes_and_names_its_field(self) -> None:
         def arrays(value: object, path: tuple = ()):
