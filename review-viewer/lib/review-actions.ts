@@ -808,6 +808,11 @@ export function rolloverReviewActionForNextRound(
   );
 }
 
+/** Say how many comments with saved work have no counterpart in the open review. */
+export function unmatchedActionsMessage(count: number): string {
+  return `${count} comment${count === 1 ? "" : "s"} with saved notes or decisions ${count === 1 ? "is" : "are"} not in this round of the review.`;
+}
+
 /** Reconcile exact canonical IDs. A different review ID is never applied; a revised fingerprint starts a safe new-round rollover. */
 export function reconcileReviewActions(
   payloadValue: unknown,
@@ -835,7 +840,7 @@ export function reconcileReviewActions(
     warnings.push({
       code: "fingerprint_mismatch",
       message: reviewIdMatches
-        ? "The review ledger changed after these actions were exported. Notes and personal priorities were carried forward for exact surviving finding IDs, but current comments must be reviewed again; active workflow states were reopened. Explicit not-relevant or not-addressable exclusions remain reviewed if their exact IDs still survive."
+        ? "The comments have changed since these decisions were made. Notes and personal priorities were carried forward, but the comments must be reviewed again, and any you had marked ready are open again. Comments you set aside as “does not apply” or “cannot address” stay set aside."
         : "The action file also has a different review fingerprint. No actions were applied because its review ID does not match the current review.",
     });
   }
@@ -851,7 +856,7 @@ export function reconcileReviewActions(
   if (unmatchedEntryIds.length) {
     warnings.push({
       code: "unmatched_entries",
-      message: `${unmatchedEntryIds.length} action ${unmatchedEntryIds.length === 1 ? "entry does" : "entries do"} not match an exact current finding ID.`,
+      message: unmatchedActionsMessage(unmatchedEntryIds.length),
     });
   }
   const reconciledEntries = matchedEntries.map((entry) => (

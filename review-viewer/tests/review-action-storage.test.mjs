@@ -59,9 +59,9 @@ test("changed-ledger restore preserves the complete prior-fingerprint payload", 
   assert.equal(restored.entries["KEEP-01"].user_priority, "P0");
   assert.equal(restored.entries["KEEP-01"].response_note, "Implemented in Section 2.");
   assert.deepEqual(restored.rereview_required_finding_ids, ["KEEP-01"]);
-  assert.match(restored.warning, /complete prior payload remains archived/i);
-  assert.match(restored.warning, /1 action entry does not match/i);
-  assert.match(restored.warning, /current comments must be reviewed again/i);
+  assert.match(restored.warning, /Nothing saved with the other rounds was deleted/);
+  assert.match(restored.warning, /1 comment with saved notes or decisions is not in this round of the review/);
+  assert.match(restored.warning, /comments must be reviewed again/i);
   assert.equal(storage.getItem(reviewActionStorageKey("review-1", "old-ledger")), archivedBefore, "automatic rollover must not rewrite the archived prior round");
 
   const current = generateReviewActionsPayload({
@@ -121,7 +121,7 @@ test("v3 fingerprint snapshots migrate by exact finding ID into v4 storage", () 
   assert.equal(restored.entries["ITEM-01"].user_priority, null);
   assert.equal(restored.entries["ITEM-01"].reviewed, false);
   assert.deepEqual(restored.rereview_required_finding_ids, ["ITEM-01"]);
-  assert.match(restored.warning, /prior ledger snapshot/i);
+  assert.match(restored.warning, /comments have changed since these decisions were made/);
   assert.ok(storage.getItem("review-desk:v3:review-3:prior-ledger"), "migration must not delete archived v3 data");
 });
 
@@ -165,7 +165,14 @@ test("an exact current-fingerprint payload wins while older snapshots remain vis
   assert.equal(restored.entries["ITEM-01"].reviewed, true);
   assert.equal(restored.entries["ITEM-01"].user_priority, "P1");
   assert.deepEqual(restored.rereview_required_finding_ids, []);
-  assert.match(restored.warning, /prior ledger action snapshot remains archived/i);
+  assert.match(restored.warning, /decisions from 1 other round of this review are also saved/);
+  // v0.3.3 stored an empty snapshot when a round was merely opened; that is not a decision.
+  storage.setItem(reviewActionStorageKey("review-2", "looked-at"), JSON.stringify(generateReviewActionsPayload({
+    source_review_id: "review-2", source_review_fingerprint: "looked-at", exported_at: "2026-07-12T13:00:00Z", entries: [],
+  })));
+  assert.equal(restoreBrowserReviewActions(storage, {
+    review_id: "review-2", review_fingerprint: "current", finding_ids: ["ITEM-01"],
+  }).warning, restored.warning);
 });
 
 test("review-ID-only legacy storage is conservatively rolled into a new round", () => {
@@ -484,7 +491,7 @@ test("a comment missing from one round is carried over from the round that had i
   assert.equal(third.entries["ITEM-01"].response_note, "Kept from round 1.");
   assert.equal(third.entries["ITEM-02"].response_note, "New.");
   assert.deepEqual(third.opened.rereview_required_finding_ids.sort(), ["ITEM-01", "ITEM-02"]);
-  assert.match(third.opened.warning, /Actions from 2 prior ledger snapshots/);
+  assert.match(third.opened.warning, /decisions from 2 other rounds of this review were combined.*latest edit/);
 });
 
 test("carried-over actions are saved once, so a second tab reads the same history", () => {

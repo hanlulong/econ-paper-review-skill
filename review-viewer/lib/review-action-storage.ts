@@ -5,6 +5,7 @@ import {
   parseReviewActions,
   reconcileReviewActions,
   reviewActionMapsEqual,
+  unmatchedActionsMessage,
   type ReviewActionEntry,
   type ReviewActionSourceManuscript,
   type ReviewActionsPayload,
@@ -147,6 +148,12 @@ export function listKeptActionCopies(storage: ReviewActionStorage, reviewId: str
   }).sort((left, right) => (left.kept_at < right.kept_at ? -1 : left.kept_at > right.kept_at ? 1 : 0));
 }
 
+function unreadableRounds(count: number) {
+  return count
+    ? `${count} saved cop${count === 1 ? "y" : "ies"} from other rounds could not be read and ${count === 1 ? "was" : "were"} left untouched.`
+    : undefined;
+}
+
 function joinWarnings(values: Array<string | undefined>) {
   return values.map((value) => value?.trim()).filter(Boolean).join(" ");
 }
@@ -173,6 +180,11 @@ export function restoreBrowserReviewActions(
     const previousKeys = keys.filter((key) => key.startsWith(previousPrefix));
     const exact = storage.getItem(exactKey);
     if (exact !== null) {
+      // Earlier versions also saved an empty snapshot for every round that was only looked at.
+      const otherRounds = [...archivedCurrentKeys, ...previousKeys].filter((key) => {
+        const entries = readStoredEntries(storage.getItem(key) || "", current.review_id, key);
+        return entries === null || Object.keys(entries).length > 0;
+      }).length;
       let result: ReturnType<typeof reconcileReviewActions>;
       try {
         result = reconcileReviewActions(
@@ -186,7 +198,7 @@ export function restoreBrowserReviewActions(
           rereview_required_finding_ids: [],
           stored_text: null,
           unreadable_text: exact,
-          warning: `Saved browser actions could not be restored safely and were left untouched: ${error instanceof Error ? error.message : "invalid local data"}`,
+          warning: `The decisions saved for this review could not be read and were left untouched: ${error instanceof Error ? error.message : "invalid local data"}`,
         };
       }
       return {
@@ -195,8 +207,8 @@ export function restoreBrowserReviewActions(
         rereview_required_finding_ids: result.rereview_required_finding_ids,
         warning: joinWarnings([
           result.warnings.map((warning) => warning.message).join(" "),
-          archivedCurrentKeys.length + previousKeys.length
-            ? `${archivedCurrentKeys.length + previousKeys.length} prior ledger action snapshot${archivedCurrentKeys.length + previousKeys.length === 1 ? " remains" : "s remain"} archived in this browser under the original fingerprint${archivedCurrentKeys.length + previousKeys.length === 1 ? "" : "s"}; unmatched history has not been erased.`
+          otherRounds
+            ? `Your decisions from ${otherRounds} other round${otherRounds === 1 ? "" : "s"} of this review are also saved in this browser.`
             : undefined,
         ]),
       };
@@ -274,13 +286,15 @@ export function restoreBrowserReviewActions(
         stored_text: null,
         warning: joinWarnings([
           contributing > 1
-            ? `Actions from ${contributing} prior ledger snapshots were reconciled by exact stable finding ID, using the latest edit of each comment. Every complete prior payload remains archived in this browser under its original key, so unmatched history was not erased.`
-            : "Actions from the most recent prior ledger snapshot were reconciled by exact stable finding ID. The complete prior payload remains archived in this browser under its original key, so unmatched history was not erased.",
-          results.flatMap((result) => result.warnings).find((warning) => warning.code === "fingerprint_mismatch")?.message,
-          unmatched ? `${unmatched} action ${unmatched === 1 ? "entry does" : "entries do"} not match an exact current finding ID.` : undefined,
-          unreadableKeys.length
-            ? `${unreadableKeys.length} archived action snapshot${unreadableKeys.length === 1 ? " was" : "s were"} unreadable and left untouched.`
+            ? `Your decisions from ${contributing} other rounds of this review were combined; for each comment, your latest edit was used.`
             : undefined,
+          contributing
+            ? results.flatMap((result) => result.warnings).find((warning) => warning.code === "fingerprint_mismatch")?.message
+              || "Decisions saved by an older version of Review Desk were carried forward."
+            : undefined,
+          unmatched ? unmatchedActionsMessage(unmatched) : undefined,
+          "Nothing saved with the other rounds was deleted.",
+          unreadableRounds(unreadableKeys.length),
         ]),
       };
     }
@@ -298,13 +312,11 @@ export function restoreBrowserReviewActions(
         entries: Object.fromEntries(Object.entries(entries).filter(([findingId]) => allowed.has(findingId))),
         rereview_required_finding_ids: [],
         warning: joinWarnings([
-          "Actions for this exact legacy ledger were migrated to the current handoff format; the legacy payload remains archived.",
+          "Decisions saved by an older version of Review Desk were carried forward. The old copy was not deleted.",
           legacyKeys.length > 1
-            ? "Other legacy ledgers were not merged automatically; export and import them explicitly if needed."
+            ? "Older decisions on other rounds of this review were not added. To use them, open that round, export its actions, and import them here."
             : undefined,
-          unreadableKeys.length
-            ? `${unreadableKeys.length} archived action snapshot${unreadableKeys.length === 1 ? " was" : "s were"} unreadable and left untouched.`
-            : undefined,
+          unreadableRounds(unreadableKeys.length),
         ]),
       };
     }
@@ -313,7 +325,7 @@ export function restoreBrowserReviewActions(
         entries: {},
         rereview_required_finding_ids: [],
         stored_text: null,
-        warning: "Older legacy actions exist for this review ID, but none match the current ledger fingerprint. They remain archived; export and import them explicitly to reconcile exact finding IDs.",
+        warning: "An older version of Review Desk saved decisions on another round of this review. They were not added. To use them, open that round, export its actions, and import them here.",
       };
     }
     if (unreadableKeys.length) {
@@ -321,7 +333,7 @@ export function restoreBrowserReviewActions(
         entries: {},
         rereview_required_finding_ids: [],
         stored_text: null,
-        warning: `${unreadableKeys.length} archived action snapshot${unreadableKeys.length === 1 ? " could" : "s could"} not be restored safely and ${unreadableKeys.length === 1 ? "was" : "were"} left untouched.`,
+        warning: joinWarnings([unreadableRounds(unreadableKeys.length)]),
       };
     }
     return { entries: {}, warning: "", rereview_required_finding_ids: [], stored_text: null };
@@ -330,7 +342,7 @@ export function restoreBrowserReviewActions(
       entries: {},
       rereview_required_finding_ids: [],
       stored_text: null,
-      warning: `Saved browser actions could not be restored safely and were left untouched: ${error instanceof Error ? error.message : "invalid local data"}`,
+      warning: `The decisions saved for this review could not be read and were left untouched: ${error instanceof Error ? error.message : "invalid local data"}`,
     };
   }
 }

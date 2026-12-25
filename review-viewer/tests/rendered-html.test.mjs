@@ -60,7 +60,7 @@ test("ships the evidence-first interaction model", async () => {
 
   assert.match(workspace, /localStorage/);
   assert.match(actionStorage, /review-desk:v\$\{REVIEW_ACTION_STORAGE_VERSION\}:\$\{encodeURIComponent\(reviewId\)\}:/);
-  assert.match(actionStorage, /complete prior payload remains archived/i);
+  assert.match(actionStorage, /Nothing saved with the other rounds was deleted/);
   assert.match(workspace, /source_review_fingerprint: ledgerFingerprint/);
   assert.match(workspace, /sha256Hex\(findingsText\)/);
   assert.match(workspace, /Reviewed by decision/);
@@ -118,7 +118,7 @@ test("ships the evidence-first interaction model", async () => {
   assert.match(workspace, /reconcileReviewActions/);
   assert.match(workspace, /mergeReviewActionEntries/);
   assert.match(workspace, /conflicts kept local/);
-  assert.match(actionStorage, /Older legacy actions exist/);
+  assert.match(actionStorage, /An older version of Review Desk saved decisions on another round/);
   assert.doesNotMatch(workspace, /Ready for recheck requires a response or changed location|A challenge requires an explanation|returned to open because the evidence required/);
   assert.doesNotMatch(workspace, /setLocalState\(\(current\) => \(\{ \.\.\.current, \.\.\.result\.entries \}\)\)/);
   assert.match(workspace, /review-actions\.json/);
