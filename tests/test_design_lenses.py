@@ -108,6 +108,24 @@ class DesignLensTests(unittest.TestCase):
         general = (REFERENCES / "inference-audit.md").read_text(encoding="utf-8")
         self.assertIn("Do not carry the size of that correction over to two-stage least squares", general)
 
+    def test_clustering_advice_covers_both_views_of_uncertainty(self) -> None:
+        text = (REFERENCES / "inference-audit.md").read_text(encoding="utf-8")
+        advice = text.split("\n### Dependence and clustered inference\n", 1)[1].split("\n### ", 1)[0]
+        for phrase in (
+            # Design-based: random sampling and independent assignment settle the level.
+            "correlated residuals are not a reason to cluster",
+            # Model-based: shared shocks matter through the regressor or through varying effects.
+            "whether regressor times error is correlated across units",
+            "Shared shocks do not cause that if the regressor is independent across units",
+            "So does an effect that varies across groups",
+            # Ordinary panels.
+            "a state policy calls for the state, not the state-year",
+            "as in a firm-by-year panel, cluster at least on the unit",
+            "ask rather than call it an error",
+        ):
+            with self.subTest(phrase):
+                self.assertIn(phrase, advice)
+
 
 if __name__ == "__main__":
     unittest.main()
