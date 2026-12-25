@@ -1256,6 +1256,10 @@ class GenerateReportsTests(unittest.TestCase):
             ({"section": "4.2", "exhibit": "Table 1"}, table, f"Section 4.2: {table}"),
             ({"section": "4.2"}, "Repeated article in Section 4.2", "Repeated article in Section 4.2"),
             ({"section": "Table 1"}, "Table 10 is cut off", "Table 1: Table 10 is cut off"),
+            ({"section": "Conclusion"}, "The conclusion calls the program cheap", "The conclusion calls the program cheap"),
+            # These words need not mean the section of that name.
+            ({"section": "Results"}, "The results depend on trimming", "Results: The results depend on trimming"),
+            ({"section": "Data", "page": 4}, "Data on wages are missing", "Data, p. 4: Data on wages are missing"),
             ({"page": 7}, "The figure has no units", "p. 7: The figure has no units"),
             ({}, "The figure has no units", "Manuscript: The figure has no units"),
             ({}, "The paper studies another rule", "Title: The paper studies another rule", ["Title", "Section 2"]),

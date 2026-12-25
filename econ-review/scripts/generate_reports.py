@@ -785,7 +785,7 @@ def closes_on_contrast(row: dict[str, Any]) -> bool:
     return bool(sentences and _CONTRAST.search(sentences[-1]))
 
 
-def _names(text: str, location: str) -> bool:
+def names_location(text: str, location: str) -> bool:
     """Say whether *text* names *location*: "Table 1", but not "Table 10" or "Table 1.2"."""
     return bool(re.search(rf"(?<!\w){re.escape(location)}(?!\w|\.\d)", text, re.IGNORECASE))
 
@@ -816,16 +816,25 @@ def comment_location(row: dict[str, Any]) -> list[str]:
             if not parts:
                 raise
         else:
-            if not any(_names(part, label) for part in parts):
+            if not any(names_location(part, label) for part in parts):
                 parts.append(label)
     if isinstance(page, int) and not re.search(r"\bpp?\. ?\d", " ".join(parts)):
         parts.append(f"p. {page}")
     return parts
 
 
+# In a title, these words mean the part of the paper. "Results" or "Data" need not:
+# "The results depend on trimming" does not say where to look.
+_PLAIN_PLACES = frozenset({"title", "abstract", "introduction", "conclusion", "conclusions"})
+
+
 def comment_heading(row: dict[str, Any], title: str) -> str:
     """Join location and title, without a location that the title names itself."""
-    parts = [part for part in comment_location(row) if not _names(title, part)]
+    parts = [
+        part for part in comment_location(row)
+        if not names_location(title, part)
+        or not (part.lower() in _PLAIN_PLACES or any(character.isdigit() for character in part))
+    ]
     return f"{', '.join(parts)}: {title}" if parts else title
 
 

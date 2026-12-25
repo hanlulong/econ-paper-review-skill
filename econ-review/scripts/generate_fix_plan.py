@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from safe_io import atomic_write_text, strict_json_load  # noqa: E402
 from generate_reports import (  # noqa: E402
     comment_location,
+    names_location,
     quick_major_rows,
     reader_facing_locator,
     restates,
@@ -310,7 +311,7 @@ def where_text(row: dict[str, Any]) -> str:
     except ValueError:
         here = []
     # The inventory of locations normally includes the one in the comment.
-    if here and here != ["Manuscript"] and not any(here[0].casefold() in place.casefold() for place in places):
+    if here and here != ["Manuscript"] and not any(names_location(place, here[0]) for place in places):
         places.insert(0, ", ".join(here))
     return "; ".join(places)
 
@@ -321,7 +322,14 @@ def replacement_text(fix: dict[str, Any], action: str) -> str:
     if not isinstance(patch, dict):
         return ""
     before, after = (" ".join(str(patch.get(name) or "").split()) for name in ("before", "after"))
-    if not before or not after or after in action:
+    if not before or not after:
+        return ""
+    # A short replacement such as "the" also occurs in actions that do not give it.
+    given = (
+        rf"[“\"]{re.escape(after)}[”\"]"
+        rf"|(?<!\w){re.escape(before)}[”\"]? (?:to|with|by|for) [“\"]?{re.escape(after)}(?!\w|\.\d)"
+    )
+    if re.search(given, action) or (len(after.split()) > 3 and after in action):
         return ""
     return f"“{before}” with “{after}”"
 
@@ -385,6 +393,17 @@ def render(review_dir: Path) -> str:
             + sharing_ids(rows, payoffs, repeated_payoffs)
         )
 
+    listed_copyedits = inventoried_copyedits(review_dir)
+    actions: dict[str, str] = {}
+    replacements: dict[str, str] = {}
+    for row in rows:
+        finding_id, fix = str(row.get("id")), row.get("fix", {})
+        actions[finding_id] = without_self_reference(
+            combined_action(fix, finding_id, row.get("minimum_repair")), finding_id,
+        )
+        if finding_id not in listed_copyedits:
+            replacements[finding_id] = replacement_text(fix, actions[finding_id])
+
     target = run.get("target") if isinstance(run.get("target"), dict) else {}
     venue = target_label(target)
     lines = [
@@ -408,7 +427,11 @@ def render(review_dir: Path) -> str:
         + " The comment gives the evidence and the reasons; the plan gives the steps."
         + " Within a priority level, prerequisites come first and the rest follow the report's order of importance.",
         "",
-        "Unless an item says otherwise, the current design can support the stated repair. Items that need new evidence or claim narrowing say so explicitly.",
+        "Unless an item says otherwise, the current design can support the stated repair. Items that need new evidence or claim narrowing say so explicitly."
+        + (
+            " A **Replace** line gives wording for the present text; use it only if it is still right once the action is done."
+            if any(replacements.values()) else ""
+        ),
         "",
     ]
     labels = {
@@ -424,12 +447,11 @@ def render(review_dir: Path) -> str:
         if bucket(row) == priority
     ]
     labels_by_id = comment_labels(display_order)
-    listed_copyedits = inventoried_copyedits(review_dir)
     if quick := quick_major_rows(ledger):
         lines.extend([
-            "This major point is quick to fix and depends on nothing else, so correct it first:"
+            "This major point is quick to fix and depends on nothing else, so it can be corrected first:"
             if len(quick) == 1
-            else "These major points are quick to fix and depend on nothing else, so correct them first:",
+            else "These major points are quick to fix and depend on nothing else, so they can be corrected first:",
             "",
             *(
                 f"- {labels_by_id[str(row.get('id'))]}: {row.get('title') or row.get('issue')}"
@@ -454,11 +476,8 @@ def render(review_dir: Path) -> str:
             fix = row.get("fix", {})
             dependencies = fix.get("dependencies") or []
             finding_id = str(row.get("id"))
-            action = without_self_reference(
-                combined_action(fix, finding_id, row.get("minimum_repair")), finding_id,
-            )
             where = where_text(row)
-            replacement = "" if finding_id in listed_copyedits else replacement_text(fix, action)
+            replacement = replacements.get(finding_id)
             supported = fix.get("current_design_can_support_primary_fix") is True
             claim = claim_text(row) if supported else ""  # Otherwise Feasibility says it.
             payoff = without_self_reference(fix.get("publishability"), finding_id)
@@ -469,7 +488,7 @@ def render(review_dir: Path) -> str:
                 "",
                 f"- **Severity:** {row.get('severity')}",
                 *([f"- **Where:** {where}"] if where else []),
-                f"- [ ] **Action:** {action}",
+                f"- [ ] **Action:** {actions[finding_id]}",
                 *([f"- **Replace:** {replacement}"] if replacement else []),
                 *([f"- **Claim:** {claim}"] if claim else []),
                 f"- **Payoff:** {payoff}",

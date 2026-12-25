@@ -225,6 +225,15 @@ class GenerateFixPlanTests(unittest.TestCase):
         # The inventory of places normally names the displayed one itself.
         item, _ = self.plan_item("LOGIC-01", lambda row: row.update(related_locations=["Section 3, proof", "Abstract"]))
         self.assertIn("- **Where:** Section 3, proof; Abstract\n", item)
+        # "Table 1" is not named by "Table 10", nor "Section 3" by "Section 3.2".
+        for locator, places, expected in (
+            ({"exhibit": "Table 1"}, ["Table 10, p. 9"], "Table 1; Table 10, p. 9"),
+            ({"section": "3"}, ["Section 3.2, proof"], "Section 3; Section 3.2, proof"),
+        ):
+            item, _ = self.plan_item("LOGIC-01", lambda row: (
+                row["evidence"][0].update(locator=locator), row.update(related_locations=places),
+            ))
+            self.assertIn(f"- **Where:** {expected}\n", item)
 
     def test_plan_gives_exact_wording_only_where_it_is_not_given_already(self) -> None:
         patch = {"before": "The action is unique.", "after": "The action is unique away from\nthe boundary."}
@@ -239,6 +248,35 @@ class GenerateFixPlanTests(unittest.TestCase):
         ):
             item, _ = self.plan_item(finding_id, change)
             self.assertNotIn("**Replace:**", item)
+        # A short replacement also occurs in actions that do not give it.
+        self.assertEqual(
+            MODULE.replacement_text({"patch": {"before": "teh", "after": "the"}}, "Correct the typo in the abstract."),
+            "“teh” with “the”",
+        )
+        self.assertEqual(
+            MODULE.replacement_text({"patch": {"before": "0.5", "after": "5"}}, "Change the elasticity 0.5 to 0.05."),
+            "“0.5” with “5”",
+        )
+        for action in ("Change 34 percent to 3.4 percent.", "Write “3.4 percent” in the abstract."):
+            self.assertEqual(
+                MODULE.replacement_text({"patch": {"before": "34 percent", "after": "3.4 percent"}}, action), "",
+            )
+
+    def test_plan_warns_that_replacement_wording_may_not_fit_the_result(self) -> None:
+        patch = {"before": "The action is unique.", "after": "The action is unique away from the boundary."}
+        warning = "use it only if it is still right once the action is done"
+        for value, printed in ((patch, True), (None, False)):
+            def change(row: dict) -> None:
+                row["fix"].update(patch=value)
+
+            with tempfile.TemporaryDirectory() as temporary:
+                target = Path(temporary) / "review"
+                shutil.copytree(FIXTURE, target)
+                ledger = json.loads((target / "findings.json").read_text(encoding="utf-8"))
+                for row in ledger["findings"]:
+                    change(row)
+                (target / "findings.json").write_text(json.dumps(ledger), encoding="utf-8")
+                self.assertEqual(warning in MODULE.render(target), printed)
 
     def test_plan_says_when_a_claim_has_to_be_narrowed(self) -> None:
         def change(repairability: str, alternative: str | None, supported: bool = True):
@@ -278,7 +316,7 @@ class GenerateFixPlanTests(unittest.TestCase):
         title = MODULE.load(FIXTURE / "findings.json")["findings"][0]["title"]
         _, top = self.plan_item("LOGIC-01", change(**quick))
         self.assertIn(
-            "This major point is quick to fix and depends on nothing else, so correct it first:"
+            "This major point is quick to fix and depends on nothing else, so it can be corrected first:"
             f"\n\n- Comment 1: {title}\n", top,
         )
         for other in ({"effort": "days"}, {"dependencies": ["WRT-01"]}, {"repairability": "additional_analysis"}):

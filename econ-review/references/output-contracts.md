@@ -199,7 +199,7 @@ Set `N` to the actual number of surviving substance-channel comments, normally `
 **Status**: [Pending]
 ```
 
-The generator builds `{location}` from the section, exhibit, and page of the displayed evidence and leaves out a location that the title already names ("Table 1 reports a mean above the maximum").
+The generator builds `{location}` from the section, exhibit, and page of the displayed evidence and leaves out an exhibit, numbered section, abstract, introduction, or conclusion that the title already names ("Table 1 reports a mean above the maximum").
 
 Use the field meanings in [comment-style.md](comment-style.md). `Concern` diagnoses without repeating `Issue`; `Suggestions` starts with the minimum defensible repair and omits recommendation signposting. Keep `fix.what`, `fix.how`, and the full resolution condition distinct in `findings.json`. For critical and major findings, state the paper-specific consequence. `evidence_boundary` stays in the ledger: the generator adds it to `Concern`, and leaves out a closing contrast ("the paper establishes X; it does not establish Y") whose second half the comment already states. For an inherent data limit, say explicitly that the concern is claim scope rather than the data constraint and lead with a no-new-data repair.
 
@@ -290,8 +290,8 @@ For each item include:
 
 - finding ID;
 - `Where`: the displayed location and every readable entry of `related_locations`;
-- `Action`: `minimum_repair`, then `fix.how`. Write `fix.how` so that a reference such as "the first option" points into `minimum_repair`;
-- `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it;
+- `Action`: `minimum_repair`, then `fix.how`. Write `fix.how` so that a reference such as "the first option" points into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
+- `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it. Keep `fix.patch` null when the right wording depends on a result that is not known yet;
 - `Claim`: whether the repair narrows the claim, and `fix.claim_narrowing_alternative` as the narrower wording;
 - prerequisite items, following the computation: a repair that reports results of a new solution or estimate depends on the item that changes it. An error that can be corrected now has no prerequisite, even if later analysis may change the number again; say so in `fix.how`;
 - estimated effort (`minutes`, `hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
