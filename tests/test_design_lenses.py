@@ -99,7 +99,7 @@ class DesignLensTests(unittest.TestCase):
                         self.assertIn(phrase, bodies[name])
         trials = lenses()["rct"]
         facts = trials.split("\n## Required design facts\n", 1)[1].split("\n## ", 1)[0]
-        for fact in ("how participants were recruited", "how the draw was made", "exactly equal size",
+        for fact in ("how participants were recruited", "how the draw was made", "numbers were fixed in advance",
                      "contact between arms", "who could see the answers"):
             with self.subTest(fact):
                 self.assertIn(fact, facts)

@@ -273,7 +273,7 @@ Use this structure:
 [State the claim, evidence delivered, exact gap, and decision consequence. The generator closes with the upgrade condition, so write it as an instruction to the author, and "See Comments 1, 2 and 9." Keep stable links in hidden metadata.]
 
 ## Other major issues
-- **Comment 7: [title].**
+- **Comment 7:** [title].
 
 [Generated: first every posture-material finding not already grouped above, then every other critical or major comment, so the opening reaches all of them.]
 <!-- linked_finding_ids: LOGIC-02, EMP-01 -->
@@ -401,7 +401,7 @@ Start with: “Objective: improve the paper for [venue/tier or intended audience
 Use:
 
 - **P0 — essential before submission:** every critical and every other essential issue, with all critical items first and then dependency ordered without crossing the severity boundary.
-- **P1 — substantive revision:** every other substantive comment, minor ones included, in order of importance (`posture_material` and `revision_value`).
+- **P1 — substantive revision:** every other comment with the role `posture_material` or `revision_value`, minor ones included, in order of importance.
 - **P2 — copyediting and optional polish:** every comment with the role `polish`.
 
 Include every active detailed comment exactly once in P0, P1, or P2. No critical finding may depend on a lower-severity finding that would have to precede it; merge the shared root cause or raise the prerequisite, and never leave the dependency out. A long exhaustive review may therefore have a long fix plan. These are reviewer repair tiers. The author's separate P0/P1/P2 choices in Review Desk remain personal implementation priorities and never rewrite severity or `importance_rank`.

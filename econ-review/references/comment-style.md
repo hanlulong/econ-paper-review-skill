@@ -34,7 +34,7 @@ The author never sees `findings.json`; the reports are generated from it. Write 
 | Revision plan, "Done when" | `fix.resolved_when` |
 | Revision plan, "Payoff" | `fix.publishability`: one short sentence on what the repair achieves |
 
-`Concern` is therefore up to three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and a limit that changes what the author should do. `evidence_boundary` may not be empty, but the report leaves out a sentence that the comment already has. When no limit changes what to do, repeat there the sentence of `why_it_matters` that says what the evidence shows. A sentence written only to fill the field ends the comment on a concession.
+`Concern` is therefore up to three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and a limit that changes what the author should do. `evidence_boundary` may not be empty, but the report leaves out a sentence that the comment already has. A minor or editing comment does not print the field, so put a limit that its author needs, such as that you read only an abstract, in `why_it_matters`. When no limit changes what to do, repeat there the sentence of `why_it_matters` that says what the evidence shows. A sentence written only to fill the field ends the comment on a concession.
 
 These fields are printed too:
 

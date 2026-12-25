@@ -13,7 +13,7 @@ General advice on clustering, multiple tests, attrition, covariates, and randomi
 Record:
 
 - how participants were recruited;
-- the unit and level of assignment, how the draw was made, any pairs or strata, the assignment probabilities, and any re-randomization. Independent draws rarely give arms of exactly equal size, so equal arms suggest another procedure;
+- the unit and level of assignment, how the draw was made, any pairs or strata, the assignment probabilities, and any re-randomization. Independent draws rarely give arms of exactly equal size, so equal arms suggest that the numbers were fixed in advance;
 - what each arm received, including the comparison arm;
 - how many were assigned, took up the treatment, and were observed at each follow-up, by arm;
 - the estimand: effect of being assigned, effect on those who took it up, or a contrast between arms;
