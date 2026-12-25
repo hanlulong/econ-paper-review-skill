@@ -185,6 +185,11 @@ class FreshPackageTests(PreflightTestCase):
         FINALIZER.finalize(target, renderer="reportlab")
         self.assertEqual(FINALIZER.check(target), [])
 
+    def test_a_repair_may_take_minutes(self) -> None:
+        target = self.draft()
+        self.edit(target, "findings.json", lambda ledger: ledger["findings"][0]["fix"].update(effort="minutes"))
+        self.assertEqual(self.preflight(target), [])
+
     def test_full_review_without_any_generated_file_finalizes(self) -> None:
         target = self.draft()
         before = contents(target)

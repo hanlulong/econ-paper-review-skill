@@ -431,7 +431,9 @@ def comment_errors(ledger: dict[str, Any]) -> list[str]:
             ))
     for row in active_findings(ledger):
         attempt(row, lambda: reject_generic_plan_text(row))
-        attempt(row, lambda: combined_action(row["fix"], str(row.get("id"))))
+        attempt(row, lambda: combined_action(
+            row["fix"], str(row.get("id")), row.get("minimum_repair"),
+        ))
     return errors
 
 

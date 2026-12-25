@@ -878,6 +878,23 @@ def comment_numbers(ledger: dict[str, Any]) -> dict[str, int]:
     }
 
 
+def quick_major_rows(ledger: dict[str, Any]) -> list[dict[str, Any]]:
+    """Critical and major comments that take little time and wait for nothing."""
+    closed = {row.get("id") for row in finding_rows(ledger) if row.get("status") == "resolved"}
+
+    def quick(row: dict[str, Any]) -> bool:
+        fix = row.get("fix")
+        return (
+            row.get("severity") in {"critical", "major"}
+            and row.get("repairability") in {"within_current_design", "claim_narrowing"}
+            and isinstance(fix, dict)
+            and fix.get("effort") in {"minutes", "hours"}
+            and not set(fix.get("dependencies") or []) - closed
+        )
+
+    return [row for row in active_rows(ledger, "substance") if quick(row)]
+
+
 def comment_list(numbers: list[int]) -> str:
     """Name comments in prose: "Comment 3", "Comments 1, 2 and 9"."""
     values = [str(number) for number in sorted(set(numbers))]
@@ -1737,13 +1754,16 @@ def render_report(
     if upgrade_conditions:
         lines.extend(["", "The assessment would improve with these revisions:", ""])
         lines.extend(f"- {value}" for value in upgrade_conditions)
+    numbers = comment_numbers(ledger)
+    if quick := [numbers[str(row.get("id"))] for row in quick_major_rows(ledger)]:
+        verb = "is" if len(quick) == 1 else "are"
+        lines.extend(["", f"{comment_list(quick)} {verb} quick to fix and should be corrected first."])
     lines.extend(["", "## Issues that could prevent publication", ""])
     concerns = synthesis.get("principal_concerns")
     if not isinstance(concerns, list):
         raise ValueError("synthesis.json.principal_concerns must be an array")
     if not concerns:
         lines.extend(["No issue found in this review would prevent publication by itself.", ""])
-    numbers = comment_numbers(ledger)
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
         if not isinstance(concern, dict):

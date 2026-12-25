@@ -1445,6 +1445,25 @@ class GenerateReportsTests(unittest.TestCase):
                 concern = report.split("### 1. ", 1)[1].split("\n## ", 1)[0].rstrip()
                 self.assertTrue(concern.endswith(expected), concern[-80:])
 
+    def test_opening_names_the_quick_fixes(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        row = ledger["findings"][0]
+        row.update(repairability="within_current_design")
+        for effort, count, expected in (
+            ("minutes", 1, "Comment 1 is quick to fix and should be corrected first."),
+            ("hours", 2, "Comments 1 and 2 are quick to fix and should be corrected first."),
+            ("weeks", 2, None),
+        ):
+            with self.subTest(effort=effort):
+                row["fix"]["effort"] = effort
+                copies = [{**row, "id": f"LOGIC-0{number}"} for number in range(1, count + 1)]
+                report = MODULE.render_report({**ledger, "findings": copies}, synthesis)
+                if expected:
+                    self.assertIn(expected, report)
+                else:
+                    self.assertNotIn("quick to fix", report)
+
     def test_review_without_a_venue_leads_with_a_technical_verdict(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         synthesis = MODULE.load(FIXTURE / "synthesis.json")

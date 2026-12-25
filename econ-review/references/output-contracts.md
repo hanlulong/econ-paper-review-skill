@@ -284,13 +284,17 @@ Include every active detailed comment exactly once in P0, P1, or P2. No critical
 
 Render the author action as a Markdown task checkbox while retaining a stable finding-ID heading for reconciliation. At the top, say only that the author should work from P0 to P2 and that a later review compares each revision with its **Done when** condition. Keep Review Desk controls, disposition vocabulary, export filenames, and agent-handoff instructions in the reader landing page and viewer rather than repeating them in the revision plan or PDF. User priority is a planning override and never changes referee severity.
 
+The generator opens the plan with the critical and major items that are quick to fix (`minutes` or `hours`, no prerequisite, no new analysis), and the opening of `report.md` names them. The plan gives the steps and leaves the evidence and the reasons to the comment with the same number, but an author or agent must be able to act on it alone.
+
 For each item include:
 
 - finding ID;
-- objective and exact steps;
-- affected sections, equations, tables, figures, or code;
-- prerequisite items;
-- estimated effort (`hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
+- `Where`: the displayed location and every readable entry of `related_locations`;
+- `Action`: `minimum_repair`, then `fix.how`. Write `fix.how` so that a reference such as "the first option" points into `minimum_repair`;
+- `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it;
+- `Claim`: whether the repair narrows the claim, and `fix.claim_narrowing_alternative` as the narrower wording;
+- prerequisite items. A dependency means that the repair cannot be finished before the other one, including when it reports a number that the other one will recompute;
+- estimated effort (`minutes`, `hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
 - decisive completion evidence;
 - objection preempted and publishability payoff;
 - whether the current design can support the fix.

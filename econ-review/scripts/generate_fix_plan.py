@@ -13,7 +13,13 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from safe_io import atomic_write_text, strict_json_load  # noqa: E402
-from generate_reports import restates, split_sentences  # noqa: E402
+from generate_reports import (  # noqa: E402
+    comment_location,
+    quick_major_rows,
+    reader_facing_locator,
+    restates,
+    split_sentences,
+)
 
 
 NAVIGATION_START = "<!-- review-navigation:start -->"
@@ -194,13 +200,15 @@ def without_self_reference(value: Any, finding_id: str) -> str:
     )
 
 
-def combined_action(fix: dict[str, Any], finding_id: str) -> str:
-    """Keep strategic direction and the full implementation steps.
+def combined_action(fix: dict[str, Any], finding_id: str, minimum_repair: Any = None) -> str:
+    """Keep the minimum repair and the full implementation steps.
 
     The plan is what an author or agent acts on, so ``fix.how`` is kept in
-    full unless one field restates all of the other.
+    full unless one field restates all of the other. Its steps refer to the
+    minimum repair, as "the first option" does, so that repair comes first.
+    ``fix.what`` stands in for it in older ledgers.
     """
-    what = re.sub(r"\s+", " ", str(fix.get("what") or "")).strip()
+    what = re.sub(r"\s+", " ", str(minimum_repair or fix.get("what") or "")).strip()
     how = re.sub(r"\s+", " ", str(fix.get("how") or "")).strip()
     if not what and not how:
         raise ValueError(f"{finding_id} fix.what or fix.how must state an author action")
@@ -287,6 +295,61 @@ def feasibility_text(fix: dict[str, Any]) -> str:
     return "The primary repair is not supported by the current design; redesign or narrow the affected claim."
 
 
+def where_text(row: dict[str, Any]) -> str:
+    """List every place the repair touches, leaving out a label an author cannot use."""
+    places: list[str] = []
+    for value in row.get("related_locations") or []:
+        try:
+            place = reader_facing_locator(value, "related location")
+        except ValueError:
+            continue
+        if place not in places:
+            places.append(place)
+    try:
+        here = comment_location(row)
+    except ValueError:
+        here = []
+    # The inventory of locations normally includes the one in the comment.
+    if here and here != ["Manuscript"] and not any(here[0].casefold() in place.casefold() for place in places):
+        places.insert(0, ", ".join(here))
+    return "; ".join(places)
+
+
+def replacement_text(fix: dict[str, Any], action: str) -> str:
+    """Give the exact new wording, unless the action already quotes it."""
+    patch = fix.get("patch")
+    if not isinstance(patch, dict):
+        return ""
+    before, after = (" ".join(str(patch.get(name) or "").split()) for name in ("before", "after"))
+    if not before or not after or after in action:
+        return ""
+    return f"“{before}” with “{after}”"
+
+
+def claim_text(row: dict[str, Any]) -> str:
+    """Say when the repair narrows a claim, and what the narrower claim could be."""
+    fix = row.get("fix") or {}
+    alternative = " ".join(str(fix.get("claim_narrowing_alternative") or "").split())
+    if row.get("repairability") == "claim_narrowing":
+        lead = "This repair narrows the claim"
+    elif alternative:
+        lead = "Without this repair, the claim has to be narrowed"
+    else:
+        return ""
+    return f"{lead}, for example: {alternative}" if alternative else f"{lead}."
+
+
+def inventoried_copyedits(review_dir: Path) -> set[str]:
+    """Findings whose exact replacement the editing comments already list."""
+    path = review_dir / "evidence" / "writing.json"
+    rows = load(path).get("mechanics") if path.is_file() else None
+    return {
+        finding_id
+        for row in rows or [] if isinstance(row, dict) and row.get("occurrences")
+        for finding_id in row.get("finding_ids") or []
+    }
+
+
 def render(review_dir: Path) -> str:
     run = load(review_dir / "run.json")
     ledger = load(review_dir / "findings.json")
@@ -342,6 +405,7 @@ def render(review_dir: Path) -> str:
             else "Items keep the numbers they have in the referee report (**Comment N**), so each number names "
             "the same issue in both documents."
         )
+        + " The comment gives the evidence and the reasons; the plan gives the steps."
         + " Within a priority level, prerequisites come first and the rest follow the report's order of importance.",
         "",
         "Unless an item says otherwise, the current design can support the stated repair. Items that need new evidence or claim narrowing say so explicitly.",
@@ -360,6 +424,17 @@ def render(review_dir: Path) -> str:
         if bucket(row) == priority
     ]
     labels_by_id = comment_labels(display_order)
+    listed_copyedits = inventoried_copyedits(review_dir)
+    if quick := quick_major_rows(ledger):
+        lines.extend([
+            "These major points are quick to fix and depend on nothing else, so correct them first:",
+            "",
+            *(
+                f"- {labels_by_id[str(row.get('id'))]}: {row.get('title') or row.get('issue')}"
+                for row in quick
+            ),
+            "",
+        ])
     bucket_priority = {"P0": 0, "P1": 1, "P2": 2}
     by_id = {row.get("id"): row for row in rows}
     for row in rows:
@@ -377,7 +452,13 @@ def render(review_dir: Path) -> str:
             fix = row.get("fix", {})
             dependencies = fix.get("dependencies") or []
             finding_id = str(row.get("id"))
-            action = without_self_reference(combined_action(fix, finding_id), finding_id)
+            action = without_self_reference(
+                combined_action(fix, finding_id, row.get("minimum_repair")), finding_id,
+            )
+            where = where_text(row)
+            replacement = "" if finding_id in listed_copyedits else replacement_text(fix, action)
+            supported = fix.get("current_design_can_support_primary_fix") is True
+            claim = claim_text(row) if supported else ""  # Otherwise Feasibility says it.
             payoff = without_self_reference(fix.get("publishability"), finding_id)
             closure = without_self_reference(fix.get("resolved_when"), finding_id)
             item_lines = [
@@ -385,11 +466,14 @@ def render(review_dir: Path) -> str:
                 f"<!-- finding_id: {finding_id} -->",
                 "",
                 f"- **Severity:** {row.get('severity')}",
+                *([f"- **Where:** {where}"] if where else []),
                 f"- [ ] **Action:** {action}",
+                *([f"- **Replace:** {replacement}"] if replacement else []),
+                *([f"- **Claim:** {claim}"] if claim else []),
                 f"- **Payoff:** {payoff}",
                 f"- **Done when:** {closure}",
             ]
-            if fix.get("current_design_can_support_primary_fix") is not True:
+            if not supported:
                 item_lines.append(f"- **Feasibility:** {feasibility_text(fix)}")
             item_lines.extend([
                 f"- **Effort:** {fix.get('effort')}",
