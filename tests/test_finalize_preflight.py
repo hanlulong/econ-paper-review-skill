@@ -760,6 +760,31 @@ class FailingStateTests(PreflightTestCase):
         # Section 2 may be one of several places, so both sentences are printed.
         self.assertIn("WRT-01: the report prints both 'Use one name for it.' and", notes[2])
 
+    def test_preflight_notes_two_texts_for_one_passage(self) -> None:
+        passage = "Output falls at every horizon and stays low."
+        text = "Output falls in the first four periods. The cumulative response is positive."
+        cases = (
+            # quotation in the copyedit list, its correction, whether the two texts disagree
+            (passage, "Output falls in the first four periods.", True),
+            (passage, text, False),
+            ("$Output$ falls at every horizon", "Output falls at first", True),
+            ("stays low", "remains low", False),  # Two words may stand in several places.
+            ("Debt rises at every horizon.", "Debt rises.", False),
+        )
+        for quote, correction, noted in cases:
+            with self.subTest(quote=quote, correction=correction):
+                target = self.draft()
+                self.edit(target, "findings.json", lambda ledger: ledger["findings"][0]["fix"].update(
+                    patch={"before": passage, "after": text},
+                ))
+                self.edit(target, "evidence/writing.json", lambda value: value["mechanics"][0]["occurrences"][0].update(
+                    quote=quote, correction=correction,
+                ))
+                notes = [note for note in FINALIZER.wording_notes(target) if "two different texts" in note]
+                self.assertEqual(len(notes), int(noted), notes)
+                if noted:
+                    self.assertIn("LOGIC-01 and WRT-01", notes[0])
+
     def test_preflight_notes_a_closing_sentence_that_becomes_a_refrain(self) -> None:
         target = self.draft()
         ledger = read(target / "findings.json")

@@ -654,6 +654,20 @@ class LaterRoundTests(unittest.TestCase):
             self.assertEqual(shown, "**Suggested revision:** Cite Example (2025)" in report)
             self.assertIn("Ties in Static Choice", report)
 
+    def test_a_literature_claim_shared_with_an_open_comment_is_noted(self) -> None:
+        package = self.copy(2)
+        path = package / "evidence/external-sources.json"
+        external = read(path)
+        claim = external["frontier_audit"]["claim_assessments"][0]
+        self.assertEqual(["LOGIC-01"], claim["finding_ids"])
+        for cited, noted in ((["LOGIC-01"], 0), (["LOGIC-01", "WRT-01"], 1), (["WRT-01"], 0)):
+            with self.subTest(cited=cited):
+                claim["finding_ids"] = cited
+                write(path, external)
+                notes = [note for note in FINALIZER.wording_notes(package) if "literature claim" in note]
+                self.assertEqual(noted, len(notes), notes)
+                self.assertTrue(all("names LOGIC-01, which the author set aside" in note for note in notes))
+
 
 if __name__ == "__main__":
     unittest.main()
