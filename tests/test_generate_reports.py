@@ -287,6 +287,72 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertTrue(citation.startswith("Giulia Canzian, Samuele Poy, and Simone Schüller (2019), [Broadband"))
         self.assertTrue(citation.endswith(", Regional Science and Urban Economics, doi:10.1016/j.regsciurbeco.2019.03.002"))
 
+    def test_citation_year_belongs_to_the_version_whose_venue_is_printed(self) -> None:
+        # Karlan et al. circulated in 2010 and appeared in Management Science in 2016.
+        dates = {"first_public_date": "2010-07-01", "publication_date": "2016-12-01"}
+        for metadata, year in (
+            (dates, "2016"),
+            ({"first_public_date": "2010-07-01", "publication_date": None}, "2010"),
+        ):
+            with self.subTest(year=year):
+                citation = MODULE._source_citation({
+                    "id": "EXT-01", "title": "How Reminders Increase Saving",
+                    "bibliographic_metadata": {
+                        **metadata, "authors": [{"name": "Dean Karlan"}], "venue": "Management Science",
+                    },
+                })
+                self.assertEqual(citation, f"Dean Karlan ({year}), How Reminders Increase Saving, Management Science")
+
+    def test_each_suggested_revision_follows_its_own_study(self) -> None:
+        def source(number: int) -> dict:
+            return {"id": f"EXT-0{number}", "title": f"Study {number}", "stable_id": f"doi:10.1/{number}"}
+
+        def comparison(number: int, relation: str) -> dict:
+            return {
+                "id": f"LIT-CMP-0{number}", "source_id": f"EXT-0{number}", "claim_id": "LIT-CLM-01",
+                "relation_type": relation, "assessment_state": "supported",
+                "source_contribution": f"Study {number} reports a gain", "overlap": f"Study {number} asks the same",
+                "surviving_difference": f"Study {number} uses bank records",
+            }
+
+        def screening(number: int, *comparisons: int, change: str) -> dict:
+            return {
+                "id": f"LIT-SCR-0{number}", "comparison_ids": [f"LIT-CMP-0{item}" for item in comparisons],
+                "materiality": "material", "materiality_effect": "narrows_contribution",
+                "disposition": "material_prior_work", "recommended_change": change,
+            }
+
+        lines = MODULE.contribution_comparison_lines({
+            "schema_version": "0.4",
+            "sources": [source(1), source(2), source(3)],
+            "frontier_audit": {
+                "work_families": [],
+                "claim_assessments": [{
+                    "id": "LIT-CLM-01", "claim_text": "Reminders raise saving everywhere",
+                    "assessment": "contradicted", "assessment_note": "Study 2 finds no gain",
+                    "fair_restatement": "Reminders raised saving in one factory.",
+                }],
+                # The closest study is printed first, whatever the order here.
+                "literature_comparisons": [
+                    comparison(1, "adjacent_contribution"), comparison(2, "closest_antecedent"),
+                    comparison(3, "material_overlap"),
+                ],
+                "candidate_screening": [
+                    screening(1, 1, change="Compare the sizes."),
+                    screening(2, 2, change="Cite Study 2 first."),
+                    screening(3, 3, change="Compare the sizes."),
+                ],
+            },
+        })
+        text = "\n".join(lines)
+        self.assertEqual(
+            [line.split(".")[0] for line in lines if line.startswith("**Study") or line.startswith("**Suggested")],
+            ["**Study 2", "**Suggested revision:** Cite Study 2 first",
+             "**Study 3", "**Suggested revision:** Compare the sizes", "**Study 1"],
+        )
+        self.assertEqual(text.count("Compare the sizes."), 1)
+        self.assertNotIn("Suggested revisions", text)
+
     def test_author_artifacts_have_compact_cross_navigation(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         synthesis = MODULE.load(FIXTURE / "synthesis.json")
@@ -666,8 +732,13 @@ class GenerateReportsTests(unittest.TestCase):
         comparison_text = "\n".join(
             MODULE.contribution_comparison_lines(multiple_claims)
         )
-        self.assertEqual(comparison_text.count("One relevant claim is"), 1)
-        self.assertEqual(comparison_text.count("Another relevant claim is"), 1)
+        self.assertIn(
+            "The literature bears on these claims:\n\n"
+            "1. This is the first paper to characterize the equality boundary. That claim is convincing only",
+            comparison_text,
+        )
+        self.assertIn("\n2. The application is entirely new to this literature. That claim may hold", comparison_text)
+        self.assertNotIn("relevant claim is", comparison_text)
         self.assertNotIn("Taken together, these comparisons change", comparison_text)
 
         external["frontier_audit"]["claim_assessments"][0]["assessment_note"] = (

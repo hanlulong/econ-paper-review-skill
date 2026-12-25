@@ -1271,7 +1271,8 @@ def _source_citation(source: dict[str, Any]) -> str:
                 for row in raw_authors
                 if isinstance(row, dict) and isinstance(row.get("name"), str) and row.get("name").strip()
             ]
-        raw_date = metadata.get("first_public_date") or metadata.get("publication_date")
+        # The year belongs to the version whose venue and DOI follow it.
+        raw_date = metadata.get("publication_date") or metadata.get("first_public_date")
         if isinstance(raw_date, str) and re.match(r"^[0-9]{4}", raw_date):
             year = raw_date[:4]
     if len(author_names) == 1:
@@ -1327,10 +1328,10 @@ LITERATURE_RELATION_PRIORITY = {
 LITERATURE_ASSESSMENT_VERDICT = {
     "contradicted": "is not convincing as written.",
     "materially_overstated": "is materially overstated.",
-    "positioning_incomplete": "may survive, but its current literature positioning is incomplete.",
+    "positioning_incomplete": "may hold, but the paper does not yet place it against the closest work.",
     "supported_if_narrowed": "is convincing only in a narrower form.",
-    "bounded": "cannot be judged confidently from the available search and source access.",
-    "supported": "is supported within the documented search scope.",
+    "bounded": "could not be judged from the sources available for this review.",
+    "supported": "holds against the work found in this review.",
 }
 
 
@@ -1466,7 +1467,6 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
             )
 
     grouped: dict[str, dict[str, Any]] = {}
-    projected_comparison_ids: set[str] = set()
     linked_claim_ids: list[str] = []
     for index, comparison in enumerate(raw_comparisons):
         if not isinstance(comparison, dict):
@@ -1492,9 +1492,6 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
         ]
         if not all(comparison_sentences):
             raise ValueError(f"external-sources.json comparison {comparison.get('id')} is incomplete")
-        comparison_id = comparison.get("id")
-        if isinstance(comparison_id, str):
-            projected_comparison_ids.add(comparison_id)
         claim_id = comparison.get("claim_id")
         if isinstance(claim_id, str) and claim_id not in linked_claim_ids:
             linked_claim_ids.append(claim_id)
@@ -1529,6 +1526,24 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
     linked_claims = [claim_by_id[claim_id] for claim_id in linked_claim_ids]
     source_lines: list[str] = []
 
+    # Each suggested change follows the study that it concerns.
+    changes_printed: set[str] = set()
+
+    def suggested_changes(comparison_ids: set[Any]) -> list[str]:
+        changes: list[str] = []
+        for screening in raw_screenings:
+            if not comparison_ids.intersection(screening["comparison_ids"]):
+                continue
+            change = _author_facing_sentence(
+                screening.get("recommended_change"),
+                internal_ids,
+                f"external-sources.json candidate screening {screening.get('id')}.recommended_change",
+            )
+            if change and change.lower() not in changes_printed:
+                changes_printed.add(change.lower())
+                changes.append(change)
+        return changes
+
     ordered_groups = sorted(
         grouped.values(),
         key=lambda group: min(
@@ -1556,9 +1571,11 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
             *(row.get("surviving_difference") for _, row in comparisons),
         ])
         source_lines.extend([f"**{_source_citation(citation_source)}.** {' '.join(sentences)}", ""])
+        if changes := suggested_changes({row.get("id") for _, row in comparisons}):
+            source_lines.extend([f"**Suggested revision:** {' '.join(changes)}", ""])
 
     claim_lines: list[str] = []
-    for claim_index, claim in enumerate(linked_claims):
+    for claim_number, claim in enumerate(linked_claims, start=1):
         assessment = claim.get("assessment")
         verdict = LITERATURE_ASSESSMENT_VERDICT.get(assessment)
         claim_text = _author_facing_sentence(
@@ -1578,52 +1595,18 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
         )
         if not all((verdict, claim_text, note, restatement)):
             raise ValueError(f"external-sources.json claim assessment {claim.get('id')} is incomplete")
-        if len(linked_claims) == 1:
-            claim_lead = "The manuscript's relevant claim is"
-        elif claim_index == 0:
-            claim_lead = "One relevant claim is"
-        else:
-            claim_lead = "Another relevant claim is"
-        line = (
-            f"{claim_lead}: {claim_text} That claim {verdict} {note}"
-        )
+        claim_lead = "The manuscript's relevant claim is:" if len(linked_claims) == 1 else f"{claim_number}."
+        line = f"{claim_lead} {claim_text} That claim {verdict} {note}"
         if assessment != "supported":
             line += f" A more defensible formulation is: “{restatement}”"
         claim_lines.append(line)
-    lines: list[str] = []
-    for line in claim_lines:
-        lines.extend([line, ""])
+    lines = [*claim_lines, ""]
+    if len(claim_lines) > 1:
+        lines = ["The literature bears on these claims:", "", *lines]
     lines.extend(source_lines)
 
-    recommendations: list[str] = []
-    seen_recommendations: set[str] = set()
-    for index, screening in enumerate(raw_screenings):
-        if not isinstance(screening, dict):
-            raise ValueError(f"external-sources.json candidate screening {index} must be an object")
-        comparison_ids = screening.get("comparison_ids")
-        if (
-            not isinstance(comparison_ids, list)
-            or not projected_comparison_ids.intersection(comparison_ids)
-        ):
-            continue
-        recommendation = _author_facing_sentence(
-            screening.get("recommended_change"),
-            internal_ids,
-            f"external-sources.json candidate screening {screening.get('id')}.recommended_change",
-        )
-        key = " ".join(recommendation.lower().split())
-        if recommendation and key not in seen_recommendations:
-            seen_recommendations.add(key)
-            recommendations.append(recommendation)
-    if recommendations:
-        if len(recommendations) == 1:
-            lines.append(f"**Suggested revision:** {recommendations[0]}")
-        else:
-            lines.extend([
-                "**Suggested revisions:**",
-                "",
-                *(f"- {recommendation}" for recommendation in recommendations),
-            ])
+    while lines and not lines[-1]:
+        lines.pop()
     return lines
 
 
