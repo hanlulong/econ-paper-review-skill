@@ -228,6 +228,7 @@
     "review-viewer/tests/review-exhibit-presentation.test.mjs",
     "review-viewer/tests/review-finalization.test.mjs",
     "review-viewer/tests/review-locator.test.mjs",
+    "review-viewer/tests/review-manuscript-sources.test.mjs",
     "review-viewer/tests/review-provenance.test.mjs",
     "review-viewer/tests/review-registry.test.mjs",
     "review-viewer/tests/review-view-state.test.mjs",

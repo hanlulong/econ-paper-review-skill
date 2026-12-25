@@ -236,7 +236,7 @@ test("ships the evidence-first interaction model", async () => {
   assert.match(evidenceContract, /typeof field === "string"/);
   assert.match(ledgerContract, /raw\.fix\.resolved_when/);
   assert.match(workspace, /value\.target\.venue/);
-  assert.match(workspace, /setManuscript\(nextManuscript\)/);
+  assert.match(workspace, /setManuscripts\(nextManuscripts\)/);
   assert.match(workspace, /contains invalid JSON/);
   assert.match(localPackage, /Multiple manuscript files were selected/);
   assert.match(workspace, /useMemo\(\(\) => \{/);

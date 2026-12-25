@@ -38,7 +38,9 @@ import {
   relativeToReviewRoot,
   reviewImageMediaType,
   selectReviewPackageFilePath,
-  selectManuscriptPath,
+  primaryManuscriptSourceId,
+  selectManuscriptTexts,
+  sourceTextPath,
   sha256ReviewBytes,
   validateExhibitManifest,
 } from "../lib/local-review-package";
@@ -53,7 +55,14 @@ import { equationEvidencePresentation, prepareReviewMarkdown } from "../lib/revi
 import { orderExhibitRenders, type ExhibitRender } from "../lib/review-exhibit-presentation";
 import { formatUserFacingLocator } from "../lib/review-locator";
 import { reviewCommentNumbers, withCommentJumpLinks } from "../lib/review-comment-labels";
-import { conciseSourceAnchorLabel, exactAnchorExcerpt, readerFacingSourceAnchorLocation } from "../lib/review-manuscript-context";
+import {
+  conciseSourceAnchorLabel,
+  exactAnchorExcerpt,
+  loadManuscriptTexts,
+  NO_MANUSCRIPTS,
+  readerFacingSourceAnchorLocation,
+  type LoadedManuscripts,
+} from "../lib/review-manuscript-context";
 import {
   authorReportDisplayMarkdown,
   evidenceDisplayText,
@@ -743,7 +752,7 @@ export function ReviewWorkspace() {
   const [ledgerFingerprint, setLedgerFingerprint] = useState("");
   const [run, setRun] = useState<Run | null>(null);
   const [synthesis, setSynthesis] = useState<Synthesis | null>(null);
-  const [manuscript, setManuscript] = useState("");
+  const [manuscripts, setManuscripts] = useState<LoadedManuscripts>(NO_MANUSCRIPTS);
   const [documents, setDocuments] = useState<LoadedReviewDocument[]>([]);
   const [reportView, setReportView] = useState("none");
   const [detailMode, setDetailMode] = useState<DetailMode>("overview");
@@ -1009,18 +1018,15 @@ export function ReviewWorkspace() {
         if (checkedManifest && checkedManifest.review_id !== checkedLedger.review_id) {
           throw new Error("Bundled review manifest ID does not match findings.json");
         }
-        const manuscriptSources = checkedSourceManifest?.sources?.filter((source) => source.role === "manuscript") || [];
-        // A package may declare several manuscript-role sources (for example a
-        // PDF plus its LaTeX source). Read the extracted text surface when one
-        // exists; otherwise fall back to a directly readable text source.
-        const manuscriptSource = manuscriptSources.find((source) => source.extraction?.path)
-          || manuscriptSources.find((source) => /^text\/|markdown|tex$/i.test(source.media_type || ""))
-          || manuscriptSources[0];
-        const manuscriptPath = manuscriptSource?.extraction?.path
-          || (/^text\/|markdown|tex$/i.test(manuscriptSource?.media_type || "") ? manuscriptSource?.path : undefined);
-        const nextManuscript = manuscriptPath
-          ? await requiredText(`${entry.base_path}/${normalizePackagePath(manuscriptPath)}`)
-          : "";
+        const declaredSources = checkedSourceManifest?.sources || [];
+        const sourceTexts = new Map(declaredSources.flatMap((source) => {
+          const path = sourceTextPath(source);
+          return path && source.id ? [[source.id, normalizePackagePath(path)] as const] : [];
+        }));
+        const nextManuscripts = await loadManuscriptTexts(
+          { paths: sourceTexts, primaryId: primaryManuscriptSourceId(declaredSources, sourceTexts), notice: "" },
+          (path) => requiredText(`${entry.base_path}/${path}`),
+        );
         const contents = await Promise.all(definitions.map((document) => (
           checkedManifest
             ? requiredText(`${entry.base_path}/${document.path}`)
@@ -1068,7 +1074,7 @@ export function ReviewWorkspace() {
         setLedgerFingerprint(nextLedgerFingerprint);
         setRun(checkedRun);
         setSynthesis(checkedSynthesis);
-        setManuscript(nextManuscript);
+        setManuscripts(nextManuscripts);
         setDocuments(nextDocuments);
         const urlState = parseReviewUrlState(window.location.search);
         const linkedFinding = checkedLedger.findings.find((finding) => finding.id === urlState.finding);
@@ -1835,18 +1841,19 @@ export function ReviewWorkspace() {
       validatePackageLinks(nextLedger, nextRun, nextSynthesis);
 
       const declaredDocumentPaths = nextManifest?.documents.map((document) => document.path) || [];
-      const manuscriptPath = selectManuscriptPath({
+      const manuscriptSelection = selectManuscriptTexts({
         paths,
         reviewRoot,
         declaredDocumentPaths,
-        sourcePaths: [
-          ...(nextSourceManifest?.sources || []).flatMap((source) => [source.extraction?.path, source.path]),
-          ...(nextRun.assessment_boundary?.sources || []).map((source) => source.path),
-        ].filter((path): path is string => Boolean(path)),
+        sources: nextSourceManifest?.sources,
+        undeclaredSourcePaths: (nextRun.assessment_boundary?.sources || []).map((source) => source.path).filter(Boolean),
       });
-      const manuscriptFile = manuscriptPath ? files.find((file) => normalizedFilePath(file) === manuscriptPath) || null : null;
+      const manuscriptPaths = new Set(manuscriptSelection.paths.values());
+      const manuscriptFiles = new Map(files
+        .filter((file) => manuscriptPaths.has(normalizedFilePath(file)))
+        .map((file) => [normalizedFilePath(file), file] as const));
       const availableDocumentPaths = files
-        .filter((file) => /\.(md|markdown)$/i.test(file.name) && normalizedFilePath(file) !== manuscriptPath)
+        .filter((file) => /\.(md|markdown)$/i.test(file.name) && !manuscriptPaths.has(normalizedFilePath(file)))
         .map((file) => relativePath(file))
         .filter((path): path is string => Boolean(path));
       const definitions = discoverReviewDocuments(availableDocumentPaths, nextManifest)
@@ -1876,7 +1883,8 @@ export function ReviewWorkspace() {
         })
         : [];
       const relevantFiles = Array.from(new Set([
-        findingsFile, runFile, synthesisFile, finalizationFile, manifestFile, sourceManifestFile, computationsFile, tablesFile, figuresFile, manuscriptFile,
+        findingsFile, runFile, synthesisFile, finalizationFile, manifestFile, sourceManifestFile, computationsFile, tablesFile, figuresFile,
+        ...manuscriptFiles.values(),
         ...documentFiles.map(({ file }) => file), ...resolvedImageFiles, ...packageArtifactFiles,
       ].filter((file): file is File => Boolean(file))));
       const relevantBytes = relevantFiles.reduce((sum, file) => sum + file.size, 0);
@@ -1884,8 +1892,8 @@ export function ReviewWorkspace() {
         throw new Error("The inferred review package exceeds the local processing limit. Choose a smaller package with only its review artifacts and referenced renders.");
       }
 
-      const [nextManuscript, documentContents] = await Promise.all([
-        manuscriptFile ? readText(manuscriptFile, MAX_MANUSCRIPT_BYTES) : Promise.resolve(""),
+      const [nextManuscripts, documentContents] = await Promise.all([
+        loadManuscriptTexts(manuscriptSelection, (path) => readText(manuscriptFiles.get(path)!, MAX_MANUSCRIPT_BYTES)),
         Promise.all(documentFiles.map(({ file }) => readText(file, MAX_MANUSCRIPT_BYTES))),
       ]);
       if (sequence !== localLoadSequence.current) return;
@@ -1938,7 +1946,7 @@ export function ReviewWorkspace() {
       setLedgerFingerprint(nextLedgerFingerprint);
       setRun(nextRun);
       setSynthesis(nextSynthesis);
-      setManuscript(nextManuscript);
+      setManuscripts(nextManuscripts);
       setDocuments(nextDocuments);
       setReportView("none");
       setDetailMode("overview");
@@ -1987,7 +1995,7 @@ export function ReviewWorkspace() {
       setFinalizationTrust(nextFinalizationTrust);
       setAnnouncement(restoredActions.rereview_required_finding_ids.length
         ? `Loaded the review. Notes and personal priorities were carried forward for ${restoredActions.rereview_required_finding_ids.length} surviving comments, which must now be reviewed again.`
-        : `Loaded the review with ${nextLedger.findings.length} comments${nextManuscript ? " and manuscript context" : "; no manuscript was loaded"}.`);
+        : `Loaded the review with ${nextLedger.findings.length} comments${Object.keys(nextManuscripts.bySource).length ? " and manuscript context" : "; no manuscript was loaded"}.`);
     } catch (error) {
       for (const url of stagedObjectUrls) URL.revokeObjectURL(url);
       if (sequence === localLoadSequence.current) {
@@ -2278,10 +2286,17 @@ export function ReviewWorkspace() {
   const evidenceContent = evidenceText(evidence);
   const manuscriptExcerpt = useMemo(() => {
     const message = (value: string) => ({ before: "", highlight: "", after: "", message: value, exact: false });
-    if (!manuscript) return message("No manuscript text is loaded for this review. The evidence excerpt remains available.");
+    if (!Object.keys(manuscripts.bySource).length) return message(manuscripts.notice || "No manuscript text is loaded for this review. The evidence excerpt remains available.");
     if (!evidenceContent || evidence?.type === "absence_scope") return message("Use the evidence and location shown for this checked absence; no unrelated manuscript passage is displayed.");
-    if (activeSourceAnchor) return exactAnchorExcerpt(manuscript, activeSourceAnchor, sha256Hex);
+    if (activeSourceAnchor) {
+      // Each passage is checked only against the text of its own source.
+      const manuscript = manuscripts.bySource[activeSourceAnchor.source_id];
+      if (!manuscript) return message(manuscripts.notice || "The file this passage comes from is not loaded as text. The evidence excerpt remains available.");
+      return exactAnchorExcerpt(manuscript, activeSourceAnchor, sha256Hex);
+    }
     if (activeSourceAnchorId) return message("The saved manuscript location could not be matched. Use the evidence excerpt and location shown.");
+    const manuscript = manuscripts.primaryId ? manuscripts.bySource[manuscripts.primaryId].text : "";
+    if (!manuscript) return message("No manuscript text is loaded for this review. The evidence excerpt remains available.");
     const clean = evidenceContent.replace(/[“”]/g, '"').replace(/\.\.\..*$/, "");
     const normalizedManuscript = manuscript.replace(/[“”]/g, '"');
     const tokens = clean.match(/[\p{L}\p{N}]+/gu)?.filter((token) => token.length > 1).slice(0, 12) || [];
@@ -2291,7 +2306,7 @@ export function ReviewWorkspace() {
     const index = anchor.exec(normalizedManuscript)?.index ?? -1;
     if (index < 0) return message("The quoted passage could not be matched safely in the loaded manuscript. Use the source and location shown; no unrelated passage is displayed.");
     return { before: manuscript.slice(Math.max(0, index - 700), Math.min(manuscript.length, index + 1900)), highlight: "", after: "", message: "", exact: false };
-  }, [activeSourceAnchor, activeSourceAnchorId, evidence?.type, evidenceContent, manuscript]);
+  }, [activeSourceAnchor, activeSourceAnchorId, evidence?.type, evidenceContent, manuscripts]);
 
   useEffect(() => {
     if (!pendingDocumentAnchor || activeDocument?.id !== pendingDocumentAnchor.documentId) return;
@@ -2362,7 +2377,7 @@ export function ReviewWorkspace() {
             </div>
             <p className="privacy-note">The review itself stays unchanged. Your progress and notes are stored separately in this browser.</p>
           </section>
-          <input id="review-files" name="review-files" accept=".json,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp" aria-label="Choose local review files" ref={fileInput} className="visually-hidden" type="file" multiple onChange={loadFiles} />
+          <input id="review-files" name="review-files" accept=".json,.md,.markdown,.txt,.tex,.ltx,.png,.jpg,.jpeg,.webp" aria-label="Choose local review files" ref={fileInput} className="visually-hidden" type="file" multiple onChange={loadFiles} />
           <input id="review-folder" name="review-folder" aria-label="Choose local review folder" ref={folderInput} className="visually-hidden" type="file" multiple {...{ webkitdirectory: "", directory: "" }} onChange={loadFiles} />
         </main>
       );
@@ -2372,7 +2387,7 @@ export function ReviewWorkspace() {
         <div className="loading-mark">RD</div>
         <p>{loadError || "Opening the review…"}</p>
         {loadError && <button onClick={() => folderInput.current?.click()}>Open review folder</button>}
-        <input id="review-files" name="review-files" accept=".json,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp" aria-label="Choose local review files" ref={fileInput} className="visually-hidden" type="file" multiple onChange={loadFiles} />
+        <input id="review-files" name="review-files" accept=".json,.md,.markdown,.txt,.tex,.ltx,.png,.jpg,.jpeg,.webp" aria-label="Choose local review files" ref={fileInput} className="visually-hidden" type="file" multiple onChange={loadFiles} />
         <input id="review-folder" name="review-folder" aria-label="Choose local review folder" ref={folderInput} className="visually-hidden" type="file" multiple {...{ webkitdirectory: "", directory: "" }} onChange={loadFiles} />
       </main>
     );
@@ -2488,7 +2503,7 @@ export function ReviewWorkspace() {
             <details className="shortcut-menu"><summary>Keyboard shortcuts</summary><p><kbd>J</kbd>/<kbd>K</kbd> move · <kbd>R</kbd> ready choices · <kbd>S</kbd> set-aside choices · <kbd>N</kbd> note · <kbd>O</kbd> overview · <kbd>Esc</kbd> close context</p></details>
           </div>
         </details>
-        <input id="review-files" name="review-files" accept=".json,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp" aria-label="Choose local review files" ref={fileInput} className="visually-hidden" type="file" multiple disabled={isReviewLoading} onChange={loadFiles} />
+        <input id="review-files" name="review-files" accept=".json,.md,.markdown,.txt,.tex,.ltx,.png,.jpg,.jpeg,.webp" aria-label="Choose local review files" ref={fileInput} className="visually-hidden" type="file" multiple disabled={isReviewLoading} onChange={loadFiles} />
         <input id="review-folder" name="review-folder" aria-label="Choose local review folder" ref={folderInput} className="visually-hidden" type="file" multiple disabled={isReviewLoading} {...{ webkitdirectory: "", directory: "" }} onChange={loadFiles} />
         <input id="review-actions" name="review-actions" accept=".json" aria-label="Import review actions" ref={actionsInput} className="visually-hidden" type="file" disabled={isReviewLoading} onChange={importActions} />
       </header>
