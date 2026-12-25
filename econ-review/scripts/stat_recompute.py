@@ -22,6 +22,8 @@ from safe_io import atomic_write_bytes, strict_json_load  # noqa: E402
 
 
 DEFAULT_TOLERANCE = Decimal("0.000001")
+# What the output gives as the tolerance when the printed digits decide the status.
+ROUNDING_RULE = "rounding of the printed digits"
 INFINITY = Decimal("Infinity")
 # 1.96 + 0.84: the smallest effect found 80 percent of the time at the 5 percent level.
 DETECTABLE_EFFECT_FACTOR = Decimal("2.8")
@@ -495,7 +497,10 @@ def recompute(check: dict[str, Any]) -> dict[str, Any]:
             "recomputed": text_of(value.value),
             "reported": shown,
             "absolute_difference": None if difference is None else text_of(difference),
-            "tolerance": text_of(tolerance),
+            "tolerance": (
+                text_of(tolerance) if fixed_tolerance
+                else None if status == "recomputed" else ROUNDING_RULE
+            ),
             "status": status,
             "source_locator": check.get("source_locator"),
         }
@@ -582,7 +587,7 @@ def recompute_stars(check: dict[str, Any]) -> dict[str, Any]:
         "recomputed": names[marks(p.value)],
         "reported": reported,
         "absolute_difference": None,
-        "tolerance": None,
+        "tolerance": None if status == "recomputed" else ROUNDING_RULE,
         "status": status,
         "source_locator": check.get("source_locator"),
         "interval": [names[fewest], names[most]],
@@ -629,7 +634,7 @@ def recompute_interval(check: dict[str, Any]) -> dict[str, Any]:
         "recomputed": [text_of(bound.value) for bound in bounds],
         "reported": shown,
         "absolute_difference": differences,
-        "tolerance": None,
+        "tolerance": None if status == "recomputed" else ROUNDING_RULE,
         "status": status,
         "source_locator": check.get("source_locator"),
         "interval": [[text_of(bound.low), text_of(bound.high)] for bound in bounds],

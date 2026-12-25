@@ -115,6 +115,14 @@ def _prepare(
                 identifier.get("scheme"), identifier["value"]
             )
 
+    if isinstance(metadata, dict) and metadata.get("first_public_date_status") == "reported":
+        raise ValueError(
+            "spec.source.bibliographic_metadata.first_public_date_status is 'reported'. Which paper came "
+            "first can rest only on a date that a record of the paper shows. Open such a record, for example "
+            "the working-paper page, and write 'verified' with the precision it gives (day, month, or year). "
+            "If none can be opened, write 'unresolved' with first_public_date null"
+        )
+
     captures = spec.get("captures", [])
     if not isinstance(captures, list):
         raise ValueError("spec.captures must be an array")

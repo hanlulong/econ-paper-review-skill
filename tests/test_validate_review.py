@@ -1914,6 +1914,78 @@ class ValidateReviewTests(unittest.TestCase):
                 "clean reader-map state main-result" in error for error in errors
             ))
 
+    def test_a_linked_finding_without_its_evidence_names_the_evidence_to_cite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            shutil.copytree(FIXTURE, target)
+            path = target / "evidence" / "claims.json"
+            claims = json.loads(path.read_text(encoding="utf-8"))
+            claims["reader_map"][0]["evidence_refs"] = [
+                {"kind": "anchor", "id": "ANC-01", "purpose": "direct_support"},
+            ]
+            path.write_text(json.dumps(claims, indent=2) + "\n", encoding="utf-8")
+            expected = (
+                "reader-map main-result finding links lack reciprocal passed evidence: LOGIC-01; "
+                "add EVD-LOGIC-01-A (purpose direct_support) to evidence_refs with kind finding_evidence"
+            )
+            self.assertIn(expected, MODULE.validate_review(target))
+            # Doing what the message says resolves it.
+            claims["reader_map"][0]["evidence_refs"].append(
+                {"kind": "finding_evidence", "id": "EVD-LOGIC-01-A", "purpose": "direct_support"}
+            )
+            path.write_text(json.dumps(claims, indent=2) + "\n", encoding="utf-8")
+            self.assertFalse(any("lack reciprocal" in error for error in MODULE.validate_review(target)))
+
+    def test_missing_finding_support_says_why_the_evidence_cannot_be_cited_here(self) -> None:
+        rows = {
+            "EVD-A": {"id": "EVD-A", "representation": "verbatim", "anchor_id": "ANC-02"},
+            "EVD-B": {"id": "EVD-B", "representation": "reviewer_observation", "anchor_id": "ANC-01"},
+            "EVD-C": {"id": "EVD-C", "representation": "checked_absence", "anchor_id": "ANC-01"},
+        }
+        context = {
+            "eligible_evidence_by_id": rows,
+            "eligible_evidence_owner": {"EVD-A": "F-A", "EVD-B": "F-B", "EVD-C": "F-C"},
+        }
+        errors = MODULE.missing_finding_support(
+            "term TERM-01", ["F-A", "F-B", "F-C", "F-D"], {"intro"}, context,
+            {"intro": {"ANC-01"}, "results": {"ANC-02"}},
+        )
+        for error, expected in zip(errors, (
+            "F-A; its evidence lies in coverage unit results and not in this row's",
+            "F-B; none of its evidence quotes or compares text of the paper",
+            "F-C; add EVD-C (purpose checked_absence) to evidence_refs",
+            "F-D; it is not an active finding with passed verification",
+        ), strict=True):
+            self.assertIn(expected, error)
+
+    def test_a_wrong_sweep_count_gives_the_expected_number(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            shutil.copytree(FIXTURE, target)
+            path = target / "evidence" / "coverage.json"
+            coverage = json.loads(path.read_text(encoding="utf-8"))
+            coverage["second_sweep"]["rejected_candidate_count"] = 3
+            path.write_text(json.dumps(coverage, indent=2) + "\n", encoding="utf-8")
+            self.assertTrue(any(
+                "second_sweep.rejected_candidate_count differs from the candidate ledger: it is 3, and the "
+                "saturation passes (PASS-04) raised 0 refuted candidates" in error
+                for error in MODULE.validate_review(target)
+            ))
+
+    def test_a_schema_error_never_prints_the_whole_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            shutil.copytree(FIXTURE, target)
+            path = target / "evidence" / "writing.json"
+            writing = json.loads(path.read_text(encoding="utf-8"))
+            writing["reference_audit"] = {}
+            path.write_text(json.dumps(writing, indent=2) + "\n", encoding="utf-8")
+            errors = MODULE.validate_review(target)
+            self.assertIn(
+                "schema violation at evidence/writing.json: must not contain 'reference_audit'", errors
+            )
+            self.assertLess(max(map(len, errors)), 1000)
+
     def test_legacy_claims_v01_remains_validator_compatible(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "review"

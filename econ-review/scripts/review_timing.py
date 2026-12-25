@@ -164,10 +164,21 @@ def finish_delivery_for_finalizer(review_dir: Path) -> bool:
     state = load_state(review_dir, create=False)
     active = state["active"]
     if set(active) != {"delivery"}:
-        detail = ", ".join(sorted(active)) or "none"
+        open_stages = sorted(set(active) - {"delivery"})
+        if "delivery" in active:
+            step = f"run review_timing.py finish '{review_dir}' --stage {open_stages[0]}"
+        elif open_stages:
+            step = (
+                f"run review_timing.py transition '{review_dir}' "
+                f"--from-stage {open_stages[-1]} --to-stage delivery"
+            )
+        else:
+            step = f"run review_timing.py start '{review_dir}' --stage delivery"
+        if len(open_stages) > 1:
+            step = f"finish the other stages first, and then {step}"
         raise ValueError(
             "finalization timing requires delivery to be the only active stage; "
-            f"active stages: {detail}"
+            f"active stages: {', '.join(sorted(active)) or 'none'}; {step}"
         )
     now = time.time()
     delivery_started = active.pop("delivery")

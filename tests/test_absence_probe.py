@@ -34,15 +34,13 @@ def save(path: Path, value: dict) -> None:
 
 class AbsenceProbeTests(unittest.TestCase):
     def review(
-        self, temporary: str, *, finalized: bool = False, working_copy: bool = False, version: str | None = None,
+        self, temporary: str, *, finalized: bool = False, version: str | None = None,
     ) -> Path:
         """Copy the sample review and add a claim that the manuscript itself refutes."""
         target = Path(temporary) / "review"
         shutil.copytree(FIXTURE, target)
         if not finalized:
             (target / "finalization.json").unlink()
-        if not finalized and not working_copy:
-            (target / "paper-review.pdf").unlink()
         run = load(target / "run.json")
         run["finding_granularity"]["evidence_record_count"] += 1
         run["provenance"]["package_versions"] = {"econ-review": version} if version else {}
@@ -140,38 +138,27 @@ class AbsenceProbeTests(unittest.TestCase):
                 "absence_probe" in error for error in self.complaints(target)
             ), "one search term is not enough")
 
-    def test_packages_finalized_before_the_probe_stay_valid(self) -> None:
-        for version, exempt in ((None, True), ("0.3.3", True), ("0.4.0", False), ("1.0.0", False)):
+    def test_a_receipt_exempts_a_delivered_package_until_it_is_finalized_again(self) -> None:
+        for version in (None, "0.3.3", "0.4.0"):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as temporary:
                 target = self.review(temporary, finalized=True, version=version)
-                self.assertEqual(self.complaints(target) == [], exempt)
-                # The receipt already protects a finalized package, so an ordinary
-                # validation never repeats the search.
-                self.assertFalse(any(
-                    COMPLAINT in error for error in VALIDATOR.validate_review(target)
-                ))
-
-    def test_working_copy_without_the_receipt_keeps_the_exemption(self) -> None:
-        # A staged copy drops the receipt. The PDF still shows an earlier finalization.
-        for version, exempt in ((None, True), ("0.4.0", False)):
-            with self.subTest(version=version), tempfile.TemporaryDirectory() as temporary:
-                target = self.review(temporary, working_copy=True, version=version)
+                delivered = VALIDATOR.validate_review(target)
+                self.assertFalse(any(COMPLAINT in error for error in delivered), delivered)
+                self.assertNotEqual(self.complaints(target), [])
+                # A working copy without the receipt is a draft, although it has the PDF.
+                (target / "finalization.json").unlink()
                 self.assertTrue((target / "paper-review.pdf").exists())
-                self.assertEqual(self.complaints(target) == [], exempt)
-                self.assertEqual(
-                    not any(COMPLAINT in error for error in VALIDATOR.validate_review(target)),
-                    exempt,
-                )
+                self.assertTrue(any(COMPLAINT in error for error in VALIDATOR.validate_review(target)))
 
-    def test_citation_check_applies_only_to_new_packages(self) -> None:
-        for version, checked in ((None, False), ("0.4.0", True)):
-            with self.subTest(version=version), tempfile.TemporaryDirectory() as temporary:
-                target = self.review(temporary, finalized=True, version=version)
+    def test_citation_check_spares_a_delivered_package(self) -> None:
+        for strict in (False, True):
+            with self.subTest(strict=strict), tempfile.TemporaryDirectory() as temporary:
+                target = self.review(temporary, finalized=True)
                 with mock.patch.object(
                     VALIDATOR, "validate_checked_citations_are_reported",
                 ) as check:
-                    VALIDATOR.validate_review(target, strict_complete=True)
-                    self.assertIs(check.called, checked)
+                    VALIDATOR.validate_review(target, strict_complete=strict)
+                    self.assertIs(check.called, strict)
 
     def test_recorded_search_is_repeated_even_without_an_absence_row(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

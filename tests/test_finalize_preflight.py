@@ -311,10 +311,22 @@ class FreshPackageTests(PreflightTestCase):
 
     def test_unfinished_verification_is_not_marked_as_passed(self) -> None:
         target = self.draft()
-        self.edit(target, "run.json", lambda run: run["stage_status"].update(verification="in_progress"))
-        errors = self.preflight(target)
-        self.assertIn("run.json.verification_passed must be true before finalization", errors)
-        self.assertIn("complete full run requires stage 'verification' to be passed", errors)
+        for mode in ("full", "quick"):
+            if mode == "quick":
+                make_quick(target)
+            # The reviewer records the stage. Setting the flag by hand changes nothing.
+            for stage, claimed in (("in_progress", False), ("bounded", True)):
+                with self.subTest(mode=mode, stage=stage):
+                    self.edit(target, "run.json", lambda run: (
+                        run["stage_status"].update(verification=stage),
+                        run.update(verification_passed=claimed),
+                    ))
+                    errors = self.preflight(target)
+                    self.assertTrue(any(
+                        error.startswith(f"stage_status.verification is '{stage}'; it must read 'passed'")
+                        for error in errors
+                    ), errors)
+                    self.assertFalse(any("verification_passed=true" in error for error in errors), errors)
 
     def test_an_unverified_finding_keeps_verification_open(self) -> None:
         target = self.draft()
@@ -323,8 +335,16 @@ class FreshPackageTests(PreflightTestCase):
             lambda ledger: ledger["findings"][0].update(verification="pending"),
         )
         errors = self.preflight(target)
-        self.assertIn("run.json.verification_passed must be true before finalization", errors)
+        self.assertIn("finding LOGIC-01 has not passed verification", errors)
         self.assertIn("complete run requires passed verification for LOGIC-01", errors)
+        self.assertFalse(any("verification_passed" in error for error in errors), errors)
+
+    def test_an_open_stage_is_named(self) -> None:
+        target = self.draft()
+        self.edit(target, "run.json", lambda run: run["stage_status"].update(audit="pending"))
+        self.assertTrue(any(
+            error.startswith("stage_status.audit is 'pending'") for error in self.preflight(target)
+        ))
 
     def test_preflight_leaves_a_running_delivery_timer_alone(self) -> None:
         target = self.draft()
@@ -338,11 +358,160 @@ class FreshPackageTests(PreflightTestCase):
     def test_active_timer_is_reported_before_the_pdf_is_compiled(self) -> None:
         target = self.draft()
         review_timing.start(target, "audit")
-        self.assertEqual(self.preflight(target), [])
+        (error,) = self.preflight(target)
+        self.assertIn("active stages: audit", error)
+        self.assertIn(f"review_timing.py transition '{target}' --from-stage audit --to-stage delivery", error)
         with mock.patch.object(FINALIZER, "run_generators") as generators:
             with self.assertRaisesRegex(ValueError, "active stages: audit"):
                 FINALIZER.finalize(target, renderer="reportlab")
         generators.assert_not_called()
+
+
+class PreflightCommandTests(PreflightTestCase):
+    """What the command line shows, and what it checks beyond the ledgers."""
+
+    def run_command(self, target: Path, *options: str) -> tuple[int, str, str]:
+        output, problems = io.StringIO(), io.StringIO()
+        arguments = ["finalize_review.py", str(target), "--renderer", "reportlab", *options]
+        with (
+            mock.patch.object(sys, "argv", arguments),
+            contextlib.redirect_stdout(output), contextlib.redirect_stderr(problems),
+        ):
+            try:
+                code = FINALIZER.main()
+            except SystemExit as exc:
+                code = exc.code
+        return code, output.getvalue(), problems.getvalue()
+
+    def test_internal_ids_are_found_in_the_plan_and_the_round_document(self) -> None:
+        target = self.draft()
+        add_prior_round(target)
+        self.edit(target, "findings.json", lambda ledger: ledger["findings"][0]["fix"].update(
+            resolved_when="The rule at ANC-102 covers equality."))
+        self.edit(target, "evidence/round-reconciliation.json", lambda value: value["records"][1].update(
+            rationale="The revised text at ANC-103 leaves the point as it was."))
+        errors = self.preflight(target)
+        self.assertTrue(any(
+            error.startswith("fix-plan.md, LOGIC-01 exposes") and "'ANC-102'" in error for error in errors
+        ), errors)
+        self.assertTrue(any(
+            error.startswith("evidence/round-reconciliation.md, ") and "'ANC-103'" in error for error in errors
+        ), errors)
+
+    def test_preflight_builds_the_pdf_and_reports_each_layout_problem(self) -> None:
+        target = self.draft()
+        before = contents(target)
+        real = FINALIZER.subprocess.run
+
+        def layout_failure(command, **options):
+            if "generate_pdf_report.py" in str(command[1]):
+                self.assertNotIn(str(target), command)
+                return mock.Mock(returncode=1, stdout="", stderr=(
+                    "PDF report generation failed: lualatex: the PDF layout failed\n"
+                    "- report.md, LOGIC-01: a line runs 30.00pt into the margin\n"
+                    "- fix-plan.md, WRT-01: missing glyph\n"
+                ))
+            return real(command, **options)
+
+        with mock.patch.object(FINALIZER.subprocess, "run", side_effect=layout_failure):
+            errors = self.preflight(target)
+        self.assertEqual(errors, [
+            "report.md, LOGIC-01: a line runs 30.00pt into the margin",
+            "fix-plan.md, WRT-01: missing glyph",
+        ])
+        self.assertEqual(contents(target), before)
+
+    def test_preflight_names_characters_that_the_pdf_cannot_print(self) -> None:
+        target = self.draft()
+        self.edit(target, "findings.json", lambda ledger: ledger["findings"][0].update(
+            why_it_matters="The ranking by 户 fails at equality."))
+        code, output, _problems = self.run_command(target, "--preflight")
+        self.assertEqual(code, 0)
+        self.assertRegex(output, r"note: report\.md: .*户 \(U\+6237, first in LOGIC-01\)")
+
+    def test_preflight_reports_files_that_block_the_delivery_folder(self) -> None:
+        target = self.draft().rename(Path(tempfile.mkdtemp(dir=self.draft().parent)) / "supporting")
+        self.assertEqual(self.run_command(target, "--preflight")[0], 0)
+        (target.parent / "my notes.txt").write_text("keep\n", encoding="utf-8")
+        self.edit(target, "run.json", lambda run: run["stage_status"].update(audit="pending"))
+        code, _output, problems = self.run_command(target, "--preflight")
+        self.assertEqual(code, 1)
+        self.assertIn("unexpected root entries; move them before rebuilding: my notes.txt", problems)
+        self.assertIn("stage_status.audit is 'pending'", problems)
+
+    def test_one_problem_in_many_places_is_stated_once(self) -> None:
+        errors = [
+            *(f"evidence EVD-LOGIC-{number:02}-A source does not match anchor ANC-{number}" for number in range(1, 94)),
+            "schema violation at evidence/claims.json.reader_map.2.claim_ids: [] should be non-empty",
+            "schema violation at evidence/claims.json.reader_map.4.claim_ids: [] should be non-empty",
+            "stage_status.audit is 'pending'",
+        ]
+        lines = FINALIZER.group_errors(errors)
+        self.assertEqual(lines[0], "96 problems of 3 kinds; --all-errors lists each one")
+        self.assertEqual(lines[1], (
+            errors[0] + "\n  (92 more of the same kind: "
+            "EVD-LOGIC-02-A, EVD-LOGIC-03-A, EVD-LOGIC-04-A, EVD-LOGIC-05-A, ...)"
+        ))
+        self.assertEqual(lines[2:], errors[93:])
+        # Messages that say different things stay apart.
+        different = [f"finding LOGIC-01 {text}" for text in ("has no title", "has no fix", "has no source")]
+        self.assertEqual(FINALIZER.group_errors(different), different)
+
+    def test_the_command_groups_problems_unless_asked_for_each(self) -> None:
+        target = self.draft()
+
+        def add_unverified(ledger: dict) -> None:
+            first = ledger["findings"][0]
+            for number in range(2, 7):
+                ledger["findings"].append({
+                    **copy.deepcopy(first), "id": f"LOGIC-0{number}", "verification": "pending",
+                })
+
+        self.edit(target, "findings.json", add_unverified)
+        for options in (("--preflight",), ()):
+            with self.subTest(options=options):
+                _code, _output, short = self.run_command(target, *options)
+                _code, _output, full = self.run_command(target, *options, "--all-errors")
+                self.assertEqual(short.count("has not passed verification"), 1, short)
+                self.assertIn("(4 more of the same kind: LOGIC-03, LOGIC-04, LOGIC-05, LOGIC-06)", short)
+                self.assertEqual(full.count("has not passed verification"), 5, full)
+
+    def test_a_review_from_an_earlier_release_meets_every_rule_when_finalized_again(self) -> None:
+        target = self.draft()
+        FINALIZER.finalize(target, renderer="reportlab")
+
+        def add_absence_without_a_search(ledger: dict) -> None:
+            row = ledger["findings"][0]
+            row["evidence"].append({
+                **row["evidence"][0], "id": "EVD-LOGIC-01-B", "type": "absence_scope",
+                "representation": "checked_absence", "anchor_id": "ANC-03",
+                "scope_checked": "Sections 1 to 3 were searched for a tie-breaking rule.",
+            })
+
+        def add_check(value: dict) -> None:
+            checks = value["records"][0]["checks"]
+            checks.append({
+                **checks[0], "evidence_id": "EVD-LOGIC-01-B", "check_type": "checked_absence",
+                "anchor_id": "ANC-03",
+            })
+
+        self.edit(target, "findings.json", add_absence_without_a_search)
+        self.edit(target, "evidence/verification.json", add_check)
+        self.edit(target, "run.json", lambda run: run["finding_granularity"].update(evidence_record_count=3))
+        self.edit(target, "run.json", lambda run: run["provenance"]["package_versions"].pop(
+            skill_version.PACKAGE_NAME))
+        # The 0.3.3 receipt covers these bytes.
+        self.edit(target, "finalization.json", lambda value: value["artifacts"].update(
+            FINALIZER.artifact_hashes(target)))
+        self.assertEqual(FINALIZER.check(target), [])
+        self.assertEqual(self.run_command(target, "--check")[0], 0)
+        _code, output, first = self.run_command(target, "--preflight")
+        self.assertIn("absence_probe", first)
+        self.assertIn("another release of econ-review finalized this review, and it stays valid", output)
+        # Without the receipt, as after a failed attempt, the answer is the same.
+        (target / "finalization.json").unlink()
+        self.assertEqual(self.run_command(target, "--preflight")[2], first)
+        self.assertIn("absence_probe", self.run_command(target)[2])
 
 
 class FailingStateTests(PreflightTestCase):
@@ -585,7 +754,8 @@ class FailingStateTests(PreflightTestCase):
                 "report.md, LOGIC-01: unsafe TeX command \\not" in error for error in errors
             ), errors)
             with mock.patch.object(latex_pdf_renderer, "select_healthy_renderer", return_value=(None, ())):
-                self.assertEqual(FINALIZER.completion_preflight(target), [])
+                # A trial PDF would use the TeX of this machine.
+                self.assertEqual(FINALIZER.completion_preflight(target, finalizing=True), [])
         self.assertEqual(self.preflight(target), [])
 
     def test_resolved_prerequisite_no_longer_blocks_the_plan(self) -> None:
