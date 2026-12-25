@@ -1,6 +1,6 @@
 # Exhaustive Audit Protocol
 
-Use this protocol in `full` mode. Keep the editorial synthesis selective while making discovery and the detailed-comment inventory comprehensive. Apply no page, word, token, or per-comment prose limit; use enough space to establish the evidence, consequence, fairness, and fix.
+Use this protocol in `full` mode. Keep the editorial synthesis selective while making discovery and the detailed-comment inventory comprehensive. A high count is no reason to drop a comment or shorten its evidence; [comment-style.md](comment-style.md) gives the usual length.
 
 ## Contents
 
@@ -135,7 +135,7 @@ Delete:
 - demands disproportionate to the issue.
 - inherent data limitations that are disclosed and properly bound every material claim.
 
-For every retained data-related candidate, record whether the source is avoidable handling, an inherent limit paired with claim overreach, or unclear. Use the lowest repair that resolves the issue: exact claim edit, disclosure, existing-data diagnostic, targeted sensitivity, and only then new data. Never penalize the paper merely because ideal data do not exist. Objective source-verified copyedits use `fairness_check: not_applicable`; do not invent an author rebuttal.
+For every retained data-related candidate, record whether the source is avoidable handling, an inherent limit paired with claim overreach, or unclear. Use the lowest repair that resolves the issue: exact claim edit, disclosure, existing-data diagnostic, targeted sensitivity, and only then new data. Never penalize the paper merely because ideal data do not exist. Objective source-verified copyedits use `counterargument.result: not_applicable`; do not invent an author rebuttal.
 
 ## 6. Rank all survivors
 
@@ -170,7 +170,7 @@ The second sweep searches for missed issues; it does not relax the admission sta
 3. If any new candidate survives challenge, update the inventory and repeat a complete sweep.
 4. Finish only when the last complete sweep covers every non-excluded unit and produces no new surviving finding.
 
-Record every round in `coverage.json.second_sweep.rounds`, set `saturation_reached` only after the zero-new-finding round, and keep the aggregate new-finding and rejected-candidate fields synchronized with the rounds. A time, token, or context limit is a boundary or incomplete run, not saturation.
+Record every round in `coverage.json.second_sweep.rounds`, set `saturation_reached` only after the zero-new-finding round, and set `new_finding_ids` to the new findings of all rounds together. `rejected_candidate_count` (refuted candidates), `bounded_candidate_count`, and `merged_candidate_count` count only the candidates that the saturation passes raised, not those of the earlier passes. A time, token, or context limit is a boundary or incomplete run, not saturation.
 
 ## 8. Verify every detailed comment
 
