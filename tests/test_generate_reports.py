@@ -237,8 +237,17 @@ class GenerateReportsTests(unittest.TestCase):
             with self.subTest(boundary=boundary):
                 row["evidence_boundary"] = boundary
                 self.assertEqual(boundary in MODULE.detail_block(1, row), printed)
+        # In a small comment it would be a reassuring last sentence.
+        row["evidence_boundary"] = "Column 1, which has no controls, is unaffected."
+        for change, printed in (
+            ({"severity": "critical"}, True), ({"severity": "major"}, True),
+            ({"severity": "minor"}, False), ({"severity": "info"}, False),
+            ({"severity": "major", "report_channel": "writing"}, False),
+        ):
+            with self.subTest(change=change):
+                self.assertEqual(row["evidence_boundary"] in MODULE.detail_block(1, {**row, **change}), printed)
         # A Concern is never left empty.
-        row.update(why_it_matters="", evidence_boundary=cases[0][0])
+        row.update(severity="minor", why_it_matters="", evidence_boundary=cases[0][0])
         self.assertIn(cases[0][0], MODULE.detail_block(1, row))
 
     def test_concern_drops_sentences_that_restate_the_issue(self) -> None:

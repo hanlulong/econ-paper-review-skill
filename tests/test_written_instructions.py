@@ -625,6 +625,7 @@ class ExamplePackageTests(unittest.TestCase):
                     owner = finding["fix"] if field.startswith("fix.") else finding
                     owner[field.removeprefix("fix.")] = mark
                 finding["related_locations"][0] = "Mark twelve"
+                finding["repairability"] = "claim_narrowing"  # The narrower claim is printed only then.
             with edited(package, "synthesis.json") as value:
                 value["principal_concerns"][0].update(
                     {key: marks["Report"][1][key] for key in ("rationale", "upgrade_condition")}

@@ -781,16 +781,20 @@ def _new_words(text: str, said: str) -> tuple[int, int]:
 
 
 def added_boundary(row: dict[str, Any]) -> str:
-    """Return the part of ``evidence_boundary`` that the comment does not say already.
+    """Return the part of ``evidence_boundary`` that a major comment does not say already.
 
-    Only the stock contrast is ever left out, and only when what it rules out
-    is in the comment already. A sentence with a new point is printed.
+    Only the stock contrast is left out there, and only when what it rules out
+    is in the comment already. A sentence with a new point is printed. In a
+    minor or editing comment the field only reassures the author, so it stays
+    in findings.json.
     """
     context = finding_context(row)
     boundary = optional_text(row, "evidence_boundary", context)
     concern = [optional_text(row, name, context) for name in ("why_it_matters", "reader_effect")]
     if not boundary or not any(concern):
         return boundary
+    if row.get("severity") in {"minor", "info"} or row.get("report_channel") == "writing":
+        return ""
     said = " ".join([
         optional_text(row, "title", context), optional_text(row, "issue", context), *concern,
         evidence_text(row), constructive_feedback(row),
