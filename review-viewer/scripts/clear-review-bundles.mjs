@@ -3,21 +3,22 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const viewerRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const distClient = resolve(viewerRoot, "dist/client");
+// Earlier versions built into dist/client, and a review may still be there.
+const builtRoots = [resolve(viewerRoot, "dist"), resolve(viewerRoot, "dist/client")];
 
-let copiedTestBackups = [];
-try {
-  copiedTestBackups = (await readdir(distClient))
-    .filter((name) => name.startsWith(".review-test-backup-"))
-    .map((name) => resolve(distClient, name));
-} catch (error) {
-  if (error?.code !== "ENOENT") throw error;
+async function copiedTestBackups(root) {
+  try {
+    return (await readdir(root))
+      .filter((name) => name.startsWith(".review-test-backup-"))
+      .map((name) => resolve(root, name));
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+    return [];
+  }
 }
 
-await Promise.all([
-  rm(resolve(viewerRoot, "public/reviews"), { recursive: true, force: true }),
-  rm(resolve(viewerRoot, "public/sample-review"), { recursive: true, force: true }),
-  rm(resolve(viewerRoot, "dist/client/reviews"), { recursive: true, force: true }),
-  rm(resolve(viewerRoot, "dist/client/sample-review"), { recursive: true, force: true }),
-  ...copiedTestBackups.map((path) => rm(path, { recursive: true, force: true })),
-]);
+const bundles = [resolve(viewerRoot, "public"), ...builtRoots]
+  .flatMap((root) => [resolve(root, "reviews"), resolve(root, "sample-review")]);
+const backups = (await Promise.all(builtRoots.map(copiedTestBackups))).flat();
+
+await Promise.all([...bundles, ...backups].map((path) => rm(path, { recursive: true, force: true })));

@@ -1,67 +1,48 @@
-import vinext from "vinext";
+import react from "@vitejs/plugin-react";
+import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
-import hostingConfig from "./.openai/hosting.json";
-import { localRuntimeCompatibility } from "./build/local-runtime-vite-plugin";
-import { sites } from "./build/sites-vite-plugin";
 
-const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
-  "00000000-0000-4000-8000-000000000000";
+// Development and preview of the app. The shipped bundle has its own settings
+// in vite.static.config.ts; both build the same page in static/.
+const viewerRoot = fileURLToPath(new URL(".", import.meta.url));
+const inViewer = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
-const { d1, r2 } = hostingConfig;
+// The headers that scripts/launch_review_desk.py sends for the installed app.
+const securityHeaders = {
+  "Content-Security-Policy": "default-src 'self'; base-uri 'self'; connect-src 'self'; font-src 'self' data:; form-action 'self'; frame-ancestors 'none'; img-src 'self' data: blob:; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'",
+  "Permissions-Policy": "camera=(), geolocation=(), microphone=()",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "Cross-Origin-Opener-Policy": "same-origin",
+};
+
+// Browser storage belongs to one address, so a new port would hide the
+// decisions saved in earlier development sessions.
+const port = 3000;
 
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 
-const localBindingConfig = {
-  main: "./worker/index.ts",
-  compatibility_flags: ["nodejs_compat"],
-  d1_databases: d1
-    ? [
-        {
-          binding: d1,
-          database_name: "site-creator-d1",
-          database_id: SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
-        },
-      ]
-    : [],
-  r2_buckets: r2
-    ? [
-        {
-          binding: r2,
-          bucket_name: "site-creator-r2",
-        },
-      ]
-    : [],
-};
-
-export default defineConfig(async () => {
-  // Keep Wrangler and Miniflare state project-local. These are non-secret tool
-  // settings; application environment belongs in ignored `.env*` files.
-  process.env.WRANGLER_WRITE_LOGS ??= "false";
-  process.env.WRANGLER_LOG_PATH ??= ".wrangler/logs";
-  process.env.MINIFLARE_REGISTRY_PATH ??= ".wrangler/registry";
-
-  // Cloudflare 1.42+ uses module.registerHooks, which Node added after 22.14.
-  // Local review, tests, and generic Vinext builds do not require Cloudflare's
-  // worker adapter, so load it only when the runtime actually supports it.
-  // Capability detection is more durable than guessing from a version string.
-  const nodeModule = await import("node:module");
-  const cloudflarePlugin = "registerHooks" in nodeModule
-    ? (await import("@cloudflare/vite-plugin")).cloudflare({
-        viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
-        config: localBindingConfig,
-      })
-    : null;
-
-  return {
-    server: isCodexSeatbeltSandbox
-      ? { watch: { useFsEvents: false, usePolling: true } }
-      : undefined,
-    plugins: [
-      vinext(),
-      sites(),
-      localRuntimeCompatibility(Boolean(cloudflarePlugin)),
-      ...(cloudflarePlugin ? [cloudflarePlugin] : []),
-    ],
-  };
+export default defineConfig({
+  // A missing review file must answer 404. The default "spa" would answer with
+  // the page itself, which the loader would then read as a damaged review.
+  appType: "mpa",
+  root: inViewer("./static"),
+  publicDir: inViewer("./public"),
+  plugins: [react()],
+  server: {
+    port,
+    headers: {
+      ...securityHeaders,
+      // React's development refresh adds one inline script.
+      "Content-Security-Policy": securityHeaders["Content-Security-Policy"].replace("script-src 'self'", "script-src 'self' 'unsafe-inline'"),
+    },
+    fs: { allow: [viewerRoot] },
+    watch: isCodexSeatbeltSandbox ? { useFsEvents: false, usePolling: true } : undefined,
+  },
+  preview: { port, headers: securityHeaders },
+  build: {
+    emptyOutDir: true,
+    outDir: inViewer("./dist"),
+  },
 });

@@ -1,33 +1,90 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { createServer, preview } from "vite";
 
-async function render() {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-  let { default: worker } = await import(workerUrl.href);
-  if (typeof worker?.fetch !== "function") {
-    const localWorkerUrl = new URL("../dist/server/local-worker.js", import.meta.url);
-    localWorkerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-    ({ default: worker } = await import(localWorkerUrl.href));
+const configFile = fileURLToPath(new URL("../vite.config.ts", import.meta.url));
+// Only the port differs from the npm commands, so the default host is tested.
+const anyPort = { port: 0, open: false };
+
+async function withServer(server, check) {
+  try {
+    const { address, port } = server.httpServer.address();
+    assert.match(address, /^(?:127\.0\.0\.1|::1)$/, "the server must not answer other computers");
+    await check(new URL(`http://${address === "::1" ? "[::1]" : address}:${port}/`));
+  } finally {
+    await server.close();
   }
-
-  return worker.fetch(
-    new Request("http://localhost/", { headers: { accept: "text/html" } }),
-    { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
-    { waitUntil() {}, passThroughOnException() {} },
-  );
 }
 
-test("server-renders the Review Desk shell without starter metadata", async () => {
-  const response = await render();
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
+function assertSecurityHeaders(response) {
+  assert.match(response.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+  assert.match(response.headers.get("content-security-policy") ?? "", /default-src 'self'/);
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(response.headers.get("cross-origin-opener-policy"), "same-origin");
+}
 
-  const html = await response.text();
+async function assertPageAndReviewFiles(origin) {
+  const page = await fetch(origin, { headers: { accept: "text/html" } });
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-type") ?? "", /^text\/html\b/i);
+  assertSecurityHeaders(page);
+  const html = await page.text();
   assert.match(html, /<title>Review Desk<\/title>/i);
-  assert.match(html, /Opening the review/);
-  assert.doesNotMatch(html, /codex-preview|Your site is taking shape|react-loading-skeleton/i);
+  assert.match(html, /<div id="root"><\/div>/);
+
+  const registry = await fetch(new URL("/reviews/index.json", origin));
+  assert.equal(registry.status, 200);
+  assertSecurityHeaders(registry);
+  assert.ok((await registry.json()).default_review);
+  assert.equal((await fetch(new URL("/favicon.svg", origin))).status, 200);
+  // The loader must see a missing file, not a second copy of the page.
+  assert.equal((await fetch(new URL("/reviews/not-there.json", origin))).status, 404);
+  return html;
+}
+
+test("npm start serves the built Review Desk to this computer only", async () => {
+  const server = await preview({ configFile, logLevel: "error", preview: anyPort });
+  await withServer(server, async (origin) => {
+    const html = await assertPageAndReviewFiles(origin);
+    const entry = html.match(/<script type="module"[^>]* src="([^"]+)"/)?.[1];
+    assert.ok(entry, "the built page must load its script");
+    const script = await fetch(new URL(entry, origin));
+    assert.equal(script.status, 200);
+    assert.match(script.headers.get("content-type") ?? "", /javascript/);
+  });
+});
+
+test("npm run dev serves the page, its source modules, and the first view", async () => {
+  const server = await createServer({ configFile, logLevel: "error", server: anyPort });
+  await server.listen();
+  await withServer(server, async (origin) => {
+    await assertPageAndReviewFiles(origin);
+    const entry = await fetch(new URL("/src/main.tsx", origin));
+    assert.equal(entry.status, 200);
+    // The app lives outside static/, so the server must be allowed to read it.
+    const workspacePath = (await entry.text()).match(/from "([^"]*review-workspace\.tsx[^"]*)"/)?.[1];
+    assert.ok(workspacePath, "the entry module must import the workspace");
+    assert.equal((await fetch(new URL(workspacePath, origin))).status, 200);
+
+    const { ReviewWorkspace } = await server.ssrLoadModule(fileURLToPath(new URL("../app/review-workspace.tsx", import.meta.url)));
+    assert.match(renderToString(createElement(ReviewWorkspace)), /Opening the review/);
+  });
+});
+
+test("development, preview, and the installed launcher send the same security headers", async () => {
+  const [config, launcher] = await Promise.all([
+    readFile(configFile, "utf8"),
+    readFile(new URL("../scripts/launch_review_desk.py", import.meta.url), "utf8"),
+  ]);
+  const block = launcher.match(/SECURITY_HEADERS = \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  const headers = [...block.matchAll(/^\s+"([^"]+)": "([^"]+)",$/gm)];
+  assert.equal(headers.length, 5);
+  for (const [, name, value] of headers) assert.ok(config.includes(`"${name}": "${value}"`), `${name} differs from the installed launcher`);
 });
 
 test("ships the evidence-first interaction model", async () => {
@@ -379,14 +436,6 @@ test("ships the evidence-first interaction model", async () => {
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
   assert.match(packageJson, /remark-math/);
   assert.match(packageJson, /rehype-katex/);
-});
-
-test("serves baseline local-only security headers", async () => {
-  const response = await render();
-  assert.match(response.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
-  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
-  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
-  assert.match(response.headers.get("permissions-policy") ?? "", /camera=\(\)/);
 });
 
 test("the authorized bundled fixture is synthetic and internally consistent", async () => {

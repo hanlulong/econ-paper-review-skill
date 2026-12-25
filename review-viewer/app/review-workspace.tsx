@@ -368,7 +368,6 @@ function ExhibitImage({ src, alt, compact = false }: { src: string; alt: string;
     return <div className="missing-exhibit" role="status"><strong>Exhibit image unavailable</strong><span>The saved image could not be loaded. Use the source location to inspect it in the paper.</span></div>;
   }
   // Local object URLs and bundled static assets cannot use the optimization pipeline.
-  // eslint-disable-next-line @next/next/no-img-element
   return <img src={src} alt={alt} loading={compact ? "lazy" : "eager"} onError={() => setFailed(true)} />;
 }
 

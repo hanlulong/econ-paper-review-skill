@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 test("review bundle sync requires explicit publication authorization", async () => {
   const registryUrl = new URL("../public/reviews/index.json", import.meta.url);
@@ -67,14 +70,39 @@ test("authorized sync stages and validates before replacing published assets", a
 });
 
 test("test preservation and cleanup cannot leave a copied backup bundle in the build", async () => {
-  const [preserver, cleanup, harness] = await Promise.all([
+  const [preserver, harness] = await Promise.all([
     readFile(new URL("../scripts/preserve-review-bundle.mjs", import.meta.url), "utf8"),
-    readFile(new URL("../scripts/clear-review-bundles.mjs", import.meta.url), "utf8"),
     readFile(new URL("../scripts/test-viewer.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(preserver, /mkdtemp\(resolve\(dirname\(parent\), "\.review-test-backup-"\)\)/);
-  assert.match(cleanup, /name\.startsWith\("\.review-test-backup-"\)/);
-  assert.match(cleanup, /copiedTestBackups\.map/);
   assert.match(harness, /finally\s*\{/);
   assert.match(harness, /scripts\/clear-review-bundles\.mjs/);
+});
+
+test("cleanup removes every copied review from the current and the earlier build folder", async () => {
+  const root = await mkdtemp(join(tmpdir(), "review-desk-cleanup-"));
+  try {
+    const script = join(root, "scripts/clear-review-bundles.mjs");
+    await mkdir(dirname(script), { recursive: true });
+    await cp(fileURLToPath(new URL("../scripts/clear-review-bundles.mjs", import.meta.url)), script);
+    const run = () => {
+      const result = spawnSync(process.execPath, [script], { encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    run(); // Nothing has been built yet.
+
+    const reviews = ["public", "dist", "dist/client"]
+      .flatMap((folder) => [`${folder}/reviews/paper/findings.json`, `${folder}/sample-review/findings.json`])
+      .concat("dist/.review-test-backup-a/reviews/findings.json", "dist/client/.review-test-backup-b/reviews/findings.json");
+    const kept = ["public/favicon.svg", "dist/index.html", "dist/client/index.html"];
+    for (const path of [...reviews, ...kept]) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), "x");
+    }
+    run();
+    for (const path of reviews) await assert.rejects(access(join(root, path)), { code: "ENOENT" }, `${path} must be removed`);
+    for (const path of kept) await access(join(root, path));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
