@@ -1095,33 +1095,36 @@ def repair_summary(ledger: dict[str, Any], synthesis: dict[str, Any]) -> str:
     """Say once for all principal concerns what their repairs take.
 
     A single concern of a review without a recommendation needs no such line:
-    the technical verdict has just said it. Nothing is said about a concern
-    that a narrower claim would meet, but only after other work on it.
+    the technical verdict has just said it. Where a narrower claim has to wait
+    for other comments on the same concern, the line names those comments.
     """
     concerns = [row for row in synthesis.get("principal_concerns") or [] if isinstance(row, dict)]
+    first, comments = settle_first(ledger, synthesis), comment_numbers(ledger)
     grouped: dict[str, list[int]] = {}
+    waiting: list[str] = []
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
         repairability = required_text(concern, "repairability", context)
         if repairability not in REPAIR_SENTENCES:
             raise ValueError(f"{context}.repairability has unsupported value {repairability!r}")
-        grouped.setdefault(repairability, []).append(index)
+        before = first.intersection(concern.get("finding_ids") or [])
+        if repairability == "claim_narrowing" and before:
+            waiting.append(
+                f"For issue {index}, settle {comment_list([comments[item] for item in before])} "
+                "before you narrow the claim."
+            )
+        else:
+            grouped.setdefault(repairability, []).append(index)
     if len(concerns) == 1 and synthesis.get("review_posture") == "not_assessed":
         return ""
-    first = settle_first(ledger, synthesis)
-    if "claim_narrowing" in grouped:
-        grouped["claim_narrowing"] = [
-            number for number in grouped["claim_narrowing"]
-            if not first.intersection(concerns[number - 1].get("finding_ids") or [])
-        ]
     sentences = [
         REPAIR_SENTENCES[repairability].format(
             issues=numbered("issue", numbers), s="s" if len(numbers) == 1 else "",
             outcome=corrected_outcome(ledger, [concerns[number - 1] for number in numbers]),
         )
-        for repairability, numbers in grouped.items() if numbers
+        for repairability, numbers in grouped.items()
     ]
-    return " ".join(sentence[:1].upper() + sentence[1:] for sentence in sentences)
+    return " ".join(sentence[:1].upper() + sentence[1:] for sentence in [*sentences, *waiting])
 
 
 def unlisted_major_rows(ledger: dict[str, Any], synthesis: dict[str, Any]) -> list[dict[str, Any]]:

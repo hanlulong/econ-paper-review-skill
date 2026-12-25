@@ -1663,11 +1663,10 @@ class GenerateReportsTests(unittest.TestCase):
             ]})
 
         self.assertEqual(summary(("claim_narrowing", ["LOGIC-01"])), "The claims can be narrowed to meet issue 1.")
-        # Comment 2 comes before any new wording, so the summary leaves its issue to the text of the issue.
-        self.assertEqual(summary(("claim_narrowing", ["LOGIC-01", "LOGIC-02"])), "")
+        # Comment 2 comes before any new wording. The author learns that, and no issue is passed over.
         self.assertEqual(
-            summary(("claim_narrowing", ["LOGIC-01"]), ("claim_narrowing", ["LOGIC-02"])),
-            "The claims can be narrowed to meet issue 1.",
+            summary(("claim_narrowing", ["LOGIC-02", "LOGIC-01"]), ("claim_narrowing", ["LOGIC-01"])),
+            "The claims can be narrowed to meet issue 2. For issue 1, settle Comment 2 before you narrow the claim.",
         )
         corrected = "Issue 1 can be corrected with the data or model in hand"
         self.assertEqual(

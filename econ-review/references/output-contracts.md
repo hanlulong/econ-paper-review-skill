@@ -267,7 +267,7 @@ Use this structure:
 [Explain why the assessment follows, what is repairable, and what observable revision would change it.]
 
 ## Issues that could prevent publication
-[Generated: one line that says which issues can be met by a narrower claim, can be corrected, or need new analysis, new evidence, or another design. An issue whose claim can be reworded only after another comment is settled is left out.]
+[Generated: one line that says which issues can be met by a narrower claim, can be corrected, or need new analysis, new evidence, or another design. Where a narrower claim has to wait for other comments on the same issue, it names them.]
 
 ### 1. [Principal concern title]
 <!-- principal_concern_id: PC-01 -->
