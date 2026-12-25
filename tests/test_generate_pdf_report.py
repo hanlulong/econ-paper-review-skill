@@ -799,23 +799,29 @@ class GeneratePdfReportTests(unittest.TestCase):
                     )
 
     def test_an_unknown_delivery_entry_stops_finalization_before_it_changes_anything(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary) / "review"
-            target = root / "supporting"
-            shutil.copytree(FIXTURE, target)
-            (root / "notes.txt").write_text("mine\n", encoding="utf-8")
-            before = {
-                path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-                for path in root.rglob("*") if path.is_file()
+        # A separate delivery folder is replaced as a whole, so an unknown file
+        # there would be deleted, not only left beside the new reports.
+        def hashes(folder: Path) -> dict[str, str]:
+            return {
+                path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in folder.rglob("*") if path.is_file()
             }
-            result = self.finalize_here(str(target))
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("notes.txt", result.stderr)
-            after = {
-                path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-                for path in root.rglob("*") if path.is_file()
-            }
-            self.assertEqual(after, before)
+
+        for separate in (False, True):
+            for name in ("notes.txt", "reports/my-notes.md"):
+                with self.subTest(separate=separate, name=name), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary) / "review"
+                    target = Path(temporary) / "package" if separate else root / "supporting"
+                    shutil.copytree(FIXTURE, target)
+                    unknown = root / name
+                    unknown.parent.mkdir(parents=True, exist_ok=True)
+                    unknown.write_text("mine\n", encoding="utf-8")
+                    before = hashes(Path(temporary))
+                    arguments = [str(target)] + (["--delivery-dir", str(root)] if separate else [])
+                    result = self.finalize_here(*arguments)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(unknown.name, result.stderr)
+                    self.assertEqual(hashes(Path(temporary)), before)
 
 
 if __name__ == "__main__":

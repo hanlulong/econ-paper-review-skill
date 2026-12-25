@@ -209,14 +209,8 @@ def is_handoff_file(path: Path) -> bool:
     )
 
 
-def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[Path]:
-    """Reject ambiguous parent contents before refreshing generated reader files."""
-    junk: list[Path] = []
-    for path in delivery_dir.iterdir():
-        if path.name.casefold() in OS_JUNK_NAMES:
-            if is_link_or_junction(path) or not path.is_file():
-                raise ValueError(f"delivery OS metadata must be a regular file: {path.name}")
-            junk.append(path)
+def reject_unexpected_entries(delivery_dir: Path) -> None:
+    """Stop when a rebuild would delete, or mix with, files this tool did not write."""
     unexpected_root = sorted(
         path.name for path in delivery_dir.iterdir()
         if path.name not in DELIVERY_ROOT_NAMES
@@ -228,6 +222,29 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
             "reader delivery contains unexpected root entries; move them before rebuilding: "
             + ", ".join(unexpected_root)
         )
+    reports = delivery_dir / "reports"
+    if is_link_or_junction(reports) or not reports.is_dir():
+        return
+    unexpected_reports = sorted(
+        path.name for path in reports.iterdir()
+        if path.name not in DELIVERY_REPORT_NAMES and path.name.casefold() not in OS_JUNK_NAMES
+    )
+    if unexpected_reports:
+        raise ValueError(
+            "reader delivery reports contains unexpected entries; move them before rebuilding: "
+            + ", ".join(unexpected_reports)
+        )
+
+
+def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[Path]:
+    """Reject ambiguous parent contents before refreshing generated reader files."""
+    junk: list[Path] = []
+    for path in delivery_dir.iterdir():
+        if path.name.casefold() in OS_JUNK_NAMES:
+            if is_link_or_junction(path) or not path.is_file():
+                raise ValueError(f"delivery OS metadata must be a regular file: {path.name}")
+            junk.append(path)
+    reject_unexpected_entries(delivery_dir)
     for name in ("README.md", PDF_NAME):
         path = delivery_dir / name
         if path.exists() and (is_link_or_junction(path) or not path.is_file()):
@@ -236,15 +253,6 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
     if reports.exists():
         if is_link_or_junction(reports) or not reports.is_dir():
             raise ValueError("delivery reports path must be a real directory")
-        unexpected_reports = sorted(
-            path.name for path in reports.iterdir()
-            if path.name not in DELIVERY_REPORT_NAMES and path.name.casefold() not in OS_JUNK_NAMES
-        )
-        if unexpected_reports:
-            raise ValueError(
-                "reader delivery reports contains unexpected entries; move them before rebuilding: "
-                + ", ".join(unexpected_reports)
-            )
         for path in reports.iterdir():
             if path.name.casefold() in OS_JUNK_NAMES:
                 if is_link_or_junction(path) or not path.is_file():
@@ -258,11 +266,13 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
 
 
 def check_delivery_destination(review_dir: Path, delivery_dir: Path) -> None:
-    """Stop before finalization when an in-place delivery could not be refreshed."""
+    """Stop before finalization when the delivery folder could not be refreshed."""
     review_dir = review_dir.expanduser().resolve(strict=True)
     delivery_dir = delivery_dir.expanduser().resolve(strict=False)
     if review_dir.name == "supporting" and review_dir.parent == delivery_dir:
         validate_in_place_destination(review_dir, delivery_dir)
+    elif delivery_dir.is_dir():
+        reject_unexpected_entries(delivery_dir)
 
 
 def create_delivery(
@@ -358,6 +368,8 @@ def create_delivery(
         )
     if delivery_dir.exists() and not replace:
         raise ValueError("delivery directory already exists; pass --replace to rebuild it")
+    if delivery_dir.is_dir():
+        reject_unexpected_entries(delivery_dir)
     delivery_dir.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
         prefix="econ-review-delivery-", dir=delivery_dir.parent
