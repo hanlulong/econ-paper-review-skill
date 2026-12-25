@@ -55,7 +55,11 @@
             ]
           },
           "rationale": {"type": "string", "minLength": 1},
-          "upgrade_condition": {"type": "string", "minLength": 1}
+          "upgrade_condition": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What would resolve the concern, written as an instruction to the author. The report prints it after the rationale, without a lead-in."
+          }
         }
       }
     },

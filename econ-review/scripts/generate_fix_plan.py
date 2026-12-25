@@ -17,6 +17,7 @@ from generate_reports import (  # noqa: E402
     comment_location,
     merge_sentences,
     names_location,
+    order_of_work,
     reader_facing_locator,
     restates,
     split_sentences,
@@ -197,7 +198,7 @@ def without_self_reference(value: Any, finding_id: str) -> str:
 
 
 def combined_action(
-    fix: dict[str, Any], finding_id: str, minimum_repair: Any = None, comment: str = "The comment",
+    fix: dict[str, Any], finding_id: str, minimum_repair: Any = None, comment: str = "the comment",
 ) -> str:
     """Give the minimum repair, and name the comment that has the remaining steps.
 
@@ -214,7 +215,7 @@ def combined_action(
     # A step that says all of the minimum repair, and more, takes its place.
     action = [step for step in printed if step in first or any(restates(sentence, step) for sentence in first)]
     if len(action) < len(printed):
-        action.append(f"{comment} gives the remaining steps.")
+        action.append(f"See {comment.replace('Editing', 'editing')} for the rest.")
     return " ".join(action)
 
 
@@ -387,6 +388,8 @@ def render(review_dir: Path) -> str:
         else "Work through the items in the order listed.",
         "Within a priority level, prerequisites come first and the rest follow the report's order of importance."
         if len(levels) > 1 else "Prerequisites come first and the rest follow the report's order of importance.",
+        # The order is by importance, so wording may come before work that changes it.
+        order_of_work(ledger)[0],
         "A later review confirms whether each revision resolves the concern by comparing it with the "
         "**Done when** condition.",
     ]
@@ -396,8 +399,8 @@ def render(review_dir: Path) -> str:
         if any(report_channel(row) == "writing" for row in rows)
         else "Items keep the numbers they have in the referee report (**Comment N**), so each number names "
         "the same issue in both documents.",
-        "The plan gives the smallest repair that settles the point; the comment gives the evidence, the reasons, "
-        "and every step.",
+        "The plan gives the main repair and the test for when it is done; the comment gives the evidence, "
+        "the reasons, and every step.",
     ]
     fixes = [row.get("fix", {}) for row in rows]
     if any(feasibility_text(fix) for fix in fixes):
@@ -418,7 +421,7 @@ def render(review_dir: Path) -> str:
         "",
         "## How to use this plan",
         "",
-        " ".join(intro),
+        " ".join(sentence for sentence in intro if sentence),
         "",
         " ".join(reading),
         "",
@@ -454,7 +457,7 @@ def render(review_dir: Path) -> str:
                 ("Payoff", without_self_reference(fix.get("publishability"), finding_id)),
                 ("Done when", without_self_reference(fix.get("resolved_when"), finding_id)),
                 ("Feasibility", feasibility_text(fix)),
-                ("Effort", fix.get("effort")),
+                ("Effort", str(fix.get("effort") or "").replace("-", " ")),
                 ("Dependencies", ", ".join(labels_by_id[str(item)] for item in fix.get("dependencies") or [])),
             ]
             lines.extend([

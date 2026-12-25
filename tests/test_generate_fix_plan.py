@@ -158,7 +158,7 @@ class GenerateFixPlanTests(unittest.TestCase):
         self.assertIn(f"- **Done when:** {expected_closure}", output)
 
     def test_action_gives_the_first_repair_and_points_to_the_comment_for_the_rest(self) -> None:
-        pointer = "Comment 3 gives the remaining steps."
+        pointer = "See Comment 3 for the rest."
         for what, how, expected in (
             ("State a tie-breaking rule.", "Revise Proposition 1 and its proof.", f"State a tie-breaking rule. {pointer}"),
             # A step that contains the first repair takes its place, as it does in the report.
@@ -182,7 +182,7 @@ class GenerateFixPlanTests(unittest.TestCase):
         item, _ = self.plan_item("LOGIC-01", change)
         self.assertIn(
             "- [ ] **Action:** Report both estimates. Correct Table 1 and its note. "
-            "Comment 1 gives the remaining steps.\n", item,
+            "See Comment 1 for the rest.\n", item,
         )
         ledger = MODULE.load(FIXTURE / "findings.json")
         row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
@@ -192,7 +192,7 @@ class GenerateFixPlanTests(unittest.TestCase):
             "Report both estimates. Correct Table 1 and its note. Cluster by state. Then discuss the gap.",
         )
         item, _ = self.plan_item("WRT-01", lambda row: row["fix"].update(how="Read the page aloud."))
-        self.assertIn("Editing comment 1 gives the remaining steps.\n", item)
+        self.assertIn("See editing comment 1 for the rest.\n", item)
 
     def plan_item(self, finding_id: str, change) -> tuple[str, str]:
         """Render the fixture after *change*; return the item and the text before the items."""
@@ -217,7 +217,7 @@ class GenerateFixPlanTests(unittest.TestCase):
         item, _ = self.plan_item("LOGIC-01", change)
         self.assertIn(
             "- [ ] **Action:** Run the shock under both rules, or drop the claim about the rule. "
-            "Comment 1 gives the remaining steps.\n",
+            "See Comment 1 for the rest.\n",
             item,
         )
         # Older ledgers have no minimum repair.
@@ -318,6 +318,8 @@ class GenerateFixPlanTests(unittest.TestCase):
         self.assertNotIn("**Dependencies:**", item)
         self.assertNotIn("**Effort:**", item)
         self.assertNotIn("None", item)
+        item, _ = self.plan_item("LOGIC-01", lambda row: row["fix"].update(effort="new-data"))
+        self.assertIn("- **Effort:** new data\n", item)
         self.assertNotIn("P1", top)
         item, _ = self.plan_item("WRT-01", lambda row: row["fix"].update(dependencies=["LOGIC-01"]))
         self.assertIn("- **Dependencies:** Comment 1\n", item)
@@ -328,6 +330,28 @@ class GenerateFixPlanTests(unittest.TestCase):
             ledger["findings"] = [row for row in ledger["findings"] if row["id"] == "LOGIC-01"]
             (target / "findings.json").write_text(json.dumps(ledger), encoding="utf-8")
             self.assertIn("\n\nWork through the items in the order listed. ", MODULE.render(target))
+
+    def test_plan_names_the_comments_to_settle_before_a_number_is_reworded(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "review"
+            shutil.copytree(FIXTURE, target)
+            ledger = json.loads((target / "findings.json").read_text(encoding="utf-8"))
+            first = next(row for row in ledger["findings"] if row["id"] == "LOGIC-01")
+            first.update(severity="major", decision_role="posture_material", repairability="claim_narrowing")
+            first["fix"].update(effort="minutes", dependencies=[])
+            later = copy.deepcopy(first)
+            later.update(id="LOGIC-02", title="A second point", importance_rank=2, repairability="additional_analysis")
+            later["fix"].update(resolved_when="The new run is reported.", publishability="Settles the second point.")
+            ledger["findings"].append(later)
+            (target / "findings.json").write_text(json.dumps(ledger), encoding="utf-8")
+            output = MODULE.render(target)
+        # Importance decides the order, so the wording of Comment 1 comes first in the list.
+        self.assertLess(output.index("### Comment 1:"), output.index("### Comment 2:"))
+        self.assertIn(
+            " Before you reword a number or a claim, settle Comment 2, because that work can change the results. ",
+            output.split("\n## P1", 1)[0],
+        )
+        self.assertNotIn("Before you reword", MODULE.render(FIXTURE))
 
     def test_plan_does_not_move_a_quick_major_fix_to_the_front(self) -> None:
         item, top = self.plan_item("LOGIC-01", lambda row: (

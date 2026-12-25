@@ -1007,11 +1007,16 @@ def comment_list(numbers: list[int]) -> str:
     return numbered("Comment", numbers)
 
 
-def order_of_work(ledger: dict[str, Any]) -> str:
+# Repairs whose outcome is not known yet. A critical error may also overturn a result.
+_OPEN_REPAIRS = frozenset({"additional_analysis", "new_evidence", "redesign", "unclear", "no_clear_fix"})
+
+
+def order_of_work(ledger: dict[str, Any]) -> tuple[str, str]:
     """Say which comments can change the results, and which major ones are short to fix.
 
     A correction that takes little time is no reason to start with it: its
-    wording may depend on results that another comment changes.
+    wording may depend on results that another comment changes. The report prints
+    both sentences. The plan, whose order is by priority, prints the first.
     """
     rows = {
         str(row.get("id")): row for row in active_rows(ledger, "substance")
@@ -1023,7 +1028,7 @@ def order_of_work(ledger: dict[str, Any]) -> str:
 
     first = {
         finding_id for finding_id, row in rows.items()
-        if row.get("repairability") not in {"within_current_design", "claim_narrowing"}
+        if row.get("repairability") in _OPEN_REPAIRS
         or (row.get("severity") == "critical" and row.get("repairability") != "claim_narrowing")
     }
     while added := {item for finding_id in first for item in prerequisites(rows[finding_id])} - first:
@@ -1035,15 +1040,12 @@ def order_of_work(ledger: dict[str, Any]) -> str:
         and (row.get("fix") or {}).get("effort") in {"minutes", "hours"}
         and not prerequisites(row)
     ]
-    if not short:
-        return ""
     numbers = comment_numbers(ledger)
-    text = f"{comment_list([numbers[item] for item in short])} {'is' if len(short) == 1 else 'are'} short to fix."
-    if not first:
-        return text
     return (
-        f"First settle {comment_list([numbers[item] for item in first])}, because the work can change the results. "
-        + text
+        f"Before you reword a number or a claim, settle {comment_list([numbers[item] for item in first])}, "
+        "because that work can change the results." if first and len(first) < len(numbers) else "",
+        f"{comment_list([numbers[item] for item in short])} {'is' if len(short) == 1 else 'are'} short to fix."
+        if short else "",
     )
 
 
@@ -1578,8 +1580,12 @@ def manuscript_text(review_dir: Path) -> str:
 
 
 def _is_verbatim(sentence: str, manuscript: str) -> bool:
-    """Compare letters and digits only: a text layer breaks lines, words and quotation marks."""
+    """Compare letters and digits only: a text layer breaks lines, words and quotation marks.
+
+    The name of a TeX command, as in ``\\emph{first}``, is no word of the paper.
+    """
     def plain(text: str) -> str:
+        text = re.sub(r"\\[A-Za-z]+", "", text)
         return "".join(character for character in text.casefold() if character.isalnum())
 
     return bool(plain(sentence)) and plain(sentence) in plain(drop_pdf_markers(manuscript))
@@ -1922,7 +1928,7 @@ def contribution_comparison_lines(
             screening.get("screening_scope") for screening in raw_screenings
             if screening.get("source_id") in group["source_ids"]
         }
-        if scopes and scopes <= {"abstract", "metadata_only", "unavailable"}:
+        if "abstract" in scopes and "full_text" not in scopes:
             sentences.append("This is known from the abstract only.")
         source_lines.extend([f"**{_source_citation(citation_source)}.** {' '.join(sentences)}", ""])
         if changes := suggested_changes({row.get("id") for _, row in comparisons}):
@@ -2073,8 +2079,8 @@ def render_report(
         lines.extend(["", "The assessment would improve with these revisions:", ""])
         lines.extend(f"- {value}" for value in upgrade_conditions)
     numbers = comment_numbers(ledger)
-    if order := order_of_work(ledger):
-        lines.extend(["", order])
+    if order := [sentence for sentence in order_of_work(ledger) if sentence]:
+        lines.extend(["", " ".join(order)])
     lines.extend(["", "## Issues that could prevent publication", ""])
     concerns = synthesis.get("principal_concerns")
     if not isinstance(concerns, list):

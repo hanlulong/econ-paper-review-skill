@@ -246,7 +246,7 @@ Use this structure:
 [State which links in the central claim-evidence-warrant chain are convincing, which remain provisional, and the smallest concrete changes that would make the argument persuasive.]
 
 ## Closest literature and key differences
-[Include only when verified public comparators materially affect contribution framing. State the bottom-line contribution judgment; explain what each distinct prior work does, the exact overlap, the meaningful difference, whether the manuscript's claim is convincing, and the minimum fair reframing. Mention each intellectual work once even when it bears on several claims or has several versions. The generator also names here any checked study that contradicts a claim and any work that could not be read.]
+[Include only when verified public comparators materially affect contribution framing. State the bottom-line contribution judgment; explain what each distinct prior work does, the meaningful difference, whether the manuscript's claim is convincing, and the minimum fair reframing. Mention each intellectual work once even when it bears on several claims or has several versions. The generator also names here any checked study that contradicts a claim and any work that could not be read.]
 
 ## Detailed Comments (N)
 
@@ -372,7 +372,7 @@ Include every active detailed comment exactly once in P0, P1, or P2. No critical
 
 Render the author action as a Markdown task checkbox while retaining a stable finding-ID heading for reconciliation. At the top, say in which order to work through the priority levels that occur, and that a later review compares each revision with its **Done when** condition. Keep Review Desk controls, disposition vocabulary, export filenames, and agent-handoff instructions in the reader landing page and viewer rather than repeating them in the revision plan or PDF. User priority is a planning override and never changes referee severity.
 
-The plan keeps this order strictly. Only the opening of `report.md` names the major comments that are short to fix (`minutes` or `hours`, no prerequisite, no new analysis), after the critical and major comments whose repair can change the results. The plan gives the smallest repair that settles each point. It leaves the evidence, the reasons, and the further steps to the comment with the same number. A line without a value is left out.
+The plan keeps this order strictly. It and the opening of `report.md` name the critical and major comments whose repair can change the results, which the author settles before rewording a number or a claim. Only the opening of `report.md` then names the major comments that are short to fix (`minutes` or `hours`, no prerequisite, no new analysis). The plan gives the main repair and leaves the evidence, the reasons, and the further steps to the comment with the same number. A line without a value is left out.
 
 For each item include:
 

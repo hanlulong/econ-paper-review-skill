@@ -767,6 +767,12 @@ class GenerateReportsTests(unittest.TestCase):
             "The paper claims: “This is the first paper to characterize the equality boundary.” That claim is",
             "\n".join(MODULE.contribution_comparison_lines(external, manuscript=manuscript)),
         )
+        # So is a sentence that carries TeX commands in the source.
+        tex = r"This is \emph{the first} paper to characterize~the \textbf{equality} boundary."
+        self.assertIn(
+            "The paper claims: “This is the first paper to characterize the equality boundary.” That claim is",
+            "\n".join(MODULE.contribution_comparison_lines(external, manuscript=tex)),
+        )
         quoted = "\n".join(MODULE.contribution_comparison_lines(multiple_claims, manuscript=manuscript))
         self.assertIn("1. “This is the first paper to characterize the equality boundary.” That claim is", quoted)
         self.assertIn("\n2. The application is entirely new to this literature. The prior", quoted)
@@ -1641,7 +1647,7 @@ class GenerateReportsTests(unittest.TestCase):
     def test_short_corrections_come_after_comments_that_can_change_the_results(self) -> None:
         base = MODULE.load(FIXTURE / "findings.json")["findings"][0]
 
-        def order(*rows: tuple) -> str:
+        def order(*rows: tuple) -> tuple[str, str]:
             findings = []
             for rank, (severity, repairability, effort, dependencies) in enumerate(rows, start=1):
                 findings.append({
@@ -1653,25 +1659,31 @@ class GenerateReportsTests(unittest.TestCase):
 
         short = ("major", "within_current_design", "minutes", [])
         analysis = ("major", "additional_analysis", "days", [])
-        self.assertEqual(order(short), "Comment 1 is short to fix.")
-        self.assertEqual(order(short, ("major", "claim_narrowing", "hours", [])), "Comments 1 and 2 are short to fix.")
+        settle = "Before you reword a number or a claim, settle {}, because that work can change the results."
+        self.assertEqual(order(short), ("", "Comment 1 is short to fix."))
         self.assertEqual(
-            order(analysis, short),
-            "First settle Comment 1, because the work can change the results. Comment 2 is short to fix.",
+            order(short, ("major", "claim_narrowing", "hours", [])), ("", "Comments 1 and 2 are short to fix."),
         )
+        self.assertEqual(order(analysis, short), (settle.format("Comment 1"), "Comment 2 is short to fix."))
         # A critical comment is never offered as a short correction.
-        self.assertEqual(order(("critical", "within_current_design", "minutes", [])), "")
+        self.assertEqual(order(("critical", "within_current_design", "minutes", [])), ("", ""))
         self.assertEqual(
             order(("critical", "within_current_design", "minutes", []), short),
-            "First settle Comment 1, because the work can change the results. Comment 2 is short to fix.",
+            (settle.format("Comment 1"), "Comment 2 is short to fix."),
         )
         # Neither is the prerequisite of new analysis, however quick it is.
         self.assertEqual(
             order(short, short, ("major", "additional_analysis", "days", ["LOGIC-01"])),
-            "First settle Comments 1 and 3, because the work can change the results. Comment 2 is short to fix.",
+            (settle.format("Comments 1 and 3"), "Comment 2 is short to fix."),
         )
-        self.assertEqual(order(analysis, ("major", "within_current_design", "hours", ["LOGIC-01"])), "")
-        self.assertEqual(order(("major", "within_current_design", "weeks", [])), "")
+        # The advice stands when nothing is short to fix.
+        self.assertEqual(
+            order(analysis, ("major", "within_current_design", "hours", ["LOGIC-01"])), (settle.format("Comment 1"), ""),
+        )
+        self.assertEqual(
+            order(analysis, ("minor", "claim_narrowing", "minutes", [])), (settle.format("Comment 1"), ""),
+        )
+        self.assertEqual(order(("major", "within_current_design", "weeks", [])), ("", ""))
 
     def test_opening_does_not_advise_starting_with_short_corrections(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
