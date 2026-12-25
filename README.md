@@ -194,6 +194,8 @@ Every review also passes a set of automatic consistency checks before it is show
 
 Any kind of economics paper: empirical, experimental, descriptive, prediction and machine learning, structural, theoretical, macro, and mixed. The review adapts to how your paper actually works — its identification, inference, logic and proofs, magnitudes, framing of the contribution, terminology, exhibits, references, and reproducibility.
 
+Seven designs have their own set of checks, used only when your paper relies on them: difference-in-differences, instrumental variables, regression discontinuity, randomized and survey experiments, shift-share and examiner (judge) instruments, synthetic control, and local projections and VARs. Each set also says what a referee should not demand.
+
 **Not just economics.** The checks target how a paper's evidence supports its claims — research design, causal inference, estimation and inference, formal models and proofs, tables and figures, reproducibility — so papers in finance, accounting, management, political science, public policy, and other empirical social sciences get the same depth of review. Journal norms and literature search are economics-first for now; anything field-specific the review can't assess is said plainly rather than guessed.
 
 ## What it does not do
@@ -241,7 +243,7 @@ The recommended installer includes a verified, prebuilt copy with `--with-review
 ## Roadmap
 
 - A blind benchmark, with errors embedded rather than described and a sealed answer key, before any precision, recall, or comparative claims
-- More design-specific checks (RCT, shift-share, synthetic control, structural, macro-VAR)
+- More design-specific checks (structural estimation, calibrated macro models)
 - Round-by-round usability improvements for author, implementation-agent, and re-review handoffs
 - **A hosted version** — upload a PDF and receive the full review without a command line. Coming later.
 

@@ -1,0 +1,80 @@
+# Randomized and Survey Experiment Lens
+
+Load this lens only when random assignment by researchers, a program, or a lottery identifies a headline claim. It covers field, laboratory, online, and survey experiments. Use the generic experimental branch first.
+
+## Scope
+
+Distinguish individual, group, paired, stratified, factorial, and several-arm assignment; full and partial take-up; and outcomes that are records, behavior, or survey answers. A natural experiment described as “as good as random” needs its own argument for assignment and is not covered here.
+
+General advice on clustering, multiple tests, attrition, covariates, and randomization tests is in [inference-audit.md](../inference-audit.md). This lens adds only what depends on the experimental design.
+
+## Required design facts
+
+Record:
+
+- the unit and level of assignment, any pairs or strata, the assignment probabilities, and any re-randomization;
+- what each arm received, including the comparison arm;
+- how many were assigned, took up the treatment, and were observed at each follow-up, by arm;
+- the estimand: effect of being assigned, effect on those who took it up, or a contrast between arms;
+- the registration or analysis plan, if any, and its primary outcomes;
+- contact between arms and, for survey experiments, what respondents saw and when they answered.
+
+Look in the appendix, the registry entry, and the survey instrument before calling a fact missing. If a material fact is still missing, classify the judgment `inconclusive_from_text`.
+
+## Conditional checks
+
+### RCT-01 — The effect reported matches assignment and take-up
+
+**Trigger:** some people assigned to treatment did not receive it, or some controls did. The comparison by assignment is protected by randomization. An effect on those who took up the treatment also needs assignment to work only through take-up, and randomization does not supply that. If some controls were treated too, the estimate describes only people whom assignment moved, and it needs assignment to have discouraged no one. Comparisons by treatment received, or after dropping people who did not comply, need much stronger assumptions. Look for take-up by arm and a sentence that states the estimand. Repairs: lead with the effect of assignment, or state the exclusion assumption and the group it describes. If the instrumental-variables estimate is the headline, also use [iv.md](iv.md).
+
+### RCT-02 — Uncertainty follows the level of assignment
+
+**Trigger:** assignment by group, pair, or small stratum, or errors clustered at another level. Compare the level of assignment with the level of clustering. If individuals were assigned one by one, correlation within villages or classes is not by itself a reason to cluster there. It matters if the villages were themselves sampled and the claim is about others like them. If groups were assigned, cluster on the group. Laboratory subjects who interact or see each other's choices are a separate case: ask how the paper allows for dependence within a session. In group trials with pairs or strata of fewer than about ten groups, analyzed at the individual level with pair or stratum effects, clustering on the group rejects too often; cluster on the pair or stratum. Do not raise this for individually randomized pairs, where the usual robust errors with a degrees-of-freedom correction are adequate. With too few strata, a randomization test that repeats the actual assignment is an alternative.
+
+### RCT-03 — Attrition can break the comparison
+
+**Trigger:** outcomes are missing for a share of the sample that could matter for the headline. Compare baseline outcomes across arms among those observed and, separately, among those lost. If no baseline outcome exists, use baseline characteristics that predict the outcome. Equal attrition rates are neither necessary nor sufficient for a valid comparison. Ask whether the claim is about respondents or about everyone assigned, because the two need different conditions. Repairs: that comparison in one table, bounds whose assumptions fit, or a claim limited to respondents.
+
+### RCT-04 — Several arms in one regression
+
+**Trigger:** two or more treatment arms, strata effects, and arm probabilities that differ across strata. The coefficient on one arm can then pick up part of the effect of another. Ask only when effects plausibly differ across strata. The source finds the problem in observational studies but in none of the six experiments it re-examines. Repairs: compare each arm with control within strata, or interact arms with strata.
+
+### RCT-05 — Factorial designs
+
+**Trigger:** two treatments are cross-randomized and the regression leaves out the interaction. The coefficient then averages over the other treatment, including any interaction. It is not the effect relative to a group that received nothing. Dropping the interaction because it was insignificant does not solve this. Look for all cell means or the full model, including in the appendix. Repairs: report them, or say in words that the effect averages over the other arm. Do not object when the paper planned and states the averaged effect.
+
+### RCT-06 — Contact between arms
+
+**Trigger:** treated and control units can meet, compete, or share resources. Name the channel and the direction of the bias before raising this. Look for distance between units, group assignment, varying treatment shares, or a control group out of reach. Repairs: compare controls with more and less exposure, or describe the estimate as relative to an exposed control group.
+
+### RCT-07 — Information and survey treatments
+
+**Trigger:** the treatment is information or wording, or the outcome is an answer given soon after it. Check three things. First, the comparison: against a group that receives no information, effects come mostly from people whose beliefs were wrong; against a group that receives different information, they come from the contrast between messages. Either can be right for the question asked. Second, whether a number shown in the treatment could anchor a numerical answer. Third, whether respondents could guess the purpose of a sensitive question. Useful evidence is a delayed follow-up, a real-stakes or behavioral outcome, or a question unrelated to the number shown. Typical demand effects appear modest in standard experimental tasks, so name the reason to expect larger ones here.
+
+### RCT-08 — Registration and what is reported
+
+**Trigger:** the paper cites a registration or plan, or calls its analysis pre-specified. Compare the registered primary outcomes, sample, and arms with those reported. A disclosed and explained change is not a defect. Raise an unexplained one when it affects the headline. How much detail a plan needs, and how to correct for several tests, are debated: one recent model supports some correction, but less than is standard. Ask which family of outcomes supports the claim, not for one procedure.
+
+## Do not overclaim
+
+- Do not read a few significant baseline differences as failed randomization. Joint balance tests with robust errors reject too often when there are many covariates; a randomization-based p-value avoids this.
+- Do not call missing registration a flaw by itself, and do not treat analyses outside a plan as misconduct. Label them exploratory.
+- Do not ask for a new arm, a new follow-up, or a larger sample. Ask what the existing data can support.
+- Do not ask for survey weights, a power calculation, or bounds unless a claim depends on them.
+- Dismiss the concern if the appendix or registry already answers it.
+
+## Verified canonical sources
+
+All verified 2026-12-24 unless a later date is given. Where a working-paper version was read, the link leads to it.
+
+- Susan Athey and Guido Imbens (2017), “The Econometrics of Randomized Experiments,” in *Handbook of Economic Field Experiments*. [arXiv version](https://arxiv.org/pdf/1607.00698). Supports RCT-01 and RCT-06.
+- Clément de Chaisemartin and Jaime Ramirez-Cuellar (2024), “At What Level Should One Cluster Standard Errors in Paired and Small-Strata Experiments?” *American Economic Journal: Applied Economics*. [arXiv version](https://arxiv.org/pdf/1906.00288). Supports RCT-02, including the threshold of ten, which the authors call somewhat arbitrary.
+- Guillaume Fréchette (2012), “Session-Effects in the Laboratory,” *Experimental Economics* 15(3): 485–498. [Working paper](https://cirano.qc.ca/files/publications/2006s-21.pdf). Supports the note on laboratory sessions in RCT-02. Verified 2026-12-25.
+- Dalia Ghanem, Sarojini Hirshleifer, and Karen Ortiz-Becerra (2026), “Testing Attrition Bias in Field Experiments,” *Journal of Human Resources* 61(2): 690–731. [Working paper](https://webarchive.ucr.edu/economics.ucr.edu/repec/ucr/wpaper/202218R.pdf). Supports RCT-03.
+- Paul Goldsmith-Pinkham, Peter Hull, and Michal Kolesár (2024), “Contamination Bias in Linear Regressions,” *American Economic Review* 114(12): 4015–4051. [arXiv version](https://arxiv.org/pdf/2106.05024). Supports RCT-04.
+- Karthik Muralidharan, Mauricio Romero, and Kaspar Wüthrich (2025), “Factorial Designs, Model Selection, and (Incorrect) Inference in Randomized Experiments,” *Review of Economics and Statistics* 107(3): 589–604. [Author version](https://econweb.ucsd.edu/~kamurali/papers/Working%20Papers/CrossCuts%20%28Current%20WP%29.pdf). Supports RCT-05.
+- Ingar Haaland, Christopher Roth, and Johannes Wohlfart (2023), “Designing Information Provision Experiments,” *Journal of Economic Literature* 61(1): 3–40. [Working paper](https://warwick.ac.uk/fac/soc/economics/research/workingpapers/2020/twerp_1275_-_roth.pdf). Supports RCT-07.
+- Jonathan de Quidt, Johannes Haushofer, and Christopher Roth (2018), “Measuring and Bounding Experimenter Demand,” *American Economic Review* 108(11): 3266–3302. [AEA record](https://www.aeaweb.org/articles?id=10.1257/aer.20171330). Supports the size of demand effects in RCT-07 (abstract read).
+- Abhijit Banerjee and coauthors (2020), “In Praise of Moderation,” on pre-analysis plans. [Working paper](https://economics.mit.edu/sites/default/files/publications/InPraise.pdf). Supports RCT-08.
+- Davide Viviano, Kaspar Wüthrich, and Paul Niehaus (2026), “A Model of Multiple Hypothesis Testing,” *Review of Economic Studies*. [Manuscript](https://www.restud.com/wp-content/uploads/2026/03/MS35022manuscript.pdf). Supports the debate noted in RCT-08.
+- Jason Kerwin, Nada Rostom, and Olivier Sterck (2024), on joint balance tests, IZA Discussion Paper 17217. [Working paper](https://docs.iza.org/dp17217.pdf). Supports the balance-test limit.

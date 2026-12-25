@@ -15,7 +15,7 @@ Start from the paper's claims and evidentiary objects, not its advertised method
 
 1. What exact economic object is the paper trying to learn?
 2. What variation, restriction, equilibrium condition, institutional feature, or descriptive measurement reveals it?
-3. Which assumptions connect the observed or modeled object to the stated claim?
+3. Which assumptions connect the observed or modeled object to the stated claim? Where the paper has an identification strategy, does each statement in it agree with the paper's own account of the institution (who was treated, when, by which rule, and what else changed)? Quote both when they differ.
 4. What evidence in this paper is most diagnostic of those assumptions?
 5. What alternative explanation or model can produce the same evidence?
 6. What result would change the main interpretation?
@@ -105,7 +105,7 @@ Use [argument-evidence-audit.md](argument-evidence-audit.md) to make questions 1
 
 ## Conditional presets
 
-After the claim-to-burden map is built, load only the relevant components of [design-presets.md](design-presets.md). A hybrid paper may need several components. The preset suggests candidate reconstruction fields and threats; the burden record remains the scope authority.
+After the claim-to-burden map is built, load only the relevant components of [design-presets.md](design-presets.md). A hybrid paper may need several components. The preset suggests candidate reconstruction fields and threats; the burden record remains the scope authority. A preset may point to a design lens under `gates/`. Load one because the reconstructed design fits it, not because a word appears in the title or abstract. A design without a lens is audited from the burden record.
 
 ## Clarity and misleading expression
 

@@ -33,7 +33,7 @@ A density test is one piece of evidence, not proof of validity or invalidity. Us
 
 ### RD-03 — Estimation and inference fit the local design
 
-Inspect local polynomial order, bandwidth selection, kernel, bias correction, and standard errors. Prefer local polynomial analysis with robust bias-corrected inference when its assumptions fit. Treat global high-order polynomial specifications as a serious risk when they drive the headline result.
+Inspect local polynomial order, bandwidth selection, kernel, bias correction, and standard errors. Prefer local polynomial analysis with robust bias-corrected or bias-aware (honest) inference when its assumptions fit. Treat global high-order polynomial specifications as a serious risk when they drive the headline result.
 
 Distinguish a bandwidth optimized for point estimation from one chosen for interval coverage. Do not declare one fixed bandwidth multiplier mandatory.
 
@@ -43,7 +43,9 @@ Inspect the RD plot, binning, raw support, fitted curves, and estimates across a
 
 ### RD-05 — Falsification and design variants
 
-Use predetermined covariate continuity, placebo cutoffs/outcomes, or donut specifications only when they target a credible threat. A donut design changes the effective local comparison and should be motivated by heaping or manipulation, not requested automatically. Discrete running variables and few support points require design-specific uncertainty and interpretation.
+Use predetermined covariate continuity, placebo cutoffs/outcomes, or donut specifications only when they target a credible threat. A donut design changes the effective local comparison and should be motivated by heaping or manipulation, not requested automatically.
+
+For a discrete running variable, count the distinct values inside the bandwidth on each side. With many values close to the cutoff, treat the design as if the variable were continuous and apply RD-03: a narrower bandwidth reduces the bias, and heteroskedasticity-robust errors are adequate. With few, ask for intervals that allow for a stated bound on curvature, or for a narrower claim. Do not recommend clustering by the running variable: such intervals do not protect against misspecification and can be too short. If the paper clusters this way and the headline depends on it, that is a finding.
 
 ## Do not overclaim
 
@@ -57,4 +59,5 @@ Use predetermined covariate continuity, placebo cutoffs/outcomes, or donut speci
 
 - Sebastian Calonico, Matias D. Cattaneo, and Rocío Titiunik (2014), “Robust Nonparametric Confidence Intervals for Regression-Discontinuity Designs,” *Econometrica*. [Official supplement and citation](https://www.econometricsociety.org/publications/econometrica/browse/2014/11/01/robust-nonparametric-confidence-intervals-regression/supp/ECTA11757SUPP.pdf). Supports robust bias-corrected inference. Verified 2026-07-11.
 - Andrew Gelman and Guido Imbens (2019), “Why High-Order Polynomials Should Not Be Used in Regression Discontinuity Designs,” *Journal of Business & Economic Statistics*. [DOI record](https://doi.org/10.1080/07350015.2017.1366909). Supports avoiding global high-order polynomial specifications. Verified 2026-07-11.
+- Michal Kolesár and Christoph Rothe (2018), “Inference in Regression Discontinuity Designs with a Discrete Running Variable,” *American Economic Review* 108(8): 2277–2304. [arXiv version read](https://arxiv.org/pdf/1606.04086). Supports the discrete-variable guidance in RD-05 and bias-aware intervals. Verified 2026-12-24.
 - RD Packages, [`rdrobust`](https://github.com/rdpackages/rdrobust) and [`rddensity`](https://github.com/rdpackages/rddensity) documentation. Supports current local-polynomial, bias-correction, bandwidth, and manipulation-testing implementations; software is illustrative, not mandatory. Verified 2026-11-07.

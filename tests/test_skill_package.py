@@ -414,6 +414,33 @@ class SkillPackageValidationTests(unittest.TestCase):
             errors = MODULE.validate_skill_package(target)
             self.assertTrue(any("missing link target" in error and "workflow.md" in error for error in errors), errors)
 
+    def test_every_gate_is_linked_published_and_complete(self) -> None:
+        skill = ROOT / "econ-review"
+        routing = (skill / "SKILL.md").read_text(encoding="utf-8")
+        presets = (skill / "references" / "design-presets.md").read_text(encoding="utf-8")
+        published = json.loads(
+            (ROOT / "scripts" / "public-release-files.json").read_text(encoding="utf-8")
+        )["files"]
+        gates = sorted((skill / "references" / "gates").glob("*.md"))
+        self.assertGreaterEqual(len(gates), 7)
+        for gate in gates:
+            with self.subTest(gate=gate.name):
+                text = gate.read_text(encoding="utf-8")
+                self.assertIn(f"](references/gates/{gate.name})", routing)
+                self.assertIn(f"](gates/{gate.name})", presets)
+                self.assertIn(f"econ-review/references/gates/{gate.name}", published)
+                self.assertTrue(text.split("\n\n")[1].startswith("Load this lens only when"))
+                for heading in (
+                    "## Scope",
+                    "## Required design facts",
+                    "## Conditional checks",
+                    "## Do not overclaim",
+                    "## Verified canonical sources",
+                ):
+                    self.assertIn(f"\n{heading}\n", text)
+                self.assertIn("inconclusive_from_text", text)
+                self.assertRegex(text, r"[Vv]erified 20\d\d-\d\d-\d\d")
+
     def test_long_reference_requires_contents_navigation(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             target = self.copy_skill(temporary)

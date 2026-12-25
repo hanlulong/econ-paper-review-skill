@@ -131,7 +131,7 @@ Validate against `assets/run.schema.json`. Record:
 - `requested_addons`: an explicit inventory of optional author-facing analyses; current full reviews use `[]` when none were requested and add `journal_fit` only after an explicit venue-analysis request;
 - source inventory and assessment boundary;
 - identity handling (`identity_minimized`, `blinded`, or `not_applied`);
-- stage states and lenses loaded;
+- stage states and lenses loaded. `gates_loaded` lists design lenses by file name under `references/gates/` without the extension, for example `did`; use `[]` when none applied;
 - literature and code-execution availability;
 - counts by severity and verification state;
 - `finding_granularity`: `one_per_defect`, `one_per_occurrence`, or a clearly named consolidation policy; exact active defect, occurrence, and evidence-record counts; and `related_locations` as the occurrence ledger. Consolidation may reduce finding count but never discard a checked occurrence or its location;
