@@ -1204,6 +1204,7 @@ export function ReviewWorkspace() {
       }
       context.baseline = EMPTY_ACTION_BASELINE;
       setKeptCopyCount(0);
+      setTabConflictIds([]);
       if (!hasUnsavedActions()) return;
       persistenceModeRef.current = "session";
       setPersistenceMode("session");
