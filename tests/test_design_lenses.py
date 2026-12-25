@@ -67,7 +67,8 @@ class DesignLensTests(unittest.TestCase):
             # A lagged state built with later data passes if only its date is checked.
             "LP-06": ("Hodrick-Prescott", "centered moving average", "do not assert which way"),
             # A competing shock with the same signs is a larger problem than the prior.
-            "LP-07": ("which other shocks, or mixtures of shocks",),
+            # Percentiles of draws depend on the prior even when a paper calls them a confidence band.
+            "LP-07": ("which other shocks, or mixtures of shocks", "even if called a confidence band"),
             # Independent horizons make the error of a summed response far too small.
             "LP-08": ("covariances across horizons",),
             # A leave-two-out value below 1/N has no guarantee below 1/N.
@@ -90,9 +91,9 @@ class DesignLensTests(unittest.TestCase):
             "LP-05": ("Persistence alone is not enough", "explains little of the outcome hardly needs them",
                       "HAC errors already reported are not an error"),
             "LP-06": ("A constant threshold does not raise this point",),
-            "LP-07": ("Leaving the main outcome unrestricted is not a defect", "a frequentist one has no prior to ask about"),
+            "LP-07": ("Leaving the main outcome unrestricted is not a defect", "only when the band is of this kind"),
             "LP-08": ("clearly labelled 68 percent band is not a finding", "so do not assume the direction",
-                      "None is needed for a claim of one sign"),
+                      "needs neither if every confidence interval there is on that side of zero"),
             "SC-05": ("ask for that wording, not for another test",),
             "SS-02": ("unless the shocks average zero",),
         }
