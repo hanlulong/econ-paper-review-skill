@@ -41,22 +41,34 @@ class GenerateReportsTests(unittest.TestCase):
         )
 
     def test_suggestions_state_a_paraphrased_repair_once(self) -> None:
-        # Pairs taken from the bundled sample review, where both versions were printed.
         cases = (
             ("Delete one occurrence of the.", "Change the the to the.", "Delete one occurrence of the."),
             (
-                "Change 34 percent to 3.4 percent and audit every headline magnitude for decimal consistency.",
-                "Replace 34 percent with 3.4 percent and synchronize the chosen log-point or percent transformation across all summaries.",
-                "Change 34 percent to 3.4 percent and audit every headline magnitude for decimal consistency.",
+                "Change 34 percent to 3.4 percent and check the abstract.",
+                "Replace 34 percent with 3.4 percent.",
+                "Change 34 percent to 3.4 percent and check the abstract.",
             ),
             (
-                "Correct the record to The Economic Journal, 2011, 121(552):505-532, with the verified DOI.",
-                "Replace the journal, year, volume, and issue with the official record and add the verified DOI.",
-                "Correct the record to The Economic Journal, 2011, 121(552):505-532, with the verified DOI.",
+                "Narrow the claim in Section 3.",
+                "Narrow the claim in Section 3. Narrow the claim in Section 3.",
+                "Narrow the claim in Section 3.",
+            ),
+            # The fuller version of a step takes the place of the shorter one.
+            (
+                "Correct the second paragraph.",
+                "Replace of with for in the second paragraph.",
+                "Replace of with for in the second paragraph.",
+            ),
+            (
+                "Re-estimate Table 2 with standard errors clustered by state. Cite the panel in Section 2.",
+                "Re-estimate Table 2 with standard errors clustered by state and report the number of clusters.",
+                "Re-estimate Table 2 with standard errors clustered by state and report the number of clusters. "
+                "Cite the panel in Section 2.",
             ),
         )
         for what, how, expected in cases:
-            self.assertEqual(MODULE.merge_repair(what, how), expected)
+            with self.subTest(how=how):
+                self.assertEqual(MODULE.merge_repair(what, how), expected)
         # New implementation detail and contingencies are kept.
         merged = MODULE.merge_repair(
             "Treat the current causal magnitude as provisional and narrow the claim.",
@@ -68,6 +80,74 @@ class GenerateReportsTests(unittest.TestCase):
             MODULE.split_sentences("Encode Pedro H. C. Sant'Anna and A. Colin Cameron. Rebuild it."),
             ["Encode Pedro H. C. Sant'Anna and A. Colin Cameron.", "Rebuild it."],
         )
+
+    def test_suggestions_keep_every_distinct_instruction(self) -> None:
+        # Each pair shares most of its words. Before 0.4.0 the report printed
+        # one sentence of most of them, and the validator refused others.
+        pairs = (
+            # From the bundled sample review: the second sentence names a new step.
+            (
+                "Change 34 percent to 3.4 percent and audit every headline magnitude for decimal consistency.",
+                "Replace 34 percent with 3.4 percent and synchronize the chosen log-point or percent transformation across all summaries.",
+            ),
+            (
+                "Correct the record to The Economic Journal, 2011, 121(552):505-532, with the verified DOI.",
+                "Replace the journal, year, volume, and issue with the official record and add the verified DOI.",
+            ),
+            (
+                "Report the first-stage F-statistic for the full sample in Table 2.",
+                "Report the first-stage F-statistic for the rural sample in Table 2.",
+            ),
+            (
+                "Report the first-stage F-statistic for the 1990 instrument.",
+                "Report the first-stage F-statistic for the 2000 instrument.",
+            ),
+            (
+                "Re-estimate Table 2 with standard errors clustered by state.",
+                "Re-estimate Table 2 with standard errors clustered by industry, because treatment is assigned at the industry level.",
+            ),
+            (
+                "Cluster the standard errors by municipality in the event study and heterogeneity tables.",
+                "Report wild-cluster bootstrap intervals for the event study and heterogeneity tables by municipality.",
+            ),
+            ("Report clustered standard errors in Table 2.", "Cluster the standard errors in Table 2 by state."),
+            ("Report the welfare gain under the baseline calibration.", "Report the welfare gain under the alternative calibration."),
+            ("Compare outcomes with the treated group.", "Compare outcomes with the never-treated group."),
+            ("Compare outcomes with the treated group.", "Compare outcomes with the newly treated group."),
+            ("Compare treated states before 2008 with control states after 2008.", "Compare control states before 2008 with treated states after 2008."),
+            ("Correct Table 1 to report medians.", "Correct Table 4 to report medians."),
+            ("Correct Table 1.", "Correct Table 10."),
+            ("Report the sample.", "Report the sample size."),
+            ("Cluster the standard errors by state.", "Explain why you cluster the standard errors by state."),
+            ("Correct panel A of Table 3.", "Correct panel B of Table 3."),
+            ("Report results with controls.", "Report results without controls."),
+            ("Report the bounds.", "Report the bounds if the leads persist."),
+            ("Report the bounds.", "Should the leads persist, report the bounds."),
+            ("Add controls to Table 2.", "Report controls in Table 2."),
+            ("Use one lag.", "Use two lags."),
+            ("Change the elasticity to 0.5.", "Change the elasticity to -0.5."),
+            ("Keep firms with p < 0.05.", "Keep firms with p > 0.05."),
+            ("Define $e_{it}$ by firm.", "Define $e_{is}$ by firm."),
+            ("Correct the preposition in the second paragraph.", "Replace of with for in the second paragraph."),
+            ("Correct the abstract.", "Change that to which."),
+            ("Delete the stray comma in the abstract.", "Delete which."),
+            ("报告结果。", "报告结果，如果趋势持续。"),
+            (
+                "Report the sample size and drop the estimates of Table 3.",
+                "Report the estimates of Table 3.",
+            ),
+        )
+        for pair in pairs:
+            for first, second in (pair, pair[::-1]):
+                with self.subTest(first=first, second=second):
+                    self.assertEqual(MODULE.merge_repair(first, second), f"{first} {second}")
+        self.assertEqual(MODULE.merge_repair("…", "Cluster."), "… Cluster.")
+        # Two sentences together do not make a third one redundant.
+        three = (
+            "Report the IV estimates for men in Table 2. Report the OLS estimates for women in Table 3.",
+            "Report the IV estimates for women in Table 3.",
+        )
+        self.assertEqual(MODULE.merge_repair(*three), " ".join(three))
 
     def test_dedupe_keeps_short_specific_and_non_latin_sentences(self) -> None:
         merge = MODULE.merge_repair
@@ -130,6 +210,16 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertIn("A mean cannot exceed the maximum", concern)
         self.assertIn("Readers cannot trust", concern)
         self.assertNotIn("Table 1 reports", concern)
+        # A sentence that shares most words with the issue can still say something new.
+        self.assertEqual(
+            MODULE.restated_concern_removed(
+                "The elasticity is identified from variation across states.",
+                "Prices differ across states for other reasons.",
+                "The elasticity is not identified from variation across states.",
+            ),
+            "Prices differ across states for other reasons. "
+            "The elasticity is not identified from variation across states.",
+        )
 
     def test_verbatim_quotes_rejoin_pdf_line_breaks(self) -> None:
         row = {

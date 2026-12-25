@@ -88,6 +88,23 @@ class SkillVersionTests(unittest.TestCase):
                     self.assertEqual(FINALIZER.check(target), [])
                 generators.assert_not_called()
 
+    def test_repeated_recommendation_is_judged_only_in_todays_wording(self) -> None:
+        # Version 0.3.3 accepted a short sentence that stands twice in one field.
+        for version, expected in ((None, False), (skill_version.SKILL_VERSION, True)):
+            with self.subTest(version=version):
+                target = self.package(version, reword=False)
+                path = target / "report.md"
+                text = path.read_text(encoding="utf-8")
+                self.assertIn("**Suggestions**: ", text)
+                path.write_text(text.replace(
+                    "**Suggestions**: ", "**Suggestions**: State the tie rule. State the tie rule. ", 1,
+                ), encoding="utf-8")
+                resign(target)
+                errors = FINALIZER.validate_review(target)
+                self.assertIs(
+                    any("repeats recommendation content" in error for error in errors), expected, errors,
+                )
+
     def test_package_from_another_version_must_still_match_its_receipt(self) -> None:
         for relative in ("report.md", "run.json", "findings.json", "paper-review.pdf"):
             with self.subTest(relative=relative):

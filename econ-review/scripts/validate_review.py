@@ -32,6 +32,8 @@ from generate_reports import (  # noqa: E402
     contribution_comparison_lines,
     reader_facing_locator,
     render_current_writing_report,
+    restates,
+    split_sentences,
     validate_current_venue_fit,
 )
 from round_reconciliation import validate_round_reconciliation  # noqa: E402
@@ -2049,50 +2051,18 @@ _SUGGESTION_SCAFFOLD_OPENINGS = (
     "a possible fix is",
     "a proportionate repair is",
 )
-_CONTENT_WORD_STOPLIST = frozenset({
-    "a", "an", "and", "are", "as", "at", "be", "because", "by", "for", "from",
-    "has", "have", "in", "is", "it", "its", "of", "on", "or", "that", "the",
-    "their", "this", "to", "was", "were", "which", "with",
-})
-
-
-def prose_sentences(value: str) -> list[str]:
-    """Return substantive prose sentences for conservative duplicate checks."""
-    return [
-        sentence.strip()
-        for sentence in re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", value.strip()))
-        if sentence.strip()
-    ]
-
-
-def content_words(value: str) -> set[str]:
-    words = re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", value.lower())
-    return {word for word in words if word not in _CONTENT_WORD_STOPLIST}
 
 
 def near_duplicate_sentence_pair(value: str) -> tuple[int, int] | None:
-    """Find only high-overlap sentence pairs, avoiding topic-overlap false positives."""
-    sentences = prose_sentences(value)
-    for left_index, left in enumerate(sentences):
-        left_words = re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", left.lower())
-        if len(left_words) < 6:
-            continue
-        left_content = content_words(left)
-        if len(left_content) < 4:
-            continue
-        for right_index in range(left_index + 1, len(sentences)):
-            right = sentences[right_index]
-            right_words = re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", right.lower())
-            if len(right_words) < 6:
-                continue
-            right_content = content_words(right)
-            if len(right_content) < 4:
-                continue
-            shared = left_content & right_content
-            union = left_content | right_content
-            containment = len(shared) / min(len(left_content), len(right_content))
-            jaccard = len(shared) / len(union)
-            if len(shared) >= 4 and containment >= 0.8 and jaccard >= 0.5:
+    """Find two sentences of which one restates the other.
+
+    The generator merges repair text by the same rule, so its own output never
+    fails here, and parallel requests for two samples or tables stay distinct.
+    """
+    sentences = split_sentences(value)
+    for right_index, right in enumerate(sentences):
+        for left_index, left in enumerate(sentences[:right_index]):
+            if restates(right, left) or restates(left, right):
                 return left_index + 1, right_index + 1
     return None
 
@@ -2716,8 +2686,14 @@ def validate_comment_section_v3(
     section_title: str,
     expected_items: list[dict[str, Any]],
     errors: list[str],
+    *,
+    current_wording: bool = True,
 ) -> set[str]:
-    """Validate the v0.3 issue-first, status-last detailed-comment contract."""
+    """Validate the v0.3 issue-first, status-last detailed-comment contract.
+
+    A package that another skill version finalized merged its repeated
+    sentences by that version's rule, so repetition is not judged again.
+    """
     first_new_error = len(errors)
     detail_match = re.search(rf"^## {re.escape(section_title)} \((\d+)\)\s*$", text, re.MULTILINE)
     if not detail_match:
@@ -2907,12 +2883,14 @@ def validate_comment_section_v3(
                 )
                 break
 
-        duplicate_pair = near_duplicate_sentence_pair(suggestion_text)
+        duplicate_pair = near_duplicate_sentence_pair(suggestion_text) if current_wording else None
         if duplicate_pair is not None:
+            repeated = split_sentences(suggestion_text)
             errors.append(
                 f"detailed comment {block_index} ({finding_id}) repeats recommendation content "
                 f"within {suggestions_label} sentences "
-                f"{duplicate_pair[0]} and {duplicate_pair[1]}"
+                f"{duplicate_pair[0]} and {duplicate_pair[1]}: "
+                f"{repeated[duplicate_pair[0] - 1]!r} and {repeated[duplicate_pair[1] - 1]!r}"
             )
 
     sentence_owners: dict[str, set[str]] = {}
@@ -4342,7 +4320,8 @@ def _collect_review_errors(
                 if finding_id not in other_block:
                     errors.append(f"report other-major synthesis omits {finding_id}")
         report_ids = validate_comment_section_v3(
-            report, "report.md", "Detailed Comments", substance_active, errors
+            report, "report.md", "Detailed Comments", substance_active, errors,
+            current_wording=compare_wording,
         )
         report_tokens = set(re.findall(r"\b[A-Z][A-Z0-9_-]*-[0-9]{2,}\b", report))
         for item in substance_active:
@@ -4448,6 +4427,7 @@ def _collect_review_errors(
             "Detailed Editing Comments",
             writing_active,
             errors,
+            current_wording=compare_wording,
         )
         writing_tokens = set(re.findall(r"\b[A-Z][A-Z0-9_-]*-[0-9]{2,}\b", writing_report))
         for item in writing_active:

@@ -172,7 +172,7 @@ class GenerateFixPlanTests(unittest.TestCase):
         }, "LOGIC-01"), "Revise Proposition 1 and its proof.")
 
     def test_action_keeps_the_full_implementation_steps(self) -> None:
-        # The plan is acted on, so paraphrase-aware trimming is left to the report.
+        # The plan is acted on, so a field is left out only when the other says all of it.
         fix = {
             "what": "Change 34 percent to 3.4 percent and audit every headline magnitude for decimal consistency.",
             "how": "Replace 34 percent with 3.4 percent and synchronize the abstract.",
@@ -182,6 +182,9 @@ class GenerateFixPlanTests(unittest.TestCase):
             MODULE.combined_action({"what": "Report the clustering level.", "how": "Cluster by state."}, "SE-01"),
             "Report the clustering level. Cluster by state.",
         )
+        # "Table 1" is not contained in "Table 10".
+        for what, how in (("Correct Table 1.", "Correct Table 10."), ("Correct Table 10.", "Correct Table 1.")):
+            self.assertEqual(MODULE.combined_action({"what": what, "how": how}, "TAB-01"), f"{what} {how}")
 
     def test_migration_boilerplate_is_rejected(self) -> None:
         row = copy.deepcopy(MODULE.load(FIXTURE / "findings.json")["findings"][0])

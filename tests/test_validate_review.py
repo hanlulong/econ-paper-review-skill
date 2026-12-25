@@ -3739,6 +3739,33 @@ class ValidateReviewTests(unittest.TestCase):
             "Test whether those response rates differ across arms using the randomized assignment."
         )
         self.assertIsNone(MODULE.near_duplicate_sentence_pair(feedback))
+        for parallel in (
+            "Report the first-stage F-statistic for the full sample in Table 2. "
+            "Report the first-stage F-statistic for the rural sample in Table 2.",
+            "Show the event-study coefficients for the treated states before 2008. "
+            "Show the event-study coefficients for the control states before 2008.",
+            "Re-estimate Table 2, column 3, with standard errors clustered by state. "
+            "Re-estimate Table 2, column 4, with standard errors clustered by industry.",
+            "Correct the axis label in Fig. 3 of the appendix. "
+            "Correct the axis label in Fig. 4 of the appendix.",
+        ):
+            with self.subTest(parallel=parallel):
+                self.assertIsNone(MODULE.near_duplicate_sentence_pair(parallel))
+
+    def test_generated_suggestions_never_fail_the_repetition_check(self) -> None:
+        from generate_reports import merge_repair
+
+        for what, how in (
+            ("Add a tie-breaking rule to Proposition 1 and its proof.",
+             "Add the same tie-breaking rule to Proposition 1 and its proof text."),
+            ("Add a tie-breaking rule to Proposition 1 and its proof.",
+             "Include a tie-breaking rule in Proposition 1 and its proof."),
+            ("Report the F-statistic for the full sample. Report the F-statistic for the full sample.",
+             "Report the F-statistic for the full sample and for each region."),
+        ):
+            with self.subTest(how=how):
+                self.assertIsNotNone(MODULE.near_duplicate_sentence_pair(f"{what} {how}"))
+                self.assertIsNone(MODULE.near_duplicate_sentence_pair(merge_repair(what, how)))
 
     def test_v3_status_must_be_last(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

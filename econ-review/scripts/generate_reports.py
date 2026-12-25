@@ -282,24 +282,34 @@ def clean_join(*values: Any) -> str:
     return " ".join(parts)
 
 
-# Paraphrase-aware sentence deduplication for author-facing prose. The ledger
-# keeps fix.what/fix.how and the Concern fields separate, and authors often
-# restate the same repair in each. Exact-substring checks miss such
-# paraphrases, so a later sentence is dropped when most of its content words
-# (after light stemming and folding of common repair verbs) already appeared.
+# One rule decides whether a sentence only repeats another. This file uses it to
+# join the repair and Concern fields, which the ledger keeps separate, and
+# validate_review.py uses it to report a repeated recommendation. Losing a real
+# instruction is worse than some repetition, so any doubt keeps the sentence.
 _DEDUP_STOPWORDS = frozenset("""
-a an the and or but if then than that this these those of to in on at by for with from as is are was were be been
-being it its into onto over under not no nor so such only also each every any all both either neither which who whom
-whose what when where how why do does did done can could should would may might must will shall their there they them
-our we you your his her one
+a an the and but that this these those of to in on at by for with from as is are was were be been being it its into
+onto so such also which who whom whose what how why do does did done should would must will shall their there they
+them our we us you your his her
 """.split())
+# Conditions, options and negations. Two sentences say the same only if these agree.
+_LIMITING_WORDS = frozenset("""
+if unless otherwise when whenever where wherever until once provided assuming optional optionally ideally preferably
+alternatively instead rather except excluding without out only not no nor never neither cannot non or either
+""".split())
+# Words that add nothing when only one of two sentences has them ("the same rule").
+_FILLER_WORDS = frozenset({"same", "text"})
+# Verbs and nouns that name the same step. Different steps, such as reporting,
+# adding, comparing and checking a number, stay apart.
 _DEDUP_SYNONYMS = {
     **dict.fromkeys(("replace", "correct", "substitute", "rewrite", "revise", "fix", "amend", "edit"), "change"),
     **dict.fromkeys(("delete", "drop", "withdraw", "omit", "cut"), "remove"),
-    **dict.fromkeys(("report", "present", "display", "add", "include", "state", "describe"), "show"),
-    **dict.fromkeys(("reproduce", "regenerate", "create", "rebuild", "recompute", "re-estimate", "rerun"), "rebuild"),
-    **dict.fromkeys(("audit", "compare", "verify", "check", "inspect", "confirm", "synchronize", "reconcile"), "check"),
-    **dict.fromkeys(("assertion", "claim", "sentence", "statement", "language"), "claim"),
+    **dict.fromkeys(("report", "present", "display"), "show"),
+    **dict.fromkeys(("reproduce", "regenerate"), "rebuild"),
+    **dict.fromkeys(("recompute", "re-estimate", "reestimate"), "rerun"),
+    **dict.fromkeys(("audit", "verify", "inspect", "confirm"), "check"),
+    **dict.fromkeys(("assertion", "statement"), "claim"),
+    "include": "add",
+    "reconcile": "synchronize",
 }
 # A sentence ends at ., ! or ? (optionally followed by a closing quote or
 # bracket) and whitespace, when the next sentence starts with a capital letter,
@@ -313,17 +323,20 @@ al e.g i.e cf vs viz approx resp ca fig figs eq eqs eqn sec secs sect ch chap ap
 p pp no nos vol vols prop props thm thms lem lemma cor def defs ass assn rem ex obs para fn n nn ref refs
 dr mr mrs ms prof st jr sr
 """.split())
-# A conditional or optional sentence adds a contingency even when it reuses words.
-_CONTINGENT_SENTENCE = re.compile(r"^(?:If|Otherwise|Optionally|Alternatively|Where|Unless|When|Should)\b")
-# Generic repair verbs (after synonym folding). A sentence whose only new
-# content words are these restates the repair ("Change the the to the.").
-_GENERIC_REPAIR_WORDS = frozenset({"change", "remove", "show", "rebuild", "check", "claim"})
-_CJK = "぀-ヿ㐀-䶿一-鿿가-힯豈-﫿"
-_CJK_RUN = re.compile(f"[{_CJK}]+")
 _QUOTED = re.compile(
     "“([^”]+)”|‘([^’]+)’|\"([^\"]+)\"|(?<![A-Za-z0-9])'([^']+)'(?![A-Za-z0-9])"
 )
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_INLINE_MATH = re.compile(r"\$([^$]+)\$")
+# Words with their hyphens, signed numbers, and symbols that change a meaning.
+_DEDUP_TOKEN = re.compile(
+    r"[^\W\d_](?:[^\W_]|['-])*|(?<![\w)])[-+±]?\d+(?:[.,]\d+)*|\d+(?:[.,]\d+)*|[<>≤≥≠=±×+*/^%]"
+)
+# "Change that to which": the function words are what the sentence is about.
+_FUNCTION_WORD = "(?:" + "|".join(sorted(_DEDUP_STOPWORDS | _LIMITING_WORDS)) + ")"
+_CORRECTS_FUNCTION_WORD = re.compile(
+    rf"\b{_FUNCTION_WORD}\s+(?:to|with|by|for)\s+{_FUNCTION_WORD}\b", re.IGNORECASE,
+)
 
 
 def _dedup_stem(word: str) -> str:
@@ -333,50 +346,49 @@ def _dedup_stem(word: str) -> str:
     return word
 
 
-def content_words(text: str) -> set[str]:
-    """Content words of *text*: stemmed, synonym-folded words and numbers.
+def _dedup_tokens(text: str) -> list[str]:
+    """Lower-case words, numbers and symbols of *text* in order."""
+    found = _DEDUP_TOKEN.findall(text.lower().replace("’", "'").replace("−", "-"))
+    tokens = [token.strip("'-") if token[0].isalpha() else token.replace(",", "") for token in found]
+    return ["not" if token == "cannot" or token.endswith("n't") else token for token in tokens]
 
-    Letters from any script count. Runs of Chinese, Japanese or Korean
-    characters, which are not separated by spaces, contribute character
-    bigrams (or the single character).
-    """
-    words: set[str] = set()
-    lowered = text.lower()
-    for run in _CJK_RUN.findall(lowered):
-        words.update(run[index:index + 2] for index in range(max(1, len(run) - 1)))
-    for raw in re.findall(r"[^\W\d_](?:[^\W_]|['-])*|\d+(?:\.\d+)?", _CJK_RUN.sub(" ", lowered)):
-        word = raw.strip("'-")
-        if not word or word in _DEDUP_STOPWORDS:
-            continue
-        words.add(_dedup_stem(_DEDUP_SYNONYMS.get(word, word)))
-    return words
+
+def _folded(token: str) -> str:
+    return _dedup_stem(_DEDUP_SYNONYMS.get(token, token))
+
+
+def content_words(text: str) -> list[str]:
+    """Content words of *text* in order: stemmed, synonym-folded words and numbers."""
+    return [_folded(token) for token in _dedup_tokens(text) if token not in _DEDUP_STOPWORDS]
 
 
 def anchors(text: str) -> set[str]:
     """Specific tokens a restatement would not add: numbers, quoted strings, identifiers.
 
-    Identifiers are all-capital tokens (``DOI``, ``TWFE``, ``F``), tokens that
-    mix letters and digits (``2SLS``, ``H1``), and tokens with an underscore or
-    backslash. The first word of a sentence and the words ``I`` and ``A`` are
-    not identifiers.
+    Identifiers are all-capital tokens (``DOI``, ``TWFE``, ``F``, the ``A`` of
+    ``Panel A``), tokens that mix letters and digits (``2SLS``, ``H1``), inline
+    mathematics, single letters other than the article, and tokens with an
+    underscore or backslash. A single letter that starts a sentence is not an
+    identifier.
     """
     found: set[str] = set()
     for match in _QUOTED.finditer(text):
         quoted = next(group for group in match.groups() if group is not None)
         found.add("q:" + " ".join(quoted.lower().split()))
     found.update("n:" + number.replace(",", "") for number in _NUMBER.findall(text))
+    found.update("m:" + "".join(formula.split()) for formula in _INLINE_MATH.findall(text))
     for sentence in split_sentences(text) or [text]:
-        tokens = re.findall(r"[\w\\][\w\\.'-]*", sentence)
+        tokens = re.findall(r"[\w\\][\w\\.'{}^-]*", sentence)
         for position, token in enumerate(tokens):
             token = token.rstrip(".'-")
-            if not token or token in {"I", "A"}:
+            if not token:
                 continue
             has_letter = any(character.isalpha() for character in token)
             identifier = (
                 "_" in token or "\\" in token
                 or (has_letter and any(character.isdigit() for character in token))
-                or (has_letter and token.upper() == token and token.lower() != token
-                    and (position > 0 or len(token) > 1))
+                or (has_letter and len(token) == 1 and token != "a" and position > 0)
+                or (len(token) > 1 and token.upper() == token and token.lower() != token)
             )
             if identifier:
                 found.add("i:" + token)
@@ -400,58 +412,63 @@ def split_sentences(text: str) -> list[str]:
     return [sentence for sentence in sentences if sentence]
 
 
-def novel_sentences(
-    leading: list[str], candidates: list[str], *, threshold: float, context: str = "",
-) -> list[str]:
-    """Return *candidates* sentences that add something to *leading* (and *context*).
+def restates(sentence: str, other: str) -> bool:
+    """Say whether *other* already says everything that *sentence* says.
 
-    A candidate is dropped only when it adds nothing specific: it is never
-    dropped when it states a contingency, introduces a number, quoted string
-    or identifier not seen before, or yields no content words to compare. It
-    is dropped when its only new content words are generic repair verbs
-    ("Change the the to the."), or when it has more than two content words
-    and at least *threshold* of them were already seen.
+    It does when *other* starts with the content words of *sentence*, in the
+    same order, and has the same conditions and negations and every number,
+    quoted string and identifier. A request for the rural sample therefore
+    never restates the same request for the full sample.
     """
-    seen_text = " ".join([context, *leading])
-    seen = content_words(seen_text)
-    seen_anchors = anchors(seen_text)
-    kept: list[str] = []
-    for sentence in candidates:
-        words = content_words(sentence)
-        novel = words - seen
-        restated = (
-            bool(words)
-            and not _CONTINGENT_SENTENCE.match(sentence)
-            and not (anchors(sentence) - seen_anchors)
-            and (
-                not (novel - _GENERIC_REPAIR_WORDS)
-                or (len(words) > 2 and len(words & seen) >= threshold * len(words))
-            )
-        )
-        if restated:
+    if sentence.split() == other.split():
+        return True
+    words, raw, raw_other = content_words(sentence), _dedup_tokens(sentence), _dedup_tokens(other)
+    if (
+        not words or not raw_other
+        or anchors(sentence) - anchors(other)
+        or _LIMITING_WORDS.intersection(raw) != _LIMITING_WORDS.intersection(raw_other)
+    ):
+        return False
+    if len(words) == 1 or _CORRECTS_FUNCTION_WORD.search(sentence):
+        # A correction of function words, such as "Change the the to the", must
+        # find them all in the other sentence. Deleting is one way to change.
+        if raw[-1] != raw_other[-1] or not set(raw[1:]) - {"to"} <= set(raw_other):
+            return False
+        if words == ["change"] and "remove" in content_words(other):
+            return True
+    raw_other = [token for token in raw_other if token not in _FILLER_WORDS or token in raw]
+    places = [index for index, token in enumerate(raw_other) if token not in _DEDUP_STOPWORDS][:len(words)]
+    if [_folded(raw_other[index]) for index in places] != words:
+        return False
+    # "Report the sample" is not part of "Report the sample size".
+    following = raw_other[places[-1] + 1:places[-1] + 2]
+    return not following or following[0] in _DEDUP_STOPWORDS | _LIMITING_WORDS
+
+
+def merge_sentences(
+    sentences: list[str], *, kept: list[str] | None = None, said: list[str] | None = None,
+) -> list[str]:
+    """Return *kept* and *sentences* without the ones that restate another.
+
+    A sentence that only repeats one in *said* or an earlier one is left out.
+    One that says all of an earlier sentence and more takes its place.
+    """
+    result = list(kept or [])
+    for sentence in sentences:
+        if any(restates(sentence, earlier) for earlier in [*(said or []), *result]):
             continue
-        kept.append(sentence)
-        seen |= words
-        seen_anchors |= anchors(sentence)
-    return kept
+        shorter = [index for index, earlier in enumerate(result) if restates(earlier, sentence)]
+        if shorter:
+            result[shorter[0]] = sentence
+            result = [item for index, item in enumerate(result) if index not in shorter[1:]]
+        else:
+            result.append(sentence)
+    return result
 
 
 def merge_repair(what: str, how: str) -> str:
-    """State one repair: the primary text plus only the new parts of the second."""
-    what = " ".join(what.split()).strip()
-    how = " ".join(how.split()).strip()
-    if not what or not how:
-        return what or how
-
-    def normalized(value: str) -> str:
-        return "".join(character.lower() for character in value if character.isalnum())
-
-    what_key, how_key = normalized(what), normalized(how)
-    if what_key == how_key or how_key in what_key:
-        return what
-    if what_key in how_key:
-        return how
-    return " ".join([what, *novel_sentences([what], split_sentences(how), threshold=0.4)])
+    """State one repair: every distinct sentence of the two texts, once."""
+    return " ".join(merge_sentences(split_sentences(what) + split_sentences(how)))
 
 
 def display_evidence(row: dict[str, Any]) -> dict[str, Any]:
@@ -631,18 +648,10 @@ def constructive_feedback(row: dict[str, Any]) -> str:
 def restated_concern_removed(issue: str, *fields: str) -> str:
     """Join the Concern fields, dropping sentences that restate the Issue or each other.
 
-    The first Concern sentence is always kept. The threshold is higher than for
-    Suggestions because explanatory sentences legitimately reuse the issue's terms.
+    The first Concern sentence is always kept.
     """
     sentences = [sentence for field in fields for sentence in split_sentences(field or "")]
-    if not sentences:
-        return ""
-    unique: list[str] = []
-    for sentence in sentences:
-        if sentence not in unique:
-            unique.append(sentence)
-    first, rest = unique[0], unique[1:]
-    return " ".join([first, *novel_sentences([first], rest, threshold=0.75, context=issue)])
+    return " ".join(merge_sentences(sentences[1:], kept=sentences[:1], said=split_sentences(issue)))
 
 
 def detail_block(number: int, row: dict[str, Any]) -> str:
