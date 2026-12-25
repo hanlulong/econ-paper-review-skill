@@ -172,6 +172,21 @@ class FreshPackageTests(PreflightTestCase):
         self.finalize(target)
         self.assertTrue((target / "evidence" / "round-reconciliation.md").is_file())
 
+    def test_second_round_finalized_earlier_keeps_its_wording(self) -> None:
+        target = self.draft()
+        add_prior_round(target)
+        self.finalize(target)
+        path = target / "evidence" / "round-reconciliation.md"
+        path.write_text(path.read_text(encoding="utf-8") + "\nEarlier wording.\n", encoding="utf-8")
+        for version, expected in ((skill_version.SKILL_VERSION, True), ("0.0.1", False)):
+            with self.subTest(version=version):
+                self.edit(target, "run.json", lambda run: run["provenance"][
+                    "package_versions"].update({skill_version.PACKAGE_NAME: version}))
+                self.assertIs(any(
+                    "round-reconciliation.md is not synchronized" in error
+                    for error in VALIDATOR.validate_review(target)
+                ), expected)
+
     def test_second_round_reports_a_reconciliation_problem_once(self) -> None:
         target = self.draft()
         add_prior_round(target)
