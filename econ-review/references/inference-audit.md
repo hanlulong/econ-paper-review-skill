@@ -9,6 +9,7 @@ Load this lens whenever the reported object creates a sampling, randomization, d
 | Errors may be dependent within groups, time, space, markets, networks, or common shocks | Reconstruct the assignment/sampling level and the dependence process before judging the covariance estimator. |
 | Few clusters, few treated clusters, or highly unequal cluster sizes | Report cluster counts and leverage/size concentration; assess small-sample corrections or an appropriate cluster bootstrap. Do not prescribe a wild bootstrap without checking treated-cluster support and cluster-size balance. |
 | Repeated observations with persistent outcomes or policy timing | Check whether serial correlation is reflected in the variance estimator or randomization scheme. |
+| A randomized or two-group comparison has a yes-or-no outcome | Recompute the standard error and p-value from the reported rates and group sizes, and give the detectable effect when the result is insignificant. |
 | Many outcomes, arms, subgroups, horizons, specifications, or model moments | Reconstruct confirmatory families and distinguish preregistered from exploratory analysis; assess familywise or false-discovery control and simultaneous intervals where the claim requires them. |
 | Treatment affects outcome observability, follow-up, employment, survival, or sample inclusion | Check response by assignment and define the observed-sample estimand. Use weighting, bounds, or claim narrowing only under their actual assumptions. |
 | The claim targets a population broader than the recruited, observed, selected, calibrated, or linked sample | Define the sample and target estimands separately. Check overlap and defensible effect modifiers before suggesting weighting or standardization; otherwise narrow the claim. |
@@ -35,6 +36,16 @@ Inventory outcomes, arms, subgroups, horizons, models, and displayed specificati
 ### Attrition and selected outcome observation
 
 If assignment changes whether an outcome is observed, an observed-sample comparison need not retain the original randomized estimand. Check arm-specific observation rates and baseline composition. Weighting requires a defensible response model; Lee-style bounds require the relevant monotonicity structure. If neither is credible, define the respondent-sample estimand and narrow the claim.
+
+Do not stop at “attrition may bias the estimate.” For each plausible story about who is missing, say which way the estimate moves. For example, if treated participants who did badly stop answering, the estimate is too large; if control participants who did well leave because they no longer need the program, it is also too large; if treated participants who did well move away, it is too small. Compare those directions with the paper's claim: a story that shrinks the estimate leaves a positive finding standing, and a story that enlarges it threatens the finding. Where the counts allow, report how different the missing participants would have to be to remove the result.
+
+### Yes-or-no outcomes
+
+When the outcome is binary, the reported rates and group sizes determine the simple comparison, so a reader can check it without the data. Run the `two_proportions` check in `scripts/stat_recompute.py` with the rates or counts exactly as printed ([verification-protocol.md](verification-protocol.md), “Numerical recomputation”). It returns the standard error, the p-value, and the range that rounding allows.
+
+- If the reported standard error or p-value falls outside that range, first look for covariates, block effects, weights, clustering, or another sample. If the paper describes none of these, ask how the number was computed. With clustered assignment, a standard error close to the simple one is itself worth a question.
+- If the result is insignificant, give the detectable effect the check returns, about 2.8 standard errors for 80 percent power in a 5 percent test, and compare it with the control rate and with an effect that would matter economically. Say plainly when the study could have missed an effect of that size.
+- With few events in a group, prefer an exact test to the normal approximation.
 
 ### Sample-to-target transport
 
@@ -74,7 +85,7 @@ When treatment was randomized, reconstruct the actual assignment: blocks, cluste
 - Do not require a substantively prominent baseline covariate in the default control set merely because it predicts the outcome or appears in heterogeneity analysis.
 - Do not demand Lee bounds unless the selection structure and monotonicity interpretation fit.
 - Do not treat an Oster sensitivity parameter of one as a universal validity threshold.
-- Do not assert a numerical inconsistency from hand arithmetic. Recompute it with `scripts/stat_recompute.py` or mark the check bounded.
+- Do not assert a numerical inconsistency from hand arithmetic. Recompute it with `scripts/stat_recompute.py`, giving printed numbers as strings so that rounding is allowed for, or mark the check bounded. Treat `unresolved` as no finding.
 
 ## Verified primary sources
 
