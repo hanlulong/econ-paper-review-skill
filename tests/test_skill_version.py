@@ -32,7 +32,7 @@ REWORDED = {
     "evidence/sources.md": ("# ", "# Earlier "),
     "evidence/verification.md": ("This audit is generated", "This audit was generated"),
     "evidence/coverage.md": ("# ", "# Earlier "),
-    "fix-plan.md": ("Work from P0 to P2.", "Start with P0 and end with P2."),
+    "fix-plan.md": ("Work through P0, then P2", "Start with P0 and end with P2"),
 }
 
 

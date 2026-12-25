@@ -15,11 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from safe_io import atomic_write_text, strict_json_load  # noqa: E402
 from generate_reports import (  # noqa: E402
     comment_location,
+    merge_sentences,
     names_location,
-    quick_major_rows,
+    order_of_work,
     reader_facing_locator,
     restates,
     split_sentences,
+    with_sections,
 )
 
 
@@ -65,28 +67,22 @@ def active_findings(ledger: dict[str, Any]) -> list[dict[str, Any]]:
 
 def without_resolved_dependencies(
     rows: list[dict[str, Any]], ledger: dict[str, Any],
-) -> tuple[list[dict[str, Any]], set[str]]:
-    """Drop prerequisites that an earlier revision already closed.
-
-    Also return the IDs of the findings that lost one, so the plan can say that
-    nothing remains to be done first.
-    """
+) -> list[dict[str, Any]]:
+    """Drop prerequisites that an earlier revision already closed."""
     resolved = {
         row.get("id") for row in ledger["findings"]
         if isinstance(row, dict) and row.get("status") == "resolved"
     }
     kept: list[dict[str, Any]] = []
-    affected: set[str] = set()
     for row in rows:
         fix = row.get("fix")
         dependencies = fix.get("dependencies") if isinstance(fix, dict) else None
         if isinstance(dependencies, list) and resolved.intersection(dependencies):
-            affected.add(str(row.get("id")))
             row = {**row, "fix": {
                 **fix, "dependencies": [item for item in dependencies if item not in resolved],
             }}
         kept.append(row)
-    return kept, affected
+    return kept
 
 
 def dependency_order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -201,31 +197,26 @@ def without_self_reference(value: Any, finding_id: str) -> str:
     )
 
 
-def combined_action(fix: dict[str, Any], finding_id: str, minimum_repair: Any = None) -> str:
-    """Keep the minimum repair and the full implementation steps.
+def combined_action(
+    fix: dict[str, Any], finding_id: str, minimum_repair: Any = None, comment: str = "the comment",
+) -> str:
+    """Give the minimum repair, and name the comment that has the remaining steps.
 
-    The plan is what an author or agent acts on, so ``fix.how`` is kept in
-    full unless one field restates all of the other. Its steps refer to the
-    minimum repair, as "the first option" does, so that repair comes first.
-    ``fix.what`` stands in for it in older ledgers.
+    The comment's Suggestions print the minimum repair and then every step of
+    ``fix.how`` that adds something. The plan does not print those steps again.
+    ``fix.what`` stands in for the minimum repair in older ledgers.
     """
-    what = re.sub(r"\s+", " ", str(minimum_repair or fix.get("what") or "")).strip()
-    how = re.sub(r"\s+", " ", str(fix.get("how") or "")).strip()
-    if not what and not how:
+    what = split_sentences(str(minimum_repair or fix.get("what") or ""))
+    how = split_sentences(str(fix.get("how") or ""))
+    first = what or how
+    if not first:
         raise ValueError(f"{finding_id} fix.what or fix.how must state an author action")
-
-    if not what or not how:
-        return what or how
-
-    def covered(text: str, by: str) -> bool:
-        return all(
-            any(restates(sentence, other) for other in split_sentences(by))
-            for sentence in split_sentences(text)
-        )
-
-    if covered(how, what):
-        return what
-    return how if covered(what, how) else f"{what} {how}"
+    printed = merge_sentences(what + how)
+    # A step that says all of the minimum repair, and more, takes its place.
+    action = [step for step in printed if step in first or any(restates(sentence, step) for sentence in first)]
+    if len(action) < len(printed):
+        action.append(f"See {comment.replace('Editing', 'editing')} for the rest.")
+    return " ".join(action)
 
 
 def reject_generic_plan_text(row: dict[str, Any]) -> None:
@@ -282,18 +273,15 @@ def review_navigation(review_dir: Path) -> str:
 
 
 def feasibility_text(fix: dict[str, Any]) -> str:
-    """Explain feasibility in author language without manufacturing a task."""
+    """Say what the full repair needs, if the present design cannot support it."""
     if fix.get("current_design_can_support_primary_fix") is True:
-        return "The current design can support this repair."
+        return ""
+    alternative = str(fix.get("claim_narrowing_alternative") or "").strip()  # Printed on its own line.
     if fix.get("requires_new_data") is True:
-        alternative = str(fix.get("claim_narrowing_alternative") or "").strip()
-        if alternative:
-            return "The primary repair needs new evidence. A current-paper alternative is: " + alternative
-        return "The primary repair needs new evidence; otherwise narrow the affected claim."
-    alternative = str(fix.get("claim_narrowing_alternative") or "").strip()
-    if alternative:
-        return "The primary repair is not supported by the current design. A bounded alternative is: " + alternative
-    return "The primary repair is not supported by the current design; redesign or narrow the affected claim."
+        return "The full repair needs new data." + ("" if alternative else " Without them, narrow the claim.")
+    return "The present design cannot support the full repair." + (
+        "" if alternative else " Change the design or narrow the claim."
+    )
 
 
 def where_text(row: dict[str, Any]) -> str:
@@ -334,19 +322,6 @@ def replacement_text(fix: dict[str, Any], action: str) -> str:
     return f"“{before}” with “{after}”"
 
 
-def claim_text(row: dict[str, Any]) -> str:
-    """Say when the repair narrows a claim, and what the narrower claim could be."""
-    fix = row.get("fix") or {}
-    alternative = " ".join(str(fix.get("claim_narrowing_alternative") or "").split())
-    if row.get("repairability") == "claim_narrowing":
-        lead = "This repair narrows the claim"
-    elif alternative:
-        lead = "Without this repair, the claim has to be narrowed"
-    else:
-        return ""
-    return f"{lead}, for example: {alternative}" if alternative else f"{lead}."
-
-
 def inventoried_copyedits(review_dir: Path) -> set[str]:
     """Findings whose exact replacement the editing comments already list."""
     path = review_dir / "evidence" / "writing.json"
@@ -360,8 +335,8 @@ def inventoried_copyedits(review_dir: Path) -> set[str]:
 
 def render(review_dir: Path) -> str:
     run = load(review_dir / "run.json")
-    ledger = load(review_dir / "findings.json")
-    rows, resolved_prerequisites = without_resolved_dependencies(active_findings(ledger), ledger)
+    ledger = with_sections(review_dir, load(review_dir / "findings.json"))
+    rows = without_resolved_dependencies(active_findings(ledger), ledger)
     for row in rows:
         if row.get("severity") == "critical" and not (
             row.get("decision_role") == "potentially_dispositive"
@@ -393,19 +368,50 @@ def render(review_dir: Path) -> str:
             + sharing_ids(rows, payoffs, repeated_payoffs)
         )
 
+    labels_by_id = comment_labels(rows)
     listed_copyedits = inventoried_copyedits(review_dir)
     actions: dict[str, str] = {}
     replacements: dict[str, str] = {}
     for row in rows:
         finding_id, fix = str(row.get("id")), row.get("fix", {})
         actions[finding_id] = without_self_reference(
-            combined_action(fix, finding_id, row.get("minimum_repair")), finding_id,
+            combined_action(fix, finding_id, row.get("minimum_repair"), labels_by_id[finding_id]), finding_id,
         )
         if finding_id not in listed_copyedits:
             replacements[finding_id] = replacement_text(fix, actions[finding_id])
 
     target = run.get("target") if isinstance(run.get("target"), dict) else {}
     venue = target_label(target)
+    levels = [key for key in ("P0", "P1", "P2") if any(bucket(row) == key for row in rows)]
+    intro = [
+        f"Work through {', then '.join(levels)}, in the order listed." if len(levels) > 1
+        else "Work through the items in the order listed.",
+        "Within a priority level, prerequisites come first and the rest follow the report's order of importance."
+        if len(levels) > 1 else "Prerequisites come first and the rest follow the report's order of importance.",
+        # The order is by importance, so wording may come before work that changes it.
+        order_of_work(ledger)[0],
+        "A later review confirms whether each revision resolves the concern by comparing it with the "
+        "**Done when** condition.",
+    ]
+    reading = [
+        "Items keep the numbers they have in the referee report (**Comment N**) and the editing comments "
+        "(**Editing comment N**), so each number names the same issue in every document."
+        if any(report_channel(row) == "writing" for row in rows)
+        else "Items keep the numbers they have in the referee report (**Comment N**), so each number names "
+        "the same issue in both documents.",
+        "The plan gives the main repair and the test for when it is done; the comment gives the evidence, "
+        "the reasons, and every step.",
+    ]
+    fixes = [row.get("fix", {}) for row in rows]
+    if any(feasibility_text(fix) for fix in fixes):
+        reading.append("Unless an item says otherwise, the present design can support the repair.")
+    if any(replacements.values()):
+        reading.append(
+            "A **Replace** line gives wording for the present text; use it only if it is still right once the "
+            "action is done."
+        )
+    if any(fix.get("claim_narrowing_alternative") for fix in fixes):
+        reading.append("A **Narrower claim** line says what the paper could claim instead.")
     lines = [
         "# Revision Plan",
         "",
@@ -415,23 +421,9 @@ def render(review_dir: Path) -> str:
         "",
         "## How to use this plan",
         "",
-        "Work from P0 to P2. A later review confirms whether each revision resolves the concern by comparing it with the **Done when** condition.",
+        " ".join(sentence for sentence in intro if sentence),
         "",
-        (
-            "Items keep the numbers they have in the referee report (**Comment N**) and the editing comments "
-            "(**Editing comment N**), so each number names the same issue in every document."
-            if any(report_channel(row) == "writing" for row in rows)
-            else "Items keep the numbers they have in the referee report (**Comment N**), so each number names "
-            "the same issue in both documents."
-        )
-        + " The comment gives the evidence and the reasons; the plan gives the steps."
-        + " Within a priority level, prerequisites come first and the rest follow the report's order of importance.",
-        "",
-        "Unless an item says otherwise, the current design can support the stated repair. Items that need new evidence or claim narrowing say so explicitly."
-        + (
-            " A **Replace** line gives wording for the present text; use it only if it is still right once the action is done."
-            if any(replacements.values()) else ""
-        ),
+        " ".join(reading),
         "",
     ]
     labels = {
@@ -440,25 +432,6 @@ def render(review_dir: Path) -> str:
         "P2": "P2 — copyediting and optional polish",
     }
     ordered = dependency_order(rows)
-    display_order = [
-        row
-        for priority in ("P0", "P1", "P2")
-        for row in ordered
-        if bucket(row) == priority
-    ]
-    labels_by_id = comment_labels(display_order)
-    if quick := quick_major_rows(ledger):
-        lines.extend([
-            "This major point is quick to fix and depends on nothing else, so it can be corrected first:"
-            if len(quick) == 1
-            else "These major points are quick to fix and depend on nothing else, so they can be corrected first:",
-            "",
-            *(
-                f"- {labels_by_id[str(row.get('id'))]}: {row.get('title') or row.get('issue')}"
-                for row in quick
-            ),
-            "",
-        ])
     bucket_priority = {"P0": 0, "P1": 1, "P2": 2}
     by_id = {row.get("id"): row for row in rows}
     for row in rows:
@@ -474,45 +447,26 @@ def render(review_dir: Path) -> str:
         lines.extend([f"## {labels[key]}", ""])
         for row in selected:
             fix = row.get("fix", {})
-            dependencies = fix.get("dependencies") or []
             finding_id = str(row.get("id"))
-            where = where_text(row)
-            replacement = replacements.get(finding_id)
-            supported = fix.get("current_design_can_support_primary_fix") is True
-            claim = claim_text(row) if supported else ""  # Otherwise Feasibility says it.
-            payoff = without_self_reference(fix.get("publishability"), finding_id)
-            closure = without_self_reference(fix.get("resolved_when"), finding_id)
-            item_lines = [
+            fields = [
+                ("Severity", row.get("severity")),
+                ("Where", where_text(row)),
+                ("Action", actions[finding_id]),
+                ("Replace", replacements.get(finding_id)),
+                ("Narrower claim", " ".join(str(fix.get("claim_narrowing_alternative") or "").split())),
+                ("Payoff", without_self_reference(fix.get("publishability"), finding_id)),
+                ("Done when", without_self_reference(fix.get("resolved_when"), finding_id)),
+                ("Feasibility", feasibility_text(fix)),
+                ("Effort", str(fix.get("effort") or "").replace("-", " ")),
+                ("Dependencies", ", ".join(labels_by_id[str(item)] for item in fix.get("dependencies") or [])),
+            ]
+            lines.extend([
                 f"### {labels_by_id[finding_id]}: {row.get('title') or row.get('issue')}",
                 f"<!-- finding_id: {finding_id} -->",
                 "",
-                f"- **Severity:** {row.get('severity')}",
-                *([f"- **Where:** {where}"] if where else []),
-                f"- [ ] **Action:** {actions[finding_id]}",
-                *([f"- **Replace:** {replacement}"] if replacement else []),
-                *([f"- **Claim:** {claim}"] if claim else []),
-                f"- **Payoff:** {payoff}",
-                f"- **Done when:** {closure}",
-            ]
-            if not supported:
-                item_lines.append(f"- **Feasibility:** {feasibility_text(fix)}")
-            item_lines.extend([
-                f"- **Effort:** {fix.get('effort')}",
-                "- **Dependencies:** "
-                + (
-                    "; ".join(
-                        f"{labels_by_id[str(dependency)]}: "
-                        f"{by_id[dependency].get('title') or by_id[dependency].get('issue')}"
-                        for dependency in dependencies
-                    )
-                    if dependencies
-                    else "None remaining"
-                    if finding_id in resolved_prerequisites
-                    else "None"
-                ),
+                *(f"- {'[ ] ' if name == 'Action' else ''}**{name}:** {value}" for name, value in fields if value),
                 "",
             ])
-            lines.extend(item_lines)
     return "\n".join(lines).rstrip() + "\n"
 
 

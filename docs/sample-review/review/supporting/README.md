@@ -2,7 +2,7 @@
 
 The main claim is not yet supported. The paper can fix the main concern within its present design.
 
-**Recommendation:** Not assessed
+**Recommendation:** Not assessed, because no target journal was named
 
 The Markdown reports and revision plan contain the full review; the local Review Desk is optional.
 
@@ -11,12 +11,12 @@ The Markdown reports and revision plan contain the full review; the local Review
 ## Recommended reading order
 
 1. Read the [referee report](report.md) for the overall assessment and publication risks.
-2. Work through the [revision plan](fix-plan.md) from P0 to P2.
+2. Work through the [revision plan](fix-plan.md) in the order given.
 3. Use the [editing comments](editing-comments.md) for structure, terminology, mechanics, figures, and style.
 
 ## Highest-priority concerns
 
-1. [The headline uniqueness result includes an unresolved boundary case](report.md#1-the-headline-uniqueness-result-includes-an-unresolved-boundary-case). The paper can fix this within its present design.
+1. [The headline uniqueness result includes an unresolved boundary case](report.md#1-the-headline-uniqueness-result-includes-an-unresolved-boundary-case)
 
 ## What was reviewed
 

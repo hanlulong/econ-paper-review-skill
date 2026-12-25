@@ -513,7 +513,7 @@
         "claim_text": {
           "type": "string",
           "minLength": 1,
-          "description": "A concise reviewer summary of the manuscript's literature or contribution claim, grounded by manuscript_anchor_ids. This field is not represented as a verbatim quotation in author-facing output."
+          "description": "The manuscript's literature or contribution claim, grounded by manuscript_anchor_ids: the paper's own sentence where one states the claim, otherwise a concise summary. The report puts it in quotation marks only when it is a sentence of the manuscript."
         },
         "manuscript_anchor_ids": {
           "type": "array",

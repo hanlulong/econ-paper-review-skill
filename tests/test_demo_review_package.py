@@ -79,6 +79,22 @@ class DemoReviewPackageTests(unittest.TestCase):
         self.assertIn("--support-only --global --with-review-desk --dry-run", readme)
         self.assertIn("the printed command will not work yet", readme)
 
+    def test_delivery_readme_does_not_count_editing_comments_without_an_editing_pass(self) -> None:
+        module = load_delivery_module()
+        self.assertIn("1 substantive comment; 1 editing comment.**", module.delivery_readme(FIXTURE))
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "review"
+            shutil.copytree(FIXTURE, target)
+            ledger = json.loads((target / "findings.json").read_text(encoding="utf-8"))
+            ledger["findings"] = [row for row in ledger["findings"] if row.get("report_channel") != "writing"]
+            (target / "findings.json").write_text(json.dumps(ledger), encoding="utf-8")
+            # An editing pass that found nothing may say so.
+            self.assertIn("1 substantive comment; 0 editing comments.**", module.delivery_readme(target))
+            (target / "editing-comments.md").unlink()
+            readme = module.delivery_readme(target)
+            self.assertIn("1 substantive comment. This review did not check the writing.**", readme)
+            self.assertNotIn("0 editing comments", readme)
+
     def test_delivery_readme_describes_the_review_that_was_done(self) -> None:
         module = load_delivery_module()
         cases = (

@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from safe_io import atomic_write_text, canonical_portable_path, strict_json_load  # noqa: E402
+from query_source import SourceQuery  # noqa: E402
 from source_text import drop_pdf_markers  # noqa: E402
 
 
@@ -536,40 +537,6 @@ def _is_absence(evidence: Any) -> bool:
     )
 
 
-def absence_search_note(row: dict[str, Any]) -> str:
-    """Say where the reviewer looked and for what, so an author can check an omission."""
-    probe = row.get("absence_probe")
-    if not isinstance(probe, dict):
-        return ""
-    terms, checks = (
-        value if isinstance(value, list) else []
-        for value in (probe.get("terms"), probe.get("image_checks"))
-    )
-    displayed = display_evidence(row)
-    scopes = list(dict.fromkeys(
-        " ".join(str(evidence["scope_checked"]).split())
-        for evidence in row.get("evidence", [])
-        if _is_absence(evidence)
-        and isinstance(evidence.get("scope_checked"), str)
-        and evidence["scope_checked"].strip()
-        # An absence without its own wording already prints its scope.
-        and not (evidence is displayed and not str(evidence.get("content") or "").strip())
-    ))
-    sentences = [_sentence("Checked: " + "; ".join(scopes))] if scopes else []
-    terms = [str(term).strip() for term in terms]
-    named = " ".join(scopes).casefold()
-    if any(term.casefold() not in named for term in terms):
-        sentences.append("Searched for: " + ", ".join(f"“{term}”" for term in terms) + ".")
-    images = [
-        str(check.get("exhibit")).strip() for check in checks if isinstance(check, dict)
-    ]
-    if images:
-        sentences.append("Read on the page image: " + ", ".join(images) + ".")
-    note = " ".join(sentences)
-    assert_author_facing_markdown_safe(note, f"{finding_context(row)} search note")
-    return note
-
-
 def quote(value: str) -> str:
     return "\n".join("> " + line if line else ">" for line in value.splitlines())
 
@@ -585,7 +552,35 @@ AUTHOR_EVIDENCE_PREFIXES = (
 )
 
 
+def _without_prefix(content: str) -> str:
+    for prefix in AUTHOR_EVIDENCE_PREFIXES:
+        if content.startswith(prefix):
+            return content[len(prefix):].lstrip()
+    return content
+
+
+def absence_statement(row: dict[str, Any], shown: str) -> str:
+    """Say in plain words what the paper leaves out, unless *shown* says it already.
+
+    The search behind the statement is in evidence/verification.md.
+    """
+    displayed = display_evidence(row)
+    sentences = [
+        sentence
+        for evidence in row.get("evidence", [])
+        if _is_absence(evidence) and evidence is not displayed
+        for sentence in split_sentences(_without_prefix(str(evidence.get("content") or "").strip()))
+    ]
+    return " ".join(merge_sentences(sentences, said=split_sentences(shown)))
+
+
 def relevant_evidence(row: dict[str, Any]) -> str:
+    """Print the displayed evidence, then what the paper leaves out, if the comment says so."""
+    shown = displayed_passage(row)
+    return "\n\n".join(part for part in (shown, absence_statement(row, shown)) if part)
+
+
+def displayed_passage(row: dict[str, Any]) -> str:
     """Render evidence without exposing internal provenance tokens.
 
     Canonical ``representation`` metadata—not bracketed prose—carries the
@@ -595,11 +590,7 @@ def relevant_evidence(row: dict[str, Any]) -> str:
     manuscript quotations.
     """
     displayed = display_evidence(row)
-    content = drop_pdf_markers(evidence_text(row))
-    for prefix in AUTHOR_EVIDENCE_PREFIXES:
-        if content.startswith(prefix):
-            content = content[len(prefix):].lstrip()
-            break
+    content = _without_prefix(drop_pdf_markers(evidence_text(row)))
     representation = displayed.get("representation")
     if representation in {
         "reviewer_observation",
@@ -832,6 +823,58 @@ def names_location(text: str, location: str) -> bool:
     return bool(re.search(rf"(?<!\w){re.escape(location)}(?!\w|\.\d)", text, re.IGNORECASE))
 
 
+_NUMBERED_SECTION = re.compile(r"\b(?:Section|Appendix) (?:\d+|[A-Z]+)(?:\.\d+)*\b(?!\.\d)")
+_PAGE_NUMBER = re.compile(r"\bp\. ?(\d+)")
+
+
+def with_sections(review_dir: Path, ledger: dict[str, Any]) -> dict[str, Any]:
+    """Add the section to displayed evidence that gives only an exhibit or a page.
+
+    It comes from the locator of the evidence's own anchor, or else from the
+    one section in evidence/coverage.json that holds the anchor. The ledger on
+    disk does not change.
+    """
+    def rows(name: str, key: str) -> list[dict[str, Any]]:
+        path = review_dir / "evidence" / name
+        values = load(path).get(key) if path.is_file() else None
+        return [value for value in values if isinstance(value, dict)] if isinstance(values, list) else []
+
+    anchors = {row.get("id"): str(row.get("locator") or "") for row in rows("source-manifest.json", "anchors")}
+    units = [
+        (str(row.get("label") or ""), row.get("anchor_ids") or []) for row in rows("coverage.json", "units")
+        if row.get("type") in {"section", "subsection", "appendix"}
+    ]
+
+    def section_of(evidence: dict[str, Any], page: Any) -> str:
+        for anchor in [evidence.get("anchor_id"), *(evidence.get("anchor_ids") or [])]:
+            locator = anchors.get(anchor, "")
+            printed_page = _PAGE_NUMBER.search(locator)
+            if isinstance(page, int) and printed_page and int(printed_page.group(1)) != page:
+                continue
+            if named := _NUMBERED_SECTION.search(locator):
+                return named.group()
+            holders = [label for label, held in units if anchor in held]
+            # A single unit for the whole paper does not say where to look.
+            if len(holders) == 1 and len(units) > 1:
+                return re.split(r"[,:]", holders[0])[0].strip()
+        return ""
+
+    findings = []
+    for row in finding_rows(ledger):
+        try:
+            evidence = display_evidence(row)
+        except ValueError:
+            evidence = {}  # The report generator names this mistake.
+        locator = evidence.get("locator")
+        if isinstance(locator, dict) and not locator.get("section") and (
+            section := section_of(evidence, locator.get("page"))
+        ):
+            located = {**evidence, "locator": {**locator, "section": section}}
+            row = {**row, "evidence": [located if item is evidence else item for item in row["evidence"]]}
+        findings.append(row)
+    return {**ledger, "findings": findings}
+
+
 def comment_location(row: dict[str, Any]) -> list[str]:
     """Return the section, exhibit and page of the displayed evidence, without repeats."""
     context = f"{finding_context(row)}.evidence[0].locator"
@@ -871,12 +914,18 @@ _PLAIN_PLACES = frozenset({"title", "abstract", "introduction", "conclusion", "c
 
 
 def comment_heading(row: dict[str, Any], title: str) -> str:
-    """Join location and title, without a location that the title names itself."""
+    """Join location and title, without a location that the title names itself.
+
+    A page alone is a poor start, so it keeps the place that the title repeats.
+    """
+    location = comment_location(row)
     parts = [
-        part for part in comment_location(row)
+        part for part in location
         if not names_location(title, part)
         or not (part.lower() in _PLAIN_PLACES or any(character.isdigit() for character in part))
     ]
+    if len(parts) == 1 and re.fullmatch(r"p\. \d+", parts[0]):
+        parts = location
     return f"{', '.join(parts)}: {title}" if parts else title
 
 
@@ -903,7 +952,6 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
             f"{context} evidence {displayed.get('id')} content has a line that looks like a heading "
             f"or field of the report: {layout.group(0)[:60]!r}; write it as part of a sentence"
         )
-    search_note = absence_search_note(row)
     lines = [
         f"### {number}. {comment_heading(row, title)}",
         f"<!-- finding_id: {finding_id} -->",
@@ -912,7 +960,6 @@ def detail_block(number: int, row: dict[str, Any]) -> str:
         "",
         "**Relevant text**:",
         evidence,
-        *(["", search_note] if search_note else []),
         "",
         f"**Concern**: {concern}",
         "",
@@ -940,48 +987,77 @@ def active_rows(ledger: dict[str, Any], channel: str) -> list[dict[str, Any]]:
     ))
 
 
-def comment_numbers(ledger: dict[str, Any]) -> dict[str, int]:
-    """The number that each substantive comment carries in the referee report."""
+def comment_numbers(ledger: dict[str, Any], channel: str = "substance") -> dict[str, int]:
+    """The number that each comment carries in the referee report or the editing comments."""
     return {
         str(row.get("id")): number
-        for number, row in enumerate(active_rows(ledger, "substance"), start=1)
+        for number, row in enumerate(active_rows(ledger, channel), start=1)
     }
 
 
-def quick_major_rows(ledger: dict[str, Any]) -> list[dict[str, Any]]:
-    """Critical and major comments that take little time and wait for nothing."""
-    closed = {row.get("id") for row in finding_rows(ledger) if row.get("status") == "resolved"}
-
-    def quick(row: dict[str, Any]) -> bool:
-        fix = row.get("fix")
-        return (
-            row.get("severity") in {"critical", "major"}
-            and row.get("repairability") in {"within_current_design", "claim_narrowing"}
-            and isinstance(fix, dict)
-            and fix.get("effort") in {"minutes", "hours"}
-            and not set(fix.get("dependencies") or []) - closed
-        )
-
-    return [row for row in active_rows(ledger, "substance") if quick(row)]
+def numbered(noun: str, numbers: list[int]) -> str:
+    """Name numbered items in prose: "Comment 3", "Comments 1, 2 and 9"."""
+    values = [str(number) for number in sorted(set(numbers))]
+    if len(values) == 1:
+        return f"{noun} {values[0]}"
+    return f"{noun}s {', '.join(values[:-1])} and {values[-1]}"
 
 
 def comment_list(numbers: list[int]) -> str:
-    """Name comments in prose: "Comment 3", "Comments 1, 2 and 9"."""
-    values = [str(number) for number in sorted(set(numbers))]
-    if len(values) == 1:
-        return f"Comment {values[0]}"
-    return f"Comments {', '.join(values[:-1])} and {values[-1]}"
+    return numbered("Comment", numbers)
+
+
+# Repairs whose outcome is not known yet. A critical error may also overturn a result.
+_OPEN_REPAIRS = frozenset({"additional_analysis", "new_evidence", "redesign", "unclear", "no_clear_fix"})
+
+
+def order_of_work(ledger: dict[str, Any]) -> tuple[str, str]:
+    """Say which comments can change the results, and which major ones are short to fix.
+
+    A correction that takes little time is no reason to start with it: its
+    wording may depend on results that another comment changes. The report prints
+    both sentences. The plan, whose order is by priority, prints the first.
+    """
+    rows = {
+        str(row.get("id")): row for row in active_rows(ledger, "substance")
+        if row.get("severity") in {"critical", "major"}
+    }
+
+    def prerequisites(row: dict[str, Any]) -> set[str]:
+        return set((row.get("fix") or {}).get("dependencies") or []) & set(rows)
+
+    first = {
+        finding_id for finding_id, row in rows.items()
+        if row.get("repairability") in _OPEN_REPAIRS
+        or (row.get("severity") == "critical" and row.get("repairability") != "claim_narrowing")
+    }
+    while added := {item for finding_id in first for item in prerequisites(rows[finding_id])} - first:
+        first |= added
+    short = [
+        finding_id for finding_id, row in rows.items()
+        if finding_id not in first
+        and row.get("severity") == "major"
+        and (row.get("fix") or {}).get("effort") in {"minutes", "hours"}
+        and not prerequisites(row)
+    ]
+    numbers = comment_numbers(ledger)
+    return (
+        f"Before you reword a number or a claim, settle {comment_list([numbers[item] for item in first])}, "
+        "because that work can change the results." if first and len(first) < len(numbers) else "",
+        f"{comment_list([numbers[item] for item in short])} {'is' if len(short) == 1 else 'are'} short to fix."
+        if short else "",
+    )
 
 
 # What a repair takes, from the lightest to the heaviest.
 REPAIR_SENTENCES = {
-    "claim_narrowing": "Rewording the claim would settle this.",
-    "within_current_design": "The paper can fix this within its present design.",
-    "additional_analysis": "This needs new analysis, and the result may change.",
-    "unclear": "It is not yet clear how this can be fixed.",
-    "new_evidence": "This needs evidence that the paper does not have.",
-    "redesign": "This needs a different design.",
-    "no_clear_fix": "There is no clear way to fix this in the present paper.",
+    "claim_narrowing": "Rewording the claim would settle {issues}.",
+    "within_current_design": "The paper can fix {issues} within its present design.",
+    "additional_analysis": "{issues} need{s} new analysis.",
+    "unclear": "It is not yet clear how {issues} can be fixed.",
+    "new_evidence": "{issues} need{s} evidence that the paper does not have.",
+    "redesign": "{issues} need{s} a different design.",
+    "no_clear_fix": "There is no clear way to fix {issues} in the present paper.",
 }
 _NEW_SOLUTION = re.compile(
     r"\bnew solution\b|\bre-solv(?:e|ed|ing)\b|\bsolv(?:e|ed|ing) (?:it )?again\b"
@@ -990,11 +1066,40 @@ _NEW_SOLUTION = re.compile(
 )
 
 
-def repair_sentence(concern: dict[str, Any], context: str) -> str:
-    repairability = required_text(concern, "repairability", context)
-    if repairability not in REPAIR_SENTENCES:
-        raise ValueError(f"{context}.repairability has unsupported value {repairability!r}")
-    return REPAIR_SENTENCES[repairability]
+def recommendation(posture_key: str, run: dict[str, Any] | None) -> str:
+    """Name the recommendation, and say beside a missing one why there is none."""
+    target = (run or {}).get("target")
+    if (
+        posture_key == "not_assessed" and isinstance(target, dict)
+        and not str(target.get("venue") or "").strip() and target.get("tier") in {None, "unspecified"}
+    ):
+        return f"{POSTURE[posture_key]}, because no target journal was named"
+    return POSTURE[posture_key]
+
+
+def repair_summary(synthesis: dict[str, Any]) -> str:
+    """Say once for all principal concerns what their repairs take.
+
+    A single concern of a review without a recommendation needs no such line:
+    the technical verdict has just said it.
+    """
+    concerns = [row for row in synthesis.get("principal_concerns") or [] if isinstance(row, dict)]
+    grouped: dict[str, list[int]] = {}
+    for index, concern in enumerate(concerns, start=1):
+        context = f"synthesis.json.principal_concerns[{index - 1}]"
+        repairability = required_text(concern, "repairability", context)
+        if repairability not in REPAIR_SENTENCES:
+            raise ValueError(f"{context}.repairability has unsupported value {repairability!r}")
+        grouped.setdefault(repairability, []).append(index)
+    if len(concerns) == 1 and synthesis.get("review_posture") == "not_assessed":
+        return ""
+    sentences = [
+        REPAIR_SENTENCES[repairability].format(
+            issues=numbered("issue", numbers), s="s" if len(numbers) == 1 else "",
+        )
+        for repairability, numbers in grouped.items()
+    ]
+    return " ".join(sentence[:1].upper() + sentence[1:] for sentence in sentences)
 
 
 def unlisted_major_rows(ledger: dict[str, Any], synthesis: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1220,6 +1325,10 @@ def source_coverage(run: dict[str, Any]) -> str:
     )
 
 
+# Without an editing pass, "0 editing comments" would read as if the text were clean.
+WRITING_NOT_CHECKED = "This review did not check the writing."
+
+
 def render_landing_page(
     review_dir: Path,
     ledger: dict[str, Any],
@@ -1254,7 +1363,7 @@ def render_landing_page(
         )
         next_number += 1
     reading_order.append(
-        f"{next_number}. Work through the [revision plan](fix-plan.md) from P0 to P2."
+        f"{next_number}. Work through the [revision plan](fix-plan.md) in the order given."
     )
     next_number += 1
     if include_writing:
@@ -1270,11 +1379,15 @@ def render_landing_page(
             [" ".join(technical_verdict(ledger, synthesis)).strip(), ""]
             if posture_key == "not_assessed" else []
         ),
-        f"**Recommendation:** {POSTURE[posture_key]}",
+        f"**Recommendation:** {recommendation(posture_key, run)}",
         "",
         "The Markdown reports and revision plan contain the full review; the local Review Desk is optional.",
         "",
-        f"**Inventory:** {counted(len(substance), 'substantive comment')}, {counted(len(writing), 'editing comment')}, and {counted(len(concerns), 'principal publication concern')}.",
+        f"**Inventory:** {counted(len(substance), 'substantive comment')}, "
+        f"{counted(len(writing), 'editing comment')}, and {counted(len(concerns), 'principal publication concern')}."
+        if include_writing else
+        f"**Inventory:** {counted(len(substance), 'substantive comment')} and "
+        f"{counted(len(concerns), 'principal publication concern')}. {WRITING_NOT_CHECKED}",
         "",
         "## Recommended reading order",
         "",
@@ -1291,8 +1404,10 @@ def render_landing_page(
         required_text(concern, "rationale", context)
         string_list(concern, "finding_ids", context)
         lines.append(
-            f"{index}. [{title}](report.md#{markdown_anchor(index, title)}). {repair_sentence(concern, context)}"
+            f"{index}. [{title}](report.md#{markdown_anchor(index, title)})"
         )
+    if summary := repair_summary(synthesis):
+        lines.extend(["", summary])
     other_major = (
         len(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
         + len(unlisted_major_rows(ledger, synthesis))
@@ -1446,11 +1561,34 @@ LITERATURE_RELATION_PRIORITY = {
 LITERATURE_ASSESSMENT_VERDICT = {
     "contradicted": "is not convincing as written.",
     "materially_overstated": "is materially overstated.",
-    "positioning_incomplete": "may hold, but the paper does not yet place it against the closest work.",
+    "positioning_incomplete": "",  # The assessment note names the work that is missing.
     "supported_if_narrowed": "is convincing only in a narrower form.",
     "bounded": "could not be judged from the sources available for this review.",
     "supported": "holds against the work found in this review.",
 }
+
+
+def manuscript_text(review_dir: Path) -> str:
+    """Return the supplied paper as text, to tell its own sentences from a summary of them."""
+    if not (review_dir / "evidence" / "source-manifest.json").is_file():
+        return ""
+    query = SourceQuery(review_dir)
+    return "\n".join(
+        query.authenticate(source_id)[0]
+        for source_id, source in query.sources.items() if source.get("role") == "manuscript"
+    )
+
+
+def _is_verbatim(sentence: str, manuscript: str) -> bool:
+    """Compare letters and digits only: a text layer breaks lines, words and quotation marks.
+
+    The name of a TeX command, as in ``\\emph{first}``, is no word of the paper.
+    """
+    def plain(text: str) -> str:
+        text = re.sub(r"\\[A-Za-z]+", "", text)
+        return "".join(character for character in text.casefold() if character.isalnum())
+
+    return bool(plain(sentence)) and plain(sentence) in plain(drop_pdf_markers(manuscript))
 
 
 def _unique_sentences(values: list[Any]) -> list[str]:
@@ -1519,14 +1657,39 @@ def _literature_group_key(source: dict[str, Any], family_id: str | None) -> str:
     return f"source:{source.get('id')}"
 
 
+def reported_results(source: dict[str, Any], internal_ids: set[str]) -> tuple[str, bool]:
+    """Say what a source reports as its main result, and whether only its abstract was read."""
+    records = [
+        record for record in source.get("support_records") or []
+        if isinstance(record, dict) and record.get("proposition_kind") == "reported_main_result"
+        and record.get("support_state") == "supported"
+    ]
+    abstract_only = all(record.get("access_scope") == "abstract" for record in records)
+    results = []
+    for record in records:
+        result = _author_facing_sentence(
+            record.get("proposition"), internal_ids, f"external source {source.get('id')} reported result",
+        )
+        results.append(f"“{result}”" if record.get("proposition") == record.get("snapshot_excerpt") else result)
+    if not results:
+        return "", False
+    return f"The {'abstract' if abstract_only else 'source'} reports: {' '.join(results)}", abstract_only
+
+
 def open_literature_lines(
     screenings: list[Any],
     sources: dict[str, dict[str, Any]],
     family_by_source: dict[str, str],
     preferred_by_family: dict[str, str],
     shown: set[str],
+    internal_ids: set[str],
 ) -> list[str]:
-    """Name the works whose bearing on the paper this review could not settle."""
+    """Name the works whose bearing on the paper this review could not settle.
+
+    A result that the review has recorded is printed with its work, so that the
+    author does not have to look for it.
+    """
+    from_abstract: dict[str, str] = {}
     unread: dict[str, str] = {}
     unsettled: dict[str, str] = {}
     for screening in screenings:
@@ -1541,26 +1704,33 @@ def open_literature_lines(
         key = _literature_group_key(source, family_id)
         if key in shown:
             continue
-        group = unsettled if screening.get("screening_scope") == "full_text" else unread
-        group.setdefault(
-            key, _source_citation(sources.get(preferred_by_family.get(family_id or "")) or source),
+        citation = _source_citation(sources.get(preferred_by_family.get(family_id or "")) or source)
+        result, abstract_only = reported_results(source, internal_ids)
+        group = (
+            unsettled if screening.get("screening_scope") == "full_text"
+            else from_abstract if abstract_only else unread
         )
+        group.setdefault(key, f"{citation}. {result}" if result else citation)
     lines: list[str] = []
     for lead, works in (
         (
+            "The following results are known from the abstract only. Please compare them with yours:",
+            list(from_abstract.values()),
+        ),
+        (
             "Please check how the following works relate to this paper, because their full text "
             "could not be read for this review:",
-            list(unread.values()),
+            [work for key, work in unread.items() if key not in from_abstract],
         ),
         (
             "This review could not settle how the following works relate to this paper, so "
             "please check them:",
-            [work for key, work in unsettled.items() if key not in unread],
+            [work for key, work in unsettled.items() if key not in from_abstract and key not in unread],
         ),
     ):
         if works and lines:
             lines.append("")
-        if len(works) > 2:
+        if len(works) > 2 or any(" reports: " in work for work in works):
             lines.extend([lead, "", *(f"- {work}" for work in works)])
         elif works:
             lines.append(f"{lead} {'; '.join(works)}.")
@@ -1568,7 +1738,7 @@ def open_literature_lines(
 
 
 def contribution_comparison_lines(
-    external_sources: dict[str, Any] | None, *, material_only: bool = False,
+    external_sources: dict[str, Any] | None, *, material_only: bool = False, manuscript: str = "",
 ) -> list[str]:
     """Project verified literature evidence into one author-facing synthesis.
 
@@ -1579,10 +1749,11 @@ def contribution_comparison_lines(
     background rows remain in supporting evidence rather than being promoted
     into affirmative author-facing claims.
 
-    Two kinds of result are never left there. A checked study that contradicts
-    a claim is shown even when it is only adjacent, and works that could not be
-    read are named so that the author can check them. ``material_only`` gives
-    the narrower projection of releases before 0.4.0.
+    Two kinds of result are never left there. A study that contradicts a claim
+    is shown even when it is only adjacent or only its abstract could be read,
+    and works that could not be read are named so that the author can check
+    them. ``material_only`` gives the narrower projection of releases before
+    0.4.0. A claim that is a sentence of ``manuscript`` is printed as a quotation.
     """
     if not isinstance(external_sources, dict) or external_sources.get("schema_version") != "0.4":
         return []
@@ -1643,9 +1814,7 @@ def contribution_comparison_lines(
                 for comparison_id in comparison_ids
                 if isinstance(comparison_id, str)
             )
-        elif not material_only and screening.get("disposition") not in {
-            "excluded", "version_duplicate", "unresolved",
-        }:
+        elif not material_only and screening.get("disposition") not in {"excluded", "version_duplicate"}:
             eligible_comparison_ids.update(contradicting_ids.intersection(comparison_ids))
 
     grouped: dict[str, dict[str, Any]] = {}
@@ -1655,8 +1824,7 @@ def contribution_comparison_lines(
             raise ValueError(f"external-sources.json literature comparison {index} must be an object")
         if (
             comparison.get("id") not in eligible_comparison_ids
-            or
-            comparison.get("assessment_state") != "supported"
+            or comparison.get("assessment_state") != "supported"
             or comparison.get("relation_type") not in MATERIAL_LITERATURE_RELATIONS
         ):
             continue
@@ -1689,7 +1857,7 @@ def contribution_comparison_lines(
         group["comparisons"].append((index, comparison))
 
     open_lines = [] if material_only else open_literature_lines(
-        raw_screenings, by_id, family_by_source, preferred_by_family, set(grouped),
+        raw_screenings, by_id, family_by_source, preferred_by_family, set(grouped), internal_ids,
     )
     if not grouped:
         return open_lines
@@ -1750,11 +1918,18 @@ def contribution_comparison_lines(
         family_id = group["family_id"]
         preferred_id = preferred_by_family.get(family_id) if family_id else None
         citation_source = by_id.get(preferred_id) or by_id[group["source_ids"][0]]
+        # What the two papers share stays in the evidence: printed under every
+        # study, "Both papers ..." became a refrain.
         sentences = _unique_sentences([
             *(row.get("source_contribution") for _, row in comparisons),
-            *(row.get("overlap") for _, row in comparisons),
             *(row.get("surviving_difference") for _, row in comparisons),
         ])
+        scopes = {
+            screening.get("screening_scope") for screening in raw_screenings
+            if screening.get("source_id") in group["source_ids"]
+        }
+        if "abstract" in scopes and "full_text" not in scopes:
+            sentences.append("This is known from the abstract only.")
         source_lines.extend([f"**{_source_citation(citation_source)}.** {' '.join(sentences)}", ""])
         if changes := suggested_changes({row.get("id") for _, row in comparisons}):
             source_lines.extend([f"**Suggested revision:** {' '.join(changes)}", ""])
@@ -1778,16 +1953,22 @@ def contribution_comparison_lines(
             internal_ids,
             f"external-sources.json claim assessment {claim.get('id')}.fair_restatement",
         )
-        if not all((verdict, claim_text, note, restatement)):
+        if verdict is None or not all((claim_text, note, restatement)):
             raise ValueError(f"external-sources.json claim assessment {claim.get('id')} is incomplete")
-        claim_lead = "The manuscript's relevant claim is:" if len(linked_claims) == 1 else f"{claim_number}."
-        line = f"{claim_lead} {claim_text} That claim {verdict} {note}"
+        line = f"“{claim_text}”" if _is_verbatim(claim_text, manuscript) else claim_text
+        if len(linked_claims) > 1:
+            line = f"{claim_number}. {line}"
+        elif line != claim_text:
+            line = f"The paper claims: {line}"
+        elif not re.match(r"The (?:paper|manuscript|authors?)\b", line):
+            line = f"The paper claims, in short: {line}"
+        line = " ".join(part for part in (line, f"That claim {verdict}" if verdict else "", note) if part)
         if assessment != "supported":
             line += f" A more defensible formulation is: “{restatement}”"
         claim_lines.append(line)
     lines = [*claim_lines, ""]
     if len(claim_lines) > 1:
-        lines = ["The literature bears on these claims:", "", *lines]
+        lines = ["The literature bears on these claims of the paper:", "", *lines]
     lines.extend(source_lines)
 
     while lines and not lines[-1]:
@@ -1805,6 +1986,8 @@ def render_report(
     include_writing: bool = True,
     round_reconciliation: dict[str, Any] | None = None,
     external_sources: dict[str, Any] | None = None,
+    run: dict[str, Any] | None = None,
+    manuscript: str = "",
 ) -> str:
     all_rows = finding_rows(ledger)
     by_id: dict[str, dict[str, Any]] = {}
@@ -1834,7 +2017,7 @@ def render_report(
     if strengths:
         lines.extend(["", "The main strengths worth preserving are:", ""])
         lines.extend(f"- {value}" for value in strengths)
-    comparison_lines = contribution_comparison_lines(external_sources)
+    comparison_lines = contribution_comparison_lines(external_sources, manuscript=manuscript)
     if round_reconciliation is not None:
         records = round_reconciliation.get("records")
         new_finding_ids = round_reconciliation.get("new_finding_ids")
@@ -1888,7 +2071,7 @@ def render_report(
             [" ".join(technical_verdict(ledger, synthesis)).strip(), ""]
             if posture_key == "not_assessed" else []
         ),
-        f"**Recommendation**: {POSTURE[posture_key]}",
+        f"**Recommendation**: {recommendation(posture_key, run)}",
         "",
         posture_rationale,
     ])
@@ -1896,15 +2079,16 @@ def render_report(
         lines.extend(["", "The assessment would improve with these revisions:", ""])
         lines.extend(f"- {value}" for value in upgrade_conditions)
     numbers = comment_numbers(ledger)
-    if quick := [numbers[str(row.get("id"))] for row in quick_major_rows(ledger)]:
-        verb = "is" if len(quick) == 1 else "are"
-        lines.extend(["", f"{comment_list(quick)} {verb} quick to fix and can be corrected first."])
+    if order := [sentence for sentence in order_of_work(ledger) if sentence]:
+        lines.extend(["", " ".join(order)])
     lines.extend(["", "## Issues that could prevent publication", ""])
     concerns = synthesis.get("principal_concerns")
     if not isinstance(concerns, list):
         raise ValueError("synthesis.json.principal_concerns must be an array")
     if not concerns:
         lines.extend(["No issue found in this review would prevent publication by itself.", ""])
+    elif summary := repair_summary(synthesis):
+        lines.extend([summary, ""])
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
         if not isinstance(concern, dict):
@@ -1917,10 +2101,7 @@ def render_report(
             if finding_id not in by_id:
                 raise ValueError(f"{context}.finding_ids references unknown finding {finding_id}")
         upgrade_condition = required_text(concern, "upgrade_condition", context)
-        closing = [
-            repair_sentence(concern, context),
-            f"What would change the assessment: {_sentence(upgrade_condition)}",
-        ]
+        closing = [_sentence(upgrade_condition)]
         if linked := [numbers[finding_id] for finding_id in finding_ids if finding_id in numbers]:
             closing.append(f"See {comment_list(linked)}.")
         lines.extend([
@@ -1943,20 +2124,23 @@ def render_report(
 
     def issue_line(row: dict[str, Any]) -> str:
         context = finding_context(row)
-        issue = _sentence(required_text(row, "issue", context))
-        title = optional_text(row, "title", context).rstrip(".")
+        title = optional_text(row, "title", context) or required_text(row, "issue", context)
         number = numbers.get(str(row.get("id")))
-        lead = ": ".join(part for part in (f"Comment {number}" if number else "", title) if part)
-        return f"- **{lead}.** {issue}" if lead else f"- {issue}"
+        lead = f"Comment {number}: {title}" if number else title
+        payoff = optional_text(row.get("fix") or {}, "publishability", f"{context}.fix")
+        return " ".join(["-", f"**{_sentence(lead)}**", *([_sentence(payoff)] if payoff else [])])
 
-    lines.extend(issue_line(row) for row in other_rows)
-    if not other_rows:
+    # The comment states the issue. Here the author sees why it is worth the work.
+    key = "Each line says what the repair would achieve."
+    if other_rows:
+        lines.extend([key, "", *(issue_line(row) for row in other_rows)])
+    else:
         lines.append("No other issue is likely to change the overall assessment.")
     if unlisted:
         lines.extend([
             "",
             "These major comments also need a response, but none is likely to change the assessment by itself:"
-            if other_rows else "These major comments still need a response:",
+            if other_rows else f"These major comments still need a response. {key}",
             "",
             *(issue_line(row) for row in unlisted),
         ])
@@ -1994,12 +2178,29 @@ def markdown_cell(value: Any) -> str:
     return " ".join(str(value or "—").split()).replace("|", r"\|")
 
 
-def related_comment_list(row: dict[str, Any], labels: dict[str, str]) -> str:
-    raw_ids = row.get("finding_ids", [])
-    if not isinstance(raw_ids, list):
-        raise ValueError("writing audit finding_ids must be an array")
-    ids = [value for value in raw_ids if isinstance(value, str) and value]
-    return "; ".join(labels.get(value, "Related comment") for value in ids) or "—"
+def related_comments(row: dict[str, Any], ledger: dict[str, Any], context: str) -> str:
+    """Name the comments that a writing-audit row links, by their report numbers.
+
+    A row can link comments of both reports: "Comments 2 and 7; editing comment 3".
+    """
+    ids = row.get("finding_ids", [])
+    if not isinstance(ids, list):
+        raise ValueError(f"{context}.finding_ids must be an array")
+    substance, writing = (comment_numbers(ledger, channel) for channel in ("substance", "writing"))
+    if unknown := [str(value) for value in ids if value not in substance and value not in writing]:
+        raise ValueError(
+            f"{context}.finding_ids names {', '.join(unknown)}, which is no active finding in findings.json"
+        )
+    return "; ".join(
+        numbered(noun, found)
+        for noun, numbers in (("Comment", substance), ("editing comment", writing))
+        if (found := [numbers[value] for value in ids if value in numbers])
+    )
+
+
+def related_comments_cell(row: dict[str, Any], ledger: dict[str, Any], context: str) -> str:
+    text = related_comments(row, ledger, context)
+    return text[:1].upper() + text[1:] or "—"
 
 
 # Plain headings for the kinds of correction in evidence/writing.json.
@@ -2030,15 +2231,8 @@ def render_current_writing_report(
     ledger: dict[str, Any],
     writing_audit: dict[str, Any],
     run: dict[str, Any],
-    *,
-    legacy_comment_labels: bool = False,
 ) -> str:
-    """Project the current editing comments entirely from canonical JSON state.
-
-    ``legacy_comment_labels`` reproduces the pre-0.3.0 cross-reference wording
-    ("Comment N") so the validator can accept packages finalized by earlier
-    releases.
-    """
+    """Project the current editing comments entirely from canonical JSON state."""
     if writing_audit.get("schema_version") != "0.4":
         raise ValueError("canonical editing-comments generation requires writing audit schema_version 0.4")
     if writing_audit.get("review_id") != ledger.get("review_id") or run.get("review_id") != ledger.get("review_id"):
@@ -2065,14 +2259,6 @@ def render_current_writing_report(
     writing_by_id = {
         row["id"]: row
         for row in writing_rows
-        if isinstance(row.get("id"), str)
-    }
-    # "Editing comment N" keeps these cross-references distinct from the
-    # referee report's "Comment N" numbering; the revision plan uses both.
-    label_prefix = "Comment" if legacy_comment_labels else "Editing comment"
-    comment_labels = {
-        row["id"]: f"{label_prefix} {index}: {optional_text(row, 'title', finding_context(row)) or required_text(row, 'issue', finding_context(row))}"
-        for index, row in enumerate(writing_rows, start=1)
         if isinstance(row.get("id"), str)
     }
     highest_ids = string_list(
@@ -2138,7 +2324,7 @@ def render_current_writing_report(
                 markdown_cell(row.get("what_works")),
                 markdown_cell(row.get("reader_friction")),
                 markdown_cell(row.get("revision_direction")),
-                related_comment_list(row, comment_labels),
+                related_comments_cell(row, ledger, f"evidence/writing.json.section_audit[{index}]"),
             ])
             + " |"
         )
@@ -2177,7 +2363,7 @@ def render_current_writing_report(
                 markdown_cell(row.get("preferred")),
                 markdown_cell("; ".join(str(value) for value in variants)),
                 markdown_cell(locations_checked),
-                related_comment_list(row, comment_labels),
+                related_comments_cell(row, ledger, f"evidence/writing.json.consistency_groups[{index}]"),
             ])
             + " |"
         )
@@ -2237,14 +2423,9 @@ def render_current_writing_report(
             notes = " ".join(
                 sentence for sentence in split_sentences(notes) if not _PROCESS_NOTE.search(sentence)
             )
-        related_comments = related_comment_list(row, comment_labels)
-        if related_comments != "—":
+        if see_also := related_comments(row, ledger, context):
             # The comment explains the correction, so it is not explained here too.
-            see_also = (
-                related_comments if legacy_comment_labels
-                else related_comments.replace("Editing comment ", "editing comment ")
-            )
-            group.extend([_sentence(f"See {see_also}"), ""])
+            group.extend([f"See {see_also}.", ""])
         elif occurrences:
             group.extend([f"**Why it matters:** {consequence}", ""])
         if notes and not bounded:
@@ -2283,7 +2464,7 @@ def render_current_writing_report(
                     markdown_cell(row.get("current_problem")),
                     markdown_cell(row.get("suggested_revision")),
                     markdown_cell(humanize(row.get("priority"))),
-                    related_comment_list(row, comment_labels),
+                    related_comments_cell(row, ledger, f"evidence/writing.json.style_suggestions[{index}]"),
                 ])
                 + " |"
             )
@@ -2314,7 +2495,7 @@ def render_current_writing_report(
                     markdown_cell(row.get("idea")),
                     markdown_cell("; ".join(display_locations)),
                     markdown_cell(row.get("recommended_home")),
-                    related_comment_list(row, comment_labels),
+                    related_comments_cell(row, ledger, f"evidence/writing.json.redundancy_map[{index}]"),
                 ])
                 + " |"
             )
@@ -2336,7 +2517,7 @@ def render_current_writing_report(
             "",
             f"**Recommended sequence:** {required_text(venue, 'recommended_strategy', 'evidence/writing.json.venue_fit')}",
             "",
-            f"**Related comments:** {related_comment_list(venue, comment_labels)}",
+            f"**Related comments:** {related_comments_cell(venue, ledger, 'evidence/writing.json.venue_fit')}",
         ])
         for index, candidate in enumerate(candidates, start=1):
             if not isinstance(candidate, dict):
@@ -2460,7 +2641,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     try:
-        ledger = load(args.review_dir / "findings.json")
+        ledger = with_sections(args.review_dir, load(args.review_dir / "findings.json"))
         synthesis = load(args.review_dir / "synthesis.json")
         run = load(args.review_dir / "run.json")
         contract = ledger.get("schema_version")
@@ -2517,6 +2698,8 @@ def main() -> int:
                 include_writing,
                 round_reconciliation,
                 external_sources,
+                run,
+                manuscript_text(args.review_dir) if external_sources else "",
             ),
             args.review_dir / "README.md": render_landing_page(
                 args.review_dir,
@@ -2531,16 +2714,7 @@ def main() -> int:
         for destination, output in outputs.items():
             if args.check:
                 existing = destination.read_text(encoding="utf-8") if destination.exists() else None
-                legacy_writing_labels = (
-                    destination == writing_path
-                    and existing is not None
-                    and isinstance(writing_audit, dict)
-                    and writing_audit.get("schema_version") == "0.4"
-                    and existing == render_current_writing_report(
-                        ledger, writing_audit, run, legacy_comment_labels=True,
-                    )
-                )
-                if existing != output and not legacy_writing_labels:
+                if existing != output:
                     raise ValueError(f"{destination} is not synchronized with canonical JSON state")
             else:
                 atomic_write_text(args.review_dir, destination.relative_to(args.review_dir), output)

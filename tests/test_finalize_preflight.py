@@ -769,7 +769,7 @@ class FailingStateTests(PreflightTestCase):
         errors = self.preflight(target)
         self.assertFalse(any("generate_fix_plan" in error or "depend" in error for error in errors), errors)
         plan = generate_fix_plan.render(target)
-        self.assertIn("- **Dependencies:** None remaining\n", plan)
+        self.assertNotIn("**Dependencies:**", plan)
         self.assertNotIn("LOGIC-05", plan)
 
 

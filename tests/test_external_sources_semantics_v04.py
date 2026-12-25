@@ -707,6 +707,7 @@ class ExternalSourcesSemanticsV04Tests(unittest.TestCase):
         self.second_source(
             payload, screening_scope="abstract", materiality="unresolved", disposition="unresolved",
         )
+        payload["sources"][-1]["support_records"] = []
         lines = REPORTS.contribution_comparison_lines(payload)
         self.assertTrue(lines[-1].startswith("Please check how the following works relate"), lines[-1])
         self.assertIn("could not be read", lines[-1])
@@ -744,6 +745,57 @@ class ExternalSourcesSemanticsV04Tests(unittest.TestCase):
                 self.assertIs(payload["sources"][0]["title"] in report, named)
         audit["candidate_screening"][0]["disposition"] = "excluded"
         self.assertEqual(REPORTS.contribution_comparison_lines(payload), [])
+
+    def unread_source(self, payload: dict, *, result: str = "Broadband lowers the output of small firms.") -> dict:
+        """Add a work of which only the abstract was read, with its result; return its screening."""
+        screening = self.second_source(
+            payload, screening_scope="abstract", materiality="unresolved", disposition="unresolved",
+        )
+        source = payload["sources"][-1]
+        source["support_records"] = [{
+            "id": "EXT-02-SUP-01", "proposition_kind": "reported_main_result", "support_state": "supported",
+            "access_scope": "abstract", "proposition": result, "snapshot_excerpt": result,
+        }]
+        return screening
+
+    def test_result_known_only_from_an_abstract_is_printed(self) -> None:
+        payload = valid_semantic_payload()
+        payload["frontier_audit"]["candidate_screening"][0]["recommended_change"] = "Cite it."
+        self.unread_source(payload)
+        report = "\n".join(REPORTS.contribution_comparison_lines(payload))
+        before, listed = report.split("The following results are known from the abstract only.", 1)
+        self.assertNotIn("A Second Study", before)
+        self.assertIn("A Second Study", listed)
+        self.assertIn("The abstract reports: “Broadband lowers the output of small firms.”", listed)
+        self.assertNotIn("Please check how", report)
+        # A result in the reviewer's words is not a quotation.
+        payload["sources"][-1]["support_records"][0]["snapshot_excerpt"] = "Output falls in small firms."
+        report = "\n".join(REPORTS.contribution_comparison_lines(payload))
+        self.assertIn("The abstract reports: Broadband lowers the output of small firms.", report)
+
+    def test_contradiction_known_only_from_an_abstract_stands_with_the_other_studies(self) -> None:
+        payload = valid_semantic_payload()
+        audit = payload["frontier_audit"]
+        audit["candidate_screening"][0]["recommended_change"] = "Cite it."
+        note = "This is known from the abstract only."
+        self.assertNotIn(note, "\n".join(REPORTS.contribution_comparison_lines(payload)))
+        self.unread_source(payload)["comparison_ids"] = ["LIT-CMP-02"]
+        audit["literature_comparisons"].append({
+            **copy.deepcopy(audit["literature_comparisons"][0]), "id": "LIT-CMP-02", "source_id": "EXT-02",
+            "relation_type": "contradictory_result",
+            "source_contribution": "The study finds that broadband lowers the output of small firms.",
+            "surviving_difference": "It studies another country.",
+        })
+        report = "\n".join(REPORTS.contribution_comparison_lines(payload))
+        self.assertIn(
+            "The study finds that broadband lowers the output of small firms. It studies another country. " + note, report,
+        )
+        self.assertEqual(report.count("A Second Study"), 1)
+        self.assertNotIn("Please", report)
+        self.assertEqual(report.count(note), 1)
+        # Without an abstract, the note would be untrue.
+        audit["candidate_screening"][-1]["screening_scope"] = "metadata_only"
+        self.assertNotIn(note, "\n".join(REPORTS.contribution_comparison_lines(payload)))
 
     def test_bounded_search_is_disclosed_beside_the_comparators(self) -> None:
         payload = valid_semantic_payload()

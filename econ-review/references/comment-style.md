@@ -26,11 +26,13 @@ The author never sees `findings.json`; the reports are generated from it. Write 
 |---|---|
 | Heading | section, exhibit and page of the displayed evidence, then `title`. Name one section in `locator.section`, also for a comparison, and list the other places in `related_locations` |
 | `Issue` | `issue` |
-| `Relevant text` | `content` of the evidence row named in `display_evidence_id` |
+| `Relevant text` | `content` of the evidence row named in `display_evidence_id`, then the `content` of a checked-absence row, without quotation marks |
 | `Concern` | `why_it_matters`, then `reader_effect`, then `evidence_boundary` only where it states a limit the comment has not stated; a later sentence that repeats the issue or an earlier sentence is left out |
 | `Suggestions` | `minimum_repair`, then the sentences of `fix.how` that add something new |
+| Revision plan, "Action" | `minimum_repair`; when `fix.how` adds steps, the plan names the comment that has them |
+| Revision plan, "Replace" and "Narrower claim" | `fix.patch`; `fix.claim_narrowing_alternative` |
 | Revision plan, "Done when" | `fix.resolved_when` |
-| Revision plan, "Payoff" | `fix.publishability` |
+| Revision plan, "Payoff", and the line under "Other major issues" | `fix.publishability`: one short sentence on what the repair achieves |
 
 `Concern` is therefore three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and a limit that changes what the author should do. `evidence_boundary` may not be empty, but the report leaves out a sentence that the comment already has. When no limit changes what to do, repeat there the sentence of `why_it_matters` that says what the evidence shows. A sentence written only to fill the field ends the comment on a concession.
 

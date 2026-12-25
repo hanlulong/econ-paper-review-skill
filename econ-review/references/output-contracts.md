@@ -258,18 +258,20 @@ Use this structure:
 ## Recommendation and main grounds
 [Only when the recommendation is Not assessed: two generated sentences that say whether the main claim is supported and whether the paper needs rewording, new analysis, a new solution, or more.]
 
-**Recommendation**: [Reject / Weak R&R / Strong R&R / Accept / Not assessed]
+**Recommendation**: [Reject / Weak R&R / Strong R&R / Accept / Not assessed, because no target journal was named]
 
 [Explain why the assessment follows, what is repairable, and what observable revision would change it.]
 
 ## Issues that could prevent publication
+[Generated: one line that says which issues need rewording, new analysis, new evidence, or another design.]
+
 ### 1. [Principal concern title]
 <!-- principal_concern_id: PC-01 -->
 <!-- linked_finding_ids: LOGIC-01 -->
-[State the claim, evidence delivered, exact gap, and decision consequence. The generator closes with what the repair takes, the upgrade condition, and "See Comments 1, 2 and 9." Keep stable links in hidden metadata.]
+[State the claim, evidence delivered, exact gap, and decision consequence. The generator closes with the upgrade condition, so write it as an instruction to the author, and "See Comments 1, 2 and 9." Keep stable links in hidden metadata.]
 
 ## Other major issues
-- **Comment 7: [title].** [The one-sentence issue, not the Concern.]
+- **Comment 7: [title].** [What the repair would achieve: `fix.publishability`, not the Issue or the Concern.]
 
 [Generated: first every posture-material finding not already grouped above, then every other critical or major comment, so the opening reaches all of them.]
 <!-- linked_finding_ids: LOGIC-02, EMP-01 -->
@@ -278,7 +280,7 @@ Use this structure:
 [State which links in the central claim-evidence-warrant chain are convincing, which remain provisional, and the smallest concrete changes that would make the argument persuasive.]
 
 ## Closest literature and key differences
-[Include only when verified public comparators materially affect contribution framing. State the bottom-line contribution judgment; explain what each distinct prior work does, the exact overlap, the meaningful difference, whether the manuscript's claim is convincing, and the minimum fair reframing. Mention each intellectual work once even when it bears on several claims or has several versions. The generator also names here any checked study that contradicts a claim and any work that could not be read.]
+[Include only when verified public comparators materially affect contribution framing. State the bottom-line contribution judgment; explain what each distinct prior work does, the meaningful difference, whether the manuscript's claim is convincing, and the minimum fair reframing. Mention each intellectual work once even when it bears on several claims or has several versions. The generator also names here any checked study that contradicts a claim and any work that could not be read.]
 
 ## Detailed Comments (N)
 
@@ -319,7 +321,7 @@ Set `N` to the actual number of surviving substance-channel comments, normally `
 **Status**: [Pending]
 ```
 
-The generator builds `{location}` from the section, exhibit, and page of the displayed evidence and leaves out an exhibit, numbered section, abstract, introduction, or conclusion that the title already names ("Table 1 reports a mean above the maximum").
+The generator builds `{location}` from the section, exhibit, and page of the displayed evidence. A missing section comes from the anchor or its coverage unit. The generator leaves out an exhibit, numbered section, abstract, introduction, or conclusion that the title already names ("Table 1 reports a mean above the maximum"), unless only a page would be left.
 
 Use the field meanings in [comment-style.md](comment-style.md). `Concern` diagnoses without repeating `Issue`; `Suggestions` starts with the minimum defensible repair and omits recommendation signposting. Keep `fix.what`, `fix.how`, and the full resolution condition distinct in `findings.json`. For critical and major findings, state the paper-specific consequence. `evidence_boundary` stays in the ledger: the generator adds it to `Concern`, and leaves out a closing contrast ("the paper establishes X; it does not establish Y") whose second half the comment already states. For an inherent data limit, say explicitly that the concern is claim scope rather than the data constraint and lead with a no-new-data repair.
 
@@ -397,27 +399,27 @@ Start with: “Objective: improve the paper for [venue/tier or intended audience
 Use:
 
 - **P0 — before submission:** every critical and every other essential issue, with all critical items first and then dependency ordered without crossing the severity boundary.
-- **P1 — strengthens the paper:** major correctable items ranked by payoff relative to effort.
+- **P1 — strengthens the paper:** major correctable items in order of importance.
 - **P2 — optional polish:** minor items only.
 
 Include every active detailed comment exactly once in P0, P1, or P2. No critical finding may depend on a lower-severity finding that would have to precede it; merge the shared root cause or raise the prerequisite, and never leave the dependency out. A long exhaustive review may therefore have a long fix plan. These are reviewer repair tiers. The author's separate P0/P1/P2 choices in Review Desk remain personal implementation priorities and never rewrite severity or `importance_rank`.
 
-Render the author action as a Markdown task checkbox while retaining a stable finding-ID heading for reconciliation. At the top, say that the author should work from P0 to P2 and that a later review compares each revision with its **Done when** condition. Keep Review Desk controls, disposition vocabulary, export filenames, and agent-handoff instructions in the reader landing page and viewer rather than repeating them in the revision plan or PDF. User priority is a planning override and never changes referee severity.
+Render the author action as a Markdown task checkbox while retaining a stable finding-ID heading for reconciliation. At the top, say in which order to work through the priority levels that occur, and that a later review compares each revision with its **Done when** condition. Keep Review Desk controls, disposition vocabulary, export filenames, and agent-handoff instructions in the reader landing page and viewer rather than repeating them in the revision plan or PDF. User priority is a planning override and never changes referee severity.
 
-The generator opens the plan with the critical and major items that are quick to fix (`minutes` or `hours`, no prerequisite, no new analysis), and the opening of `report.md` names them. The plan gives the steps and leaves the evidence and the reasons to the comment with the same number, but an author or agent must be able to act on it alone.
+The plan keeps this order strictly. It and the opening of `report.md` name the critical and major comments whose repair can change the results, which the author settles before rewording a number or a claim. Only the opening of `report.md` then names the major comments that are short to fix (`minutes` or `hours`, no prerequisite, no new analysis). The plan gives the main repair and leaves the evidence, the reasons, and the further steps to the comment with the same number. A line without a value is left out.
 
 For each item include:
 
 - finding ID;
 - `Where`: the displayed location and every readable entry of `related_locations`;
-- `Action`: `minimum_repair`, then `fix.how`. Write `fix.how` so that a reference such as "the first option" points into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
+- `Action`: `minimum_repair`, and the number of the comment that has the remaining steps when `fix.how` adds any. The comment prints `minimum_repair` and then `fix.how`, so a reference in `fix.how` such as "the first option" must point into `minimum_repair`. `fix.what` is printed only when `minimum_repair` is empty, so it must not hold an instruction that the other two lack;
 - `Replace`: the exact wording from `fix.patch`, unless the action or the copyedit inventory already gives it. Keep `fix.patch` null when the right wording depends on a result that is not known yet;
-- `Claim`: whether the repair narrows the claim, and `fix.claim_narrowing_alternative` as the narrower wording;
+- `Narrower claim`: `fix.claim_narrowing_alternative`, what the paper could claim instead;
 - prerequisite items, following the computation: a repair that reports results of a new solution or estimate depends on the item that changes it. An error that can be corrected now has no prerequisite, even if later analysis may change the number again; say so in `fix.how`;
 - estimated effort (`minutes`, `hours`, `days`, `weeks`, `new-data`, or `not-estimable`);
 - decisive completion evidence;
 - objection preempted and publishability payoff;
-- whether the current design can support the fix.
+- `Feasibility`, only when the present design cannot support the full repair.
 
 Render `Done when` from the finding's own `fix.resolved_when` and `Payoff` from `fix.publishability`. Reject migration boilerplate such as `ID closes when...`, `The revised paper implements this repair...`, or `Closing ID removes the submission risk...`; do not reconstruct either field from the action, issue, or severity at presentation time.
 
@@ -446,7 +448,7 @@ Do not convert an unfixable issue into a long task list. State the portfolio cho
 - `evidence/coverage.md` (generated): rendering of source units, source-inventory closure, the activated-burden audit, applicable audit dimensions, saturation rounds, and bounded areas.
 - `evidence/coverage.json`: schema-valid source/anchor-bound units, an exact audit row for every activated burden, extensible descriptive lens tags, applicable structured dimensions, finding mappings, and saturation-loop state. `second_sweep.rounds` retains every complete sweep, its candidate pass, coverage units, and new retained findings; `saturation_reached` is true only when the final round covers every non-excluded unit and active burden and adds none. The three `second_sweep` counts cover only the candidates that the saturation passes raised. Current full reviews also partition every syntax-derived Markdown/LaTeX heading or environment and every authenticated PDF page, block, table, figure, and equation in `source_inventory`; covered objects map to source-bound units and covered PDF tables/figures map reciprocally to rendered-audit rows. Duplicate, false-positive, bounded, and non-substantive outline exclusions are explicit object decisions, never silent omissions. A source-wide scope anchor can support checked absence but cannot certify granular coverage. Every internal source and anchor is covered; a code-range anchor requires a typed code unit. Supplied code, a supplied data dictionary, or a supplied-code capability state (`not_permitted`, `static_only`, or `executed`) activates a reproducibility or computational-validity burden whose audit covers all units derived from those materials. This exhaustive artifact is full-mode only; quick mode records the trigger and active burden without claiming full unit coverage. Family and branch tags are routing metadata only; activated burdens control scope.
 - `evidence/sources.md` (generated): rendering of the external-source ledger, including actual queries, verified records, supported propositions, access dates, closest-paper comparisons, and structured boundaries.
-- `evidence/verification.md` (generated): pass/fail matrix from `evidence/verification.json`.
+- `evidence/verification.md` (generated): pass/fail matrix from `evidence/verification.json`, and the search behind each finding of an omission.
 - `finalization.json`: v0.4 receipt listing the exact version/mode/source gate set and hashes of every finalized canonical/generated artifact, including `paper-review.pdf`. It is produced only by the fail-closed finalizer, after per-file atomic replacement and ordinary-failure rollback; it does not assert filesystem-wide multi-file atomicity. Current full receipts use schema v0.3 and include `structured_audit_v02` plus `burden_coverage_v02`; current quick receipts use schema v0.2 and include neither. Immutable schema-v0.1 and schema-v0.2 receipts retain only their original guarantees.
 
 Any claimed numerical mismatch must link to an auditable recomputation input/output (use `scripts/stat_recompute.py` for its supported identities) and the exact manuscript locator. Hand arithmetic is not verification, and an `unresolved` result is not a mismatch. Conditional inference findings must record which reconstructed fact activated the check; absence of an irrelevant conventional diagnostic is not a finding.
