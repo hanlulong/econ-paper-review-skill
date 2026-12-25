@@ -1215,7 +1215,57 @@ def _literature_group_key(source: dict[str, Any], family_id: str | None) -> str:
     return f"source:{source.get('id')}"
 
 
-def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> list[str]:
+def open_literature_lines(
+    screenings: list[Any],
+    sources: dict[str, dict[str, Any]],
+    family_by_source: dict[str, str],
+    preferred_by_family: dict[str, str],
+    shown: set[str],
+) -> list[str]:
+    """Name the works whose bearing on the paper this review could not settle."""
+    unread: dict[str, str] = {}
+    unsettled: dict[str, str] = {}
+    for screening in screenings:
+        if not isinstance(screening, dict) or "unresolved" not in {
+            screening.get("materiality"), screening.get("disposition"),
+        }:
+            continue
+        source = sources.get(screening.get("source_id"))
+        if source is None:
+            continue
+        family_id = family_by_source.get(str(source.get("id")))
+        key = _literature_group_key(source, family_id)
+        if key in shown:
+            continue
+        group = unsettled if screening.get("screening_scope") == "full_text" else unread
+        group.setdefault(
+            key, _source_citation(sources.get(preferred_by_family.get(family_id or "")) or source),
+        )
+    lines: list[str] = []
+    for lead, works in (
+        (
+            "Please check how the following works relate to this paper, because their full text "
+            "could not be read for this review:",
+            list(unread.values()),
+        ),
+        (
+            "This review could not settle how the following works relate to this paper, so "
+            "please check them:",
+            [work for key, work in unsettled.items() if key not in unread],
+        ),
+    ):
+        if works and lines:
+            lines.append("")
+        if len(works) > 2:
+            lines.extend([lead, "", *(f"- {work}" for work in works)])
+        elif works:
+            lines.append(f"{lead} {'; '.join(works)}.")
+    return lines
+
+
+def contribution_comparison_lines(
+    external_sources: dict[str, Any] | None, *, material_only: bool = False,
+) -> list[str]:
     """Project verified literature evidence into one author-facing synthesis.
 
     Search confidentiality governs outbound queries; it does not require the
@@ -1224,6 +1274,11 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
     while this projection cites each intellectual work once. Inconclusive or
     background rows remain in supporting evidence rather than being promoted
     into affirmative author-facing claims.
+
+    Two kinds of result are never left there. A checked study that contradicts
+    a claim is shown even when it is only adjacent, and works that could not be
+    read are named so that the author can check them. ``material_only`` gives
+    the narrower projection of releases before 0.4.0.
     """
     if not isinstance(external_sources, dict) or external_sources.get("schema_version") != "0.4":
         return []
@@ -1259,6 +1314,11 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
     # work materially changes priority, credit, contribution, or
     # interpretation.  This join keeps adjacent/background comparisons in the
     # audit trail without promoting them into the referee report.
+    contradicting_ids = {
+        row.get("id") for row in raw_comparisons
+        if isinstance(row, dict) and row.get("relation_type") == "contradictory_result"
+        and isinstance(row.get("id"), str)
+    }
     eligible_comparison_ids: set[str] = set()
     for index, screening in enumerate(raw_screenings):
         if not isinstance(screening, dict):
@@ -1279,6 +1339,10 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
                 for comparison_id in comparison_ids
                 if isinstance(comparison_id, str)
             )
+        elif not material_only and screening.get("disposition") not in {
+            "excluded", "version_duplicate", "unresolved",
+        }:
+            eligible_comparison_ids.update(contradicting_ids.intersection(comparison_ids))
 
     grouped: dict[str, dict[str, Any]] = {}
     projected_comparison_ids: set[str] = set()
@@ -1324,8 +1388,11 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
             group["source_ids"].append(source_id)
         group["comparisons"].append((index, comparison))
 
+    open_lines = [] if material_only else open_literature_lines(
+        raw_screenings, by_id, family_by_source, preferred_by_family, set(grouped),
+    )
     if not grouped:
-        return []
+        return open_lines
 
     claim_by_id: dict[str, dict[str, Any]] = {}
     for index, claim in enumerate(raw_claims):
@@ -1439,6 +1506,10 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
                 "",
                 *(f"- {recommendation}" for recommendation in recommendations),
             ])
+    if not open_lines and not material_only and audit.get("status") == "bounded":
+        open_lines = ["The search for related work was limited, so a closer study may exist."]
+    if open_lines:
+        lines.extend(["", *open_lines] if lines[-1] else open_lines)
     return lines
 
 

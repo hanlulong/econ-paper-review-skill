@@ -684,6 +684,104 @@ class ExternalSourcesSemanticsV04Tests(unittest.TestCase):
         )
         self.assertEqual(errors + semantic_errors(payload), [])
 
+    def second_source(self, payload: dict, **screening_fields: object) -> dict:
+        """Add another work, screened for the same claim, and return its screening."""
+        source = copy.deepcopy(payload["sources"][0])
+        source.update({"id": "EXT-02", "title": "A Second Study", "stable_id": "doi:10.1000/second"})
+        source["bibliographic_metadata"]["work_family_id"] = "WORK-02"
+        source["bibliographic_metadata"]["identifiers"] = [{"scheme": "doi", "value": "10.1000/second"}]
+        payload["sources"].append(source)
+        screening = copy.deepcopy(payload["frontier_audit"]["candidate_screening"][0])
+        screening.update({
+            "id": "LIT-SCR-02", "source_id": "EXT-02", "comparison_ids": [],
+            "recommended_change": None, **screening_fields,
+        })
+        payload["frontier_audit"]["candidate_screening"].append(screening)
+        return screening
+
+    def test_report_names_works_that_could_not_be_read(self) -> None:
+        payload = valid_semantic_payload()
+        payload["frontier_audit"]["candidate_screening"][0]["recommended_change"] = "Cite it."
+        without = "\n".join(REPORTS.contribution_comparison_lines(payload))
+        self.assertNotIn("Please check", without)
+        self.second_source(
+            payload, screening_scope="abstract", materiality="unresolved", disposition="unresolved",
+        )
+        lines = REPORTS.contribution_comparison_lines(payload)
+        self.assertTrue(lines[-1].startswith("Please check how the following works relate"), lines[-1])
+        self.assertIn("could not be read", lines[-1])
+        self.assertIn("A Second Study", lines[-1])
+
+        # Without a close comparator, the section holds only this request.
+        audit = payload["frontier_audit"]
+        audit["literature_comparisons"] = []
+        audit["candidate_screening"] = audit["candidate_screening"][1:]
+        lines = REPORTS.contribution_comparison_lines(payload)
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(REPORTS.contribution_comparison_lines(payload, material_only=True), [])
+        report = (
+            "## Is the argument convincing?\n\nYes.\n\n"
+            f"## Closest literature and key differences\n\n{lines[0]}\n\n## Detailed Comments (1)\n"
+        )
+        errors: list[str] = []
+        REVIEW_VALIDATOR.validate_literature_report_section(report, payload, errors)
+        # Reports finalized before 0.4.0 have no such section and stay valid.
+        older = "## Is the argument convincing?\n\nYes.\n\n## Detailed Comments (1)\n"
+        REVIEW_VALIDATOR.validate_literature_report_section(older, payload, errors)
+        self.assertEqual(errors, [])
+
+    def test_report_names_a_contradicting_study_that_is_only_adjacent(self) -> None:
+        payload = valid_semantic_payload()
+        audit = payload["frontier_audit"]
+        audit["candidate_screening"][0].update({
+            "materiality": "adjacent", "disposition": "background", "recommended_change": None,
+        })
+        comparison = audit["literature_comparisons"][0]
+        for relation, named in (("adjacent_contribution", False), ("contradictory_result", True)):
+            with self.subTest(relation=relation):
+                comparison["relation_type"] = relation
+                report = "\n".join(REPORTS.contribution_comparison_lines(payload))
+                self.assertIs(payload["sources"][0]["title"] in report, named)
+        audit["candidate_screening"][0]["disposition"] = "excluded"
+        self.assertEqual(REPORTS.contribution_comparison_lines(payload), [])
+
+    def test_bounded_search_is_disclosed_beside_the_comparators(self) -> None:
+        payload = valid_semantic_payload()
+        payload["frontier_audit"]["candidate_screening"][0]["recommended_change"] = "Cite it."
+        self.assertNotIn("search for related work", REPORTS.contribution_comparison_lines(payload)[-1])
+        payload["frontier_audit"]["status"] = "bounded"
+        self.assertEqual(
+            REPORTS.contribution_comparison_lines(payload)[-1],
+            "The search for related work was limited, so a closer study may exist.",
+        )
+
+    def test_checked_citation_does_not_vanish_without_a_comment(self) -> None:
+        def complaints(**changes: object) -> list[str]:
+            payload = valid_semantic_payload()
+            audit = payload["frontier_audit"]
+            claim, screening = audit["claim_assessments"][0], audit["candidate_screening"][0]
+            claim.update({
+                "claim_type": "citation_support", "assessment": "bounded", "finding_ids": [],
+            })
+            for row in (claim, screening):
+                row.update({key: value for key, value in changes.items() if key in row})
+            errors: list[str] = []
+            REVIEW_VALIDATOR.validate_checked_citations_are_reported(payload, errors)
+            return errors
+
+        self.assertEqual(len(complaints(screening_scope="abstract")), 1)
+        self.assertIn("minor comment", complaints(screening_scope="abstract")[0])
+        for changes in (
+            {"finding_ids": ["LIT-01"]},
+            {"assessment": "supported"},
+            {"claim_type": "novelty"},
+            # The report names an unresolved work, and an unread one proves nothing.
+            {"screening_scope": "abstract", "disposition": "unresolved"},
+            {"screening_scope": "metadata_only"},
+        ):
+            with self.subTest(changes=changes):
+                self.assertEqual(complaints(**changes), [])
+
     def test_recent_frontier_route_error_names_the_accepted_routes(self) -> None:
         payload = valid_semantic_payload()
         audit = payload["frontier_audit"]

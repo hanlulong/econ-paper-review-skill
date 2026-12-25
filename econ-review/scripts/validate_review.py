@@ -1866,10 +1866,11 @@ def validate_finding(item: Any, index: int, errors: list[str]) -> str | None:
     return finding_id
 
 
-def predates_absence_probe(review_dir: Path, run: dict[str, Any]) -> bool:
+def finalized_before_0_4(review_dir: Path, run: dict[str, Any]) -> bool:
     """Whether a release before 0.4.0 finalized this package.
 
-    Those packages could not record a search, so they stay valid without one.
+    Those packages could not record an absence search or follow the other rules
+    that 0.4.0 added, so they stay valid without them.
     A working copy of a package may lack the receipt, so the PDF, which only
     finalization writes, also counts as a sign that it was finalized.
     """
@@ -1957,6 +1958,46 @@ def validate_absence_probes(
             )
 
 
+def validate_checked_citations_are_reported(external: Any, errors: list[str]) -> None:
+    """Stop a checked citation from ending in the ledger without the author hearing of it.
+
+    A cited work that was read, and that does not simply support the sentence
+    citing it, needs a comment. A work that could not be read is marked
+    unresolved, and the report then names it.
+    """
+    audit = external.get("frontier_audit") if isinstance(external, dict) else None
+    if not isinstance(audit, dict) or external.get("schema_version") != "0.4":
+        return
+
+    def rows(value: Any) -> list[dict[str, Any]]:
+        return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+    screenings = rows(audit.get("candidate_screening"))
+    for claim in rows(audit.get("claim_assessments")):
+        if (
+            claim.get("claim_type") not in {"attribution", "citation_support"}
+            or claim.get("assessment") not in {"bounded", "supported_if_narrowed"}
+            or claim.get("finding_ids")
+        ):
+            continue
+        about_claim = [
+            row for row in screenings
+            if isinstance(row.get("claim_ids"), list) and claim.get("id") in row["claim_ids"]
+        ]
+        if any(
+            "unresolved" in (row.get("materiality"), row.get("disposition")) for row in about_claim
+        ):
+            continue
+        if any(row.get("screening_scope") in {"abstract", "full_text"} for row in about_claim):
+            errors.append(
+                f"literature claim {claim.get('id')} checks a citation that the source does not "
+                "simply support, but no comment tells the author. Add at least a minor comment that "
+                "says only what was checked and link it in finding_ids. If the source could not be "
+                "read far enough to tell, mark its candidate screening unresolved instead, and the "
+                "report will name it"
+            )
+
+
 def check_required_sections(
     text: str,
     file_label: str,
@@ -1984,8 +2025,10 @@ def validate_literature_report_section(
 
     Canonical evidence remains claim-specific, while the deterministic report
     projection groups versions of the same intellectual work.  The section is
-    therefore present exactly when that projection has at least one supported,
-    material comparison; a decorative or manually invented section fails.
+    therefore required when that projection has at least one supported, material
+    comparison. It may also hold only a contradicting study or the works that
+    could not be read; reports written before 0.4.0 left those out, so their
+    absence is not an error. A decorative or manually invented section fails.
     """
 
     if LEGACY_LITERATURE_REPORT_HEADING.search(report):
@@ -1995,7 +2038,7 @@ def validate_literature_report_section(
         )
 
     try:
-        expected = bool(contribution_comparison_lines(external_sources))
+        required = bool(contribution_comparison_lines(external_sources, material_only=True))
     except (TypeError, ValueError) as exc:
         errors.append(f"cannot project the author-facing literature comparison: {exc}")
         return
@@ -2005,13 +2048,20 @@ def validate_literature_report_section(
         report,
         re.MULTILINE,
     ))
-    if not expected:
-        if heading_matches:
+    if not required:
+        if not heading_matches:
+            return
+        try:
+            permitted = bool(contribution_comparison_lines(external_sources))
+        except (TypeError, ValueError) as exc:
+            errors.append(f"cannot project the author-facing literature comparison: {exc}")
+            return
+        if not permitted:
             errors.append(
                 f"report.md must omit '{LITERATURE_REPORT_HEADING}' when no supported "
                 "material literature comparison can be projected"
             )
-        return
+            return
 
     if len(heading_matches) != 1:
         errors.append(
@@ -3501,14 +3551,15 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
         required_current=v4 and strict_v4_audits,
     )
     validate_quick_exhibit_boundaries(review_dir, run, errors)
-    # A finalized package passed this check in its own preflight and its receipt
-    # protects the result, so a later search rule never reopens it.
-    if (
+    # A finalized package passed these checks in its own preflight and its receipt
+    # protects the result, so a later rule never reopens it.
+    apply_0_4_rules = (
         v4
         and completion_requested
         and (strict_complete or not finalization_path_for_contract.exists())
-        and not predates_absence_probe(review_dir, run)
-    ):
+        and not finalized_before_0_4(review_dir, run)
+    )
+    if apply_0_4_rules:
         validate_absence_probes(review_dir, active, errors)
     if run.get("prior_round") is not None:
         errors.extend(validate_round_reconciliation(review_dir, run, ledger))
@@ -4773,6 +4824,8 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                     errors.append(
                         "v0.4 full review requires evidence/external-sources.json schema_version 0.4"
                     )
+            if apply_0_4_rules:
+                validate_checked_citations_are_reported(structured_sources, errors)
             readable_sources = review_dir / "evidence" / "sources.md"
             if (
                 strict_v4_audits

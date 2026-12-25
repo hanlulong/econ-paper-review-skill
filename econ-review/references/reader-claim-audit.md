@@ -35,6 +35,8 @@ Trace every headline claim through the abstract, introduction, methods or model,
 - causal, descriptive, mechanism, welfare, policy, robustness, or contribution status;
 - qualifiers, maintained assumptions, and scope limitations.
 
+Split a compound claim at “and,” “but,” or “while,” and test each half against the exhibit it cites. “Employment differs across sectors, but wages do not” makes two claims, and either or both can be wrong.
+
 A later summary may be shorter, but it may not silently strengthen the claim, change the object, broaden the population, suppress a reversal, or drop a load-bearing qualifier. Merge repeated wording problems when one claim-level repair resolves them; keep distinct contradictions when they require different factual corrections.
 
 ## 3. Build the terminology and variable map

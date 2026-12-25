@@ -83,6 +83,8 @@ For broad contribution, novelty, priority, coverage, contradiction, or replicati
 
 File each query family under the route it really followed, because closure checks the route. `recent_frontier_coverage` accepts only query logs from families whose `discovery_route` is `recent_working_papers`, `recent_journals_or_books`, or `survey_or_handbook`. Backward and forward chaining accept only `backward_citation_chain` and `forward_citation_chain`.
 
+Literature services limit how fast they can be queried. When a query fails or is refused for its rate, wait and try again, at most three times and with a longer pause each time (use the pause the service asks for, if it gives one). Then try another service. Log a query that never succeeded as its own row, with an empty `result_source_ids` and a note that gives the error and the number of attempts. A failed query is not an empty result: it never counts toward a zero-yield round. If every query in a family failed, set the family to `inaccessible` with a boundary.
+
 No particular database or API is mandatory. Route searches according to access and field coverage, then verify substantive claims in the primary paper:
 
 - [EconLit](https://www.aeaweb.org/econlit/) for economics-indexed discovery and subject classification;
@@ -248,6 +250,12 @@ Report a literature concern only after the relevant manuscript claim, external p
 - **Concern** explains the exact overlap, why it affects novelty, credit, or interpretation, and what contribution remains.
 - **Suggestions** gives the minimum proportionate repair: narrow a sentence, correct an attribution, add and place a comparison, explain a difference, or resolve an uncertain version. Separate required corrections from optional context.
 - **Status** appears last.
+
+A result you checked must reach the author:
+
+- If the paper leans on a citation and the source turns out to be about something else, write at least a minor comment that says only what you checked. For example: “The abstract of this article is about multinational firms and does not mention how early small firms adopt technology. Please cite a study that measures adoption by firm size.” Do not leave the claim `bounded` with no comment.
+- Record a study that points the other way on a central claim as a `contradictory_result`. The report then names it and prints its `source_contribution`, `overlap`, and `surviving_difference`, so write them for the author.
+- The report also names every candidate left `unresolved` and asks the author to check it. Use that state for works that could matter, not for every search result you did not open.
 
 Name the paper wherever its result is used, in every comment and not only in the literature section. “Recent theoretical work” tells the author nothing they can check.
 
