@@ -125,6 +125,7 @@ class DesignLensTests(unittest.TestCase):
         ):
             with self.subTest(phrase):
                 self.assertIn(phrase, advice)
+        self.assertIn("The check assumes independent observations", text)
 
 
 if __name__ == "__main__":
