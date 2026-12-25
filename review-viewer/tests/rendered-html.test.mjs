@@ -158,7 +158,8 @@ test("ships the evidence-first interaction model", async () => {
   assert.match(markdownRenderer, /remarkMath/);
   assert.match(markdownRenderer, /rehypeKatex/);
   assert.match(markdownRenderer, /skipHtml/);
-  assert.match(workspace, /blocked-report-image/);
+  // Every Markdown surface, not only reports, gets the safe link and image handlers.
+  assert.match(markdownRenderer, /a: \(\{ href, children \}\) => <SafeMarkdownLink[\s\S]*img: [\s\S]*\.\.\.components/);
   assert.doesNotMatch(workspace, /<span>Possible fix<\/span>/);
   assert.match(workspace, /report\.md/);
   assert.match(workspace, /editing-comments\.md/);

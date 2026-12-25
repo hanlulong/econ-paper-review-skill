@@ -194,6 +194,7 @@
     "review-viewer/lib/review-text-evidence-presentation.ts",
     "review-viewer/lib/review-view-state.ts",
     "review-viewer/lib/revision-plan.ts",
+    "review-viewer/lib/safe-markdown-elements.ts",
     "review-viewer/lib/strict-json.ts",
     "review-viewer/licenses/KATEX-FONTS-OFL-1.1.txt",
     "review-viewer/licenses/remark-math-MIT.txt",

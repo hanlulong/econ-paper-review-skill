@@ -29,10 +29,10 @@ import {
   discoverReviewDocuments,
   REVIEW_DOCUMENT_GROUP_LABELS,
   resolveReviewDocumentLink,
-  safeExternalReviewDocumentHref,
   validateReviewDocumentManifest,
   type ReviewDocument,
 } from "../lib/review-documents";
+import { SafeMarkdownLink } from "../lib/safe-markdown-elements";
 import { parseStrictJson } from "../lib/strict-json";
 import {
   matchReferencedImagePaths,
@@ -2335,7 +2335,6 @@ export function ReviewWorkspace() {
   const activeReport = activeDocument?.content || "";
   const refereeReport = documents.find((document) => document.path === "report.md");
   const reportComponentsFor = (sourceDocument: ReviewDocument | undefined): MarkdownComponents => ({
-    img: ({ alt }) => <span className="blocked-report-image">[Image omitted from report view{alt ? `: ${alt}` : ""}]</span>,
     a: ({ children, href }) => {
       if (href?.startsWith("#finding=")) {
         const target = findings.find((finding) => finding.id === decodeURIComponent(href.slice("#finding=".length)));
@@ -2361,10 +2360,7 @@ export function ReviewWorkspace() {
           }
         }}>{children}</button>;
       }
-      const external = safeExternalReviewDocumentHref(href);
-      return external
-        ? <a href={external} target="_blank" rel="noopener noreferrer">{children}<span className="visually-hidden"> (opens in a new tab)</span></a>
-        : <span className="blocked-report-link" title="This link is not a declared review document or an HTTP(S) destination">{children}</span>;
+      return <SafeMarkdownLink href={href}>{children}</SafeMarkdownLink>;
     },
     code: ({ children }) => {
       const token = String(children).trim();
