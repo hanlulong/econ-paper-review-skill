@@ -19,6 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_DIR = ROOT / "econ-review" / "scripts"
 sys.path.insert(0, str(SCRIPT_DIR))
+import generate_reports as REPORTS  # noqa: E402
+import generate_sources as SOURCES  # noqa: E402
 import trust_spine as TRUST  # noqa: E402
 import validate_review as REVIEW_VALIDATOR  # noqa: E402
 
@@ -550,6 +552,159 @@ class ExternalSourcesSemanticsV04Tests(unittest.TestCase):
         self.assertTrue(
             has_error(errors, "LIT-SCR-01", "resolved", "chronology"), errors
         )
+
+    def set_first_public(self, payload: dict, value: str, precision: str | None) -> None:
+        """Date the only source and its work family, and keep its support bound."""
+        source = payload["sources"][0]
+        metadata = source["bibliographic_metadata"]
+        metadata["first_public_date"] = value
+        if precision is not None:
+            metadata["first_public_date_precision"] = precision
+            metadata["field_support_record_ids"]["first_public_date_precision"] = (
+                metadata["field_support_record_ids"]["first_public_date"]
+            )
+        payload["frontier_audit"]["work_families"][0]["first_public_date"] = value
+        support_id = metadata["field_support_record_ids"]["first_public_date"]
+        projection = json.dumps(
+            TRUST.external_metadata_projection(source),
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        )
+        for record in source["support_records"]:
+            if record["id"] == support_id:
+                old = record["proposition"]
+                record["proposition"] = record["snapshot_excerpt"] = projection
+                source["supported_propositions"] = [
+                    projection if row == old else row
+                    for row in source["supported_propositions"]
+                ]
+
+    def test_month_only_working_paper_can_be_material_prior_work(self) -> None:
+        payload = valid_semantic_payload()
+        self.set_first_public(payload, "2018-09-01", "month")
+        screening = payload["frontier_audit"]["candidate_screening"][0]
+        self.assertEqual(screening["materiality"], "material")
+        self.assertEqual(screening["temporal_relation"], "predates_cutoff")
+        schema_errors: list[str] = []
+        REVIEW_VALIDATOR.validate_schema(
+            payload, "external-sources.schema.json", "external-sources.json", schema_errors
+        )
+        self.assertEqual(schema_errors, [])
+        self.assertEqual(semantic_errors(payload), [])
+        screening["recommended_change"] = "Compare the result with this paper in the introduction."
+        report = "\n".join(REPORTS.contribution_comparison_lines(payload))
+        self.assertIn(payload["sources"][0]["title"], report)
+        # The audit shows the known month, never the placeholder day.
+        audit = SOURCES.render(payload)
+        self.assertEqual(audit.count("| 2018-09 |"), 2)
+        self.assertNotIn("| 2018-09-01 |", audit)
+
+    def test_month_containing_the_cutoff_is_neither_before_nor_after_it(self) -> None:
+        payload = valid_semantic_payload()
+        cutoff = payload["frontier_audit"]["manuscript_literature_cutoff"]["date"]
+        month = cutoff[:7] + "-01"
+        self.set_first_public(payload, month, "month")
+        self.assertTrue(any(
+            "known only to the month" in error and "contemporaneous" in error
+            for error in semantic_errors(payload)
+        ))
+        screening = payload["frontier_audit"]["candidate_screening"][0]
+        screening["temporal_relation"] = "contemporaneous"
+        self.assertFalse(any("cutoff" in error and "LIT-SCR" in error
+                             and "material prior work" not in error
+                             for error in semantic_errors(payload)))
+
+    def test_month_date_is_stored_as_the_first_day_and_bound_to_its_support(self) -> None:
+        payload = valid_semantic_payload()
+        self.set_first_public(payload, "2018-09-10", "month")
+        self.assertTrue(any(
+            "store the first day of that period, 2018-09-01" in error
+            for error in semantic_errors(payload)
+        ))
+        payload = valid_semantic_payload()
+        self.set_first_public(payload, "2018-09-01", "month")
+        payload["sources"][0]["bibliographic_metadata"]["first_public_date_precision"] = "year"
+        self.assertTrue(any(
+            "first_public_date_precision does not match" in error
+            for error in semantic_errors(payload)
+        ))
+
+    def test_same_month_publication_is_not_earlier_than_first_public_date(self) -> None:
+        self.assertEqual(
+            TRUST.date_period("2018-09-01", "month"),
+            (date(2018, 9, 1), date(2018, 9, 30)),
+        )
+        payload = valid_semantic_payload()
+        metadata = payload["sources"][0]["bibliographic_metadata"]
+        metadata["publication_date"] = "2018-09-01"
+        metadata["publication_date_precision"] = "month"
+        metadata["field_support_record_ids"]["publication_date_precision"] = (
+            metadata["field_support_record_ids"]["publication_date"]
+        )
+        self.set_first_public(payload, "2018-09-10", None)
+        self.assertEqual(semantic_errors(payload), [])
+
+    def test_abstract_only_message_describes_a_route_that_passes(self) -> None:
+        payload = context_only_payload()
+        audit = payload["frontier_audit"]
+        screening = audit["candidate_screening"][0]
+        screening.update({
+            "screening_scope": "abstract", "materiality": "material",
+            "materiality_effect": "narrows_contribution",
+            "disposition": "material_prior_work",
+        })
+        message = next(
+            error for error in semantic_errors(payload)
+            if "requires full-text screening" in error
+        )
+        for step in (
+            "materiality and disposition 'unresolved'", "citation_status 'unknown'",
+            "['resolve_access']", "search_closure.unresolved_candidate_ids", "'bounded'",
+        ):
+            self.assertIn(step, message)
+
+        boundary = {
+            "reason": "source_access_incomplete",
+            "affected_scope": "One close paper",
+            "impact": "Its overlap with the contribution cannot be judged.",
+            "completion_condition": "Read the full text.",
+        }
+        screening.update({
+            "materiality": "unresolved", "materiality_effect": "unresolved",
+            "disposition": "unresolved", "citation_status": "unknown",
+            "recommended_actions": ["resolve_access"],
+        })
+        audit["search_closure"].update({
+            "status": "bounded", "boundary": boundary,
+            "unresolved_candidate_ids": [screening["id"]],
+        })
+        audit.update({"status": "bounded", "boundary": boundary})
+        errors: list[str] = []
+        REVIEW_VALIDATOR.validate_schema(
+            payload, "external-sources.schema.json", "external-sources.json", errors
+        )
+        self.assertEqual(errors + semantic_errors(payload), [])
+
+    def test_recent_frontier_route_error_names_the_accepted_routes(self) -> None:
+        payload = valid_semantic_payload()
+        audit = payload["frontier_audit"]
+        wrong = next(
+            log["id"]
+            for family in audit["query_families"]
+            if family["discovery_route"] not in TRUST.RECENT_FRONTIER_ROUTES
+            for log in family["query_logs"]
+        )
+        audit["search_closure"]["recent_frontier_coverage"]["query_log_ids"] = [wrong]
+        message = next(
+            error for error in semantic_errors(payload)
+            if "recent-frontier coverage uses query logs" in error
+        )
+        for route in TRUST.RECENT_FRONTIER_ROUTES:
+            self.assertIn(route, message)
+        reference = (ROOT / "econ-review" / "references" / "literature-frontier.md").read_text(
+            encoding="utf-8"
+        )
+        for route in TRUST.RECENT_FRONTIER_ROUTES:
+            self.assertIn(f"`{route}`", reference)
 
     def test_doi_aliases_normalize_to_one_identifier(self) -> None:
         self.assertEqual(
