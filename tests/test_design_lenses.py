@@ -70,6 +70,8 @@ class DesignLensTests(unittest.TestCase):
             "LP-08": ("covariances across horizons",),
             # A leave-two-out value below 1/N has no guarantee below 1/N.
             "SC-05": ("still 1/N",),
+            # Parallel changes do not justify a cross-section in levels.
+            "SS-03": ("With levels alone",),
             # Clustering matters when villages were sampled and effects differ across them.
             "RCT-02": ("if the villages were themselves sampled",),
             # Few papers name compliers, but most effects can differ across people.
@@ -90,7 +92,10 @@ class DesignLensTests(unittest.TestCase):
             "LP-07": ("Leaving the main outcome unrestricted is not a defect",),
             "LP-08": ("clearly labelled 68 percent band is not a finding", "so do not assume the direction"),
             "SC-05": ("ask for that wording, not for another test",),
-            "SS-02": ("unless the shocks average zero",),
+            # A realized average of zero can hide opposite period means.
+            "SS-02": ("unless the expected shock is zero in every period", "With few, randomization inference can work"),
+            # A conviction that lengthens the case moves processing time with exclusion intact.
+            "EX-04": ("raise it as a question",),
         }
         for group in (finds, spares):
             for name, phrases in group.items():
