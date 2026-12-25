@@ -310,7 +310,7 @@ test("ships the evidence-first interaction model", async () => {
   assert.match(css, /\.document-pane\s*\{[^}]*display:\s*none/);
   assert.match(css, /outline:\s*3px solid #0b6b63/);
   assert.match(css, /\.topbar\s*\{[^}]*height:\s*56px/);
-  assert.match(css, /\.topbar\s*\{[^}]*grid-template-columns:\s*auto minmax\(180px, 420px\) minmax\(0, 1fr\) auto/);
+  assert.match(css, /\.topbar\s*\{[^}]*grid-template-columns:\s*auto minmax\(180px, 420px\) minmax\(max-content, 1fr\) auto/);
   assert.match(css, /\.header-review-picker select\s*\{[^}]*max-width:\s*420px/);
   assert.match(css, /\.compact-evidence-block\s*\{\s*display:\s*grid/);
   assert.match(css, /\.filter-popover/);
