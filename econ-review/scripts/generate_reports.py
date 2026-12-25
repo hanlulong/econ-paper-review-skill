@@ -56,11 +56,16 @@ PDF_PAGE_LOCATOR = re.compile(
 # Canonical source locators deliberately retain exact ingestion provenance.
 # These tokens are useful to validators and later review rounds, but are not
 # meaningful author-facing locations.
+# "Household block: equations" and "block = 4 quarters" are ordinary economics, so
+# a bare "block:" counts only before a value that looks like an ingestion ID. In
+# "exogenous block: AR1 processes", AR1 does not.
+_BLOCK_ID_VALUE = r"(?-i:[A-Z]{2,}[A-Z0-9-]*[0-9]{3})"
 AUDIT_LOCATOR_TOKEN = re.compile(
     r"(?:"
     r"\b(?:SRC-[0-9]{2,}(?:-PDF-B[0-9]{4,})?|ANC-[0-9]{2,}|PDF-B[0-9]{4,})\b"
     r"|\bbbox\b"
-    r"|\b(?:block|block_id|anchor_id|source_id)\s*[:=]\s*\S+"
+    rf"|\bblock\s*[:=]\s*(?:{_BLOCK_ID_VALUE}|[0-9]+\b)"
+    r"|\b(?:block_id|anchor_id|source_id)\s*[:=]\s*\S+"
     r"|\bblock\s+id\s*[:=]\s*\S+"
     r"|\bblock\s+(?:SRC-[0-9]{2,}-PDF-B[0-9]{4,}|PDF-B[0-9]{4,})\b"
     r"|\b(?:extraction_method|parser_method|ocr_method)\s*[:=]\s*\S+"
@@ -75,12 +80,14 @@ VISIBLE_AUDIT_PROVENANCE = re.compile(
     r"(?:"
     r"\b(?:SRC-[0-9]{2,}(?:-PDF-B[0-9]{4,})?|ANC-[0-9]{2,}|PDF-B[0-9]{4,})\b"
     r"|\bbbox\s*(?:[:=]\s*|\s+)[-+]?(?:[0-9]|\.[0-9])"
-    r"|\b(?:block|block_id|anchor_id|source_id)\s*[:=]\s*\S+"
+    rf"|\bblock\s*[:=]\s*{_BLOCK_ID_VALUE}"
+    r"|\b(?:block_id|anchor_id|source_id)\s*[:=]\s*\S+"
     r"|\bblock\s+id\s*[:=]\s*\S+"
     r"|\b(?:extraction_method|parser_method|ocr_method)\s*[:=]\s*\S+"
     r"|\bmethod\s*[:=]\s*(?:pdf_text_layer|ocr|tesseract|poppler|mathpix)\b"
     r"|\bsha(?:-?256)?\s*[:=]\s*[0-9a-f]{32,64}\b"
-    r"|\bpage\s*=\s*[0-9]+\b"
+    # The ingestion marker reads "...; page=3; bbox=...".
+    r"|;\s*page\s*=\s*[0-9]+\b|\bpage\s*=\s*[0-9]+\s*;"
     r")",
     re.IGNORECASE,
 )
@@ -282,24 +289,39 @@ def clean_join(*values: Any) -> str:
     return " ".join(parts)
 
 
-# Paraphrase-aware sentence deduplication for author-facing prose. The ledger
-# keeps fix.what/fix.how and the Concern fields separate, and authors often
-# restate the same repair in each. Exact-substring checks miss such
-# paraphrases, so a later sentence is dropped when most of its content words
-# (after light stemming and folding of common repair verbs) already appeared.
+# One rule decides whether a sentence only repeats another. This file uses it to
+# join the repair and Concern fields, which the ledger keeps separate, and
+# validate_review.py uses it to report a repeated recommendation. Losing a real
+# instruction is worse than some repetition, so any doubt keeps the sentence.
 _DEDUP_STOPWORDS = frozenset("""
-a an the and or but if then than that this these those of to in on at by for with from as is are was were be been
-being it its into onto over under not no nor so such only also each every any all both either neither which who whom
-whose what when where how why do does did done can could should would may might must will shall their there they them
-our we you your his her one
+a an the and but that this these those of to in on at by for with from as is are was were be been being it its into
+onto so such also do does did done should would must will shall their there they them our we us you your his her
 """.split())
+# "Explain how the instrument was chosen" and "Explain why" ask for two things.
+_QUESTION_WORDS = frozenset("which who whom whose what how why".split())
+# Conditions, options and negations. Two sentences say the same only if these agree.
+_LIMITING_WORDS = frozenset("""
+if unless otherwise when whenever where wherever until once provided assuming optional optionally ideally preferably
+alternatively instead rather except excluding without out only not no nor never neither cannot non or either
+""".split())
+# Words after which a longer sentence adds a step. After any other word, such as
+# "for" or "by", it asks for something narrower: "Report the mean by region" does
+# not ask for the mean itself.
+_ADDED_STEP_WORDS = frozenset({"and", "but", "so"})
+# Words that add nothing when only one of two sentences has them ("the same rule").
+_FILLER_WORDS = frozenset({"same", "text"})
+# Verbs and nouns that name the same step. Different steps, such as reporting,
+# adding, comparing and checking a number, stay apart.
 _DEDUP_SYNONYMS = {
     **dict.fromkeys(("replace", "correct", "substitute", "rewrite", "revise", "fix", "amend", "edit"), "change"),
     **dict.fromkeys(("delete", "drop", "withdraw", "omit", "cut"), "remove"),
-    **dict.fromkeys(("report", "present", "display", "add", "include", "state", "describe"), "show"),
-    **dict.fromkeys(("reproduce", "regenerate", "create", "rebuild", "recompute", "re-estimate", "rerun"), "rebuild"),
-    **dict.fromkeys(("audit", "compare", "verify", "check", "inspect", "confirm", "synchronize", "reconcile"), "check"),
-    **dict.fromkeys(("assertion", "claim", "sentence", "statement", "language"), "claim"),
+    **dict.fromkeys(("report", "present", "display"), "show"),
+    **dict.fromkeys(("reproduce", "regenerate"), "rebuild"),
+    **dict.fromkeys(("recompute", "re-estimate", "reestimate"), "rerun"),
+    **dict.fromkeys(("audit", "verify", "inspect", "confirm"), "check"),
+    **dict.fromkeys(("assertion", "statement"), "claim"),
+    "include": "add",
+    "reconcile": "synchronize",
 }
 # A sentence ends at ., ! or ? (optionally followed by a closing quote or
 # bracket) and whitespace, when the next sentence starts with a capital letter,
@@ -313,17 +335,20 @@ al e.g i.e cf vs viz approx resp ca fig figs eq eqs eqn sec secs sect ch chap ap
 p pp no nos vol vols prop props thm thms lem lemma cor def defs ass assn rem ex obs para fn n nn ref refs
 dr mr mrs ms prof st jr sr
 """.split())
-# A conditional or optional sentence adds a contingency even when it reuses words.
-_CONTINGENT_SENTENCE = re.compile(r"^(?:If|Otherwise|Optionally|Alternatively|Where|Unless|When|Should)\b")
-# Generic repair verbs (after synonym folding). A sentence whose only new
-# content words are these restates the repair ("Change the the to the.").
-_GENERIC_REPAIR_WORDS = frozenset({"change", "remove", "show", "rebuild", "check", "claim"})
-_CJK = "぀-ヿ㐀-䶿一-鿿가-힯豈-﫿"
-_CJK_RUN = re.compile(f"[{_CJK}]+")
 _QUOTED = re.compile(
     "“([^”]+)”|‘([^’]+)’|\"([^\"]+)\"|(?<![A-Za-z0-9])'([^']+)'(?![A-Za-z0-9])"
 )
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_INLINE_MATH = re.compile(r"\$([^$]+)\$")
+# Words with their hyphens, signed numbers, and symbols that change a meaning.
+_DEDUP_TOKEN = re.compile(
+    r"[^\W\d_](?:[^\W_]|['-])*|(?<![\w)])[-+±]?\d+(?:[.,]\d+)*|\d+(?:[.,]\d+)*|[<>≤≥≠=±×+*/^%]"
+)
+# "Change that to which": the function words are what the sentence is about.
+_FUNCTION_WORD = "(?:" + "|".join(sorted(_DEDUP_STOPWORDS | _LIMITING_WORDS | _QUESTION_WORDS)) + ")"
+_CORRECTS_FUNCTION_WORD = re.compile(
+    rf"\b{_FUNCTION_WORD}\s+(?:to|with|by|for)\s+{_FUNCTION_WORD}\b", re.IGNORECASE,
+)
 
 
 def _dedup_stem(word: str) -> str:
@@ -333,50 +358,49 @@ def _dedup_stem(word: str) -> str:
     return word
 
 
-def content_words(text: str) -> set[str]:
-    """Content words of *text*: stemmed, synonym-folded words and numbers.
+def _dedup_tokens(text: str) -> list[str]:
+    """Lower-case words, numbers and symbols of *text* in order."""
+    found = _DEDUP_TOKEN.findall(text.lower().replace("’", "'").replace("−", "-"))
+    tokens = [token.strip("'-") if token[0].isalpha() else token.replace(",", "") for token in found]
+    return ["not" if token == "cannot" or token.endswith("n't") else token for token in tokens]
 
-    Letters from any script count. Runs of Chinese, Japanese or Korean
-    characters, which are not separated by spaces, contribute character
-    bigrams (or the single character).
-    """
-    words: set[str] = set()
-    lowered = text.lower()
-    for run in _CJK_RUN.findall(lowered):
-        words.update(run[index:index + 2] for index in range(max(1, len(run) - 1)))
-    for raw in re.findall(r"[^\W\d_](?:[^\W_]|['-])*|\d+(?:\.\d+)?", _CJK_RUN.sub(" ", lowered)):
-        word = raw.strip("'-")
-        if not word or word in _DEDUP_STOPWORDS:
-            continue
-        words.add(_dedup_stem(_DEDUP_SYNONYMS.get(word, word)))
-    return words
+
+def _folded(token: str) -> str:
+    return _dedup_stem(_DEDUP_SYNONYMS.get(token, token))
+
+
+def content_words(text: str) -> list[str]:
+    """Content words of *text* in order: stemmed, synonym-folded words and numbers."""
+    return [_folded(token) for token in _dedup_tokens(text) if token not in _DEDUP_STOPWORDS]
 
 
 def anchors(text: str) -> set[str]:
     """Specific tokens a restatement would not add: numbers, quoted strings, identifiers.
 
-    Identifiers are all-capital tokens (``DOI``, ``TWFE``, ``F``), tokens that
-    mix letters and digits (``2SLS``, ``H1``), and tokens with an underscore or
-    backslash. The first word of a sentence and the words ``I`` and ``A`` are
-    not identifiers.
+    Identifiers are all-capital tokens (``DOI``, ``TWFE``, ``F``, the ``A`` of
+    ``Panel A``), tokens that mix letters and digits (``2SLS``, ``H1``), inline
+    mathematics, single letters other than the article, and tokens with an
+    underscore or backslash. A single letter that starts a sentence is not an
+    identifier.
     """
     found: set[str] = set()
     for match in _QUOTED.finditer(text):
         quoted = next(group for group in match.groups() if group is not None)
         found.add("q:" + " ".join(quoted.lower().split()))
     found.update("n:" + number.replace(",", "") for number in _NUMBER.findall(text))
+    found.update("m:" + "".join(formula.split()) for formula in _INLINE_MATH.findall(text))
     for sentence in split_sentences(text) or [text]:
-        tokens = re.findall(r"[\w\\][\w\\.'-]*", sentence)
+        tokens = re.findall(r"[\w\\][\w\\.'{}^-]*", sentence)
         for position, token in enumerate(tokens):
             token = token.rstrip(".'-")
-            if not token or token in {"I", "A"}:
+            if not token:
                 continue
             has_letter = any(character.isalpha() for character in token)
             identifier = (
                 "_" in token or "\\" in token
                 or (has_letter and any(character.isdigit() for character in token))
-                or (has_letter and token.upper() == token and token.lower() != token
-                    and (position > 0 or len(token) > 1))
+                or (has_letter and len(token) == 1 and token != "a" and position > 0)
+                or (len(token) > 1 and token.upper() == token and token.lower() != token)
             )
             if identifier:
                 found.add("i:" + token)
@@ -400,58 +424,70 @@ def split_sentences(text: str) -> list[str]:
     return [sentence for sentence in sentences if sentence]
 
 
-def novel_sentences(
-    leading: list[str], candidates: list[str], *, threshold: float, context: str = "",
-) -> list[str]:
-    """Return *candidates* sentences that add something to *leading* (and *context*).
+def restates(sentence: str, other: str) -> bool:
+    """Say whether *other* already says everything that *sentence* says.
 
-    A candidate is dropped only when it adds nothing specific: it is never
-    dropped when it states a contingency, introduces a number, quoted string
-    or identifier not seen before, or yields no content words to compare. It
-    is dropped when its only new content words are generic repair verbs
-    ("Change the the to the."), or when it has more than two content words
-    and at least *threshold* of them were already seen.
+    It does when *other* starts with the content words of *sentence*, in the
+    same order, has the same conditions and negations and every number, quoted
+    string and identifier, and then ends or goes on with a further step. A
+    request for the rural sample therefore never restates the same request for
+    the full sample, or for no named sample.
     """
-    seen_text = " ".join([context, *leading])
-    seen = content_words(seen_text)
-    seen_anchors = anchors(seen_text)
-    kept: list[str] = []
-    for sentence in candidates:
-        words = content_words(sentence)
-        novel = words - seen
-        restated = (
-            bool(words)
-            and not _CONTINGENT_SENTENCE.match(sentence)
-            and not (anchors(sentence) - seen_anchors)
-            and (
-                not (novel - _GENERIC_REPAIR_WORDS)
-                or (len(words) > 2 and len(words & seen) >= threshold * len(words))
-            )
-        )
-        if restated:
+    if sentence.split() == other.split():
+        return True
+    words, raw, raw_other = content_words(sentence), _dedup_tokens(sentence), _dedup_tokens(other)
+    if (
+        not words or not raw_other
+        or anchors(sentence) - anchors(other)
+        or _LIMITING_WORDS.intersection(raw) != _LIMITING_WORDS.intersection(raw_other)
+    ):
+        return False
+    if len(words) == 1 or _CORRECTS_FUNCTION_WORD.search(sentence):
+        # A correction of function words, such as "Change the the to the", must
+        # find them all in the other sentence. Deleting is one way to change.
+        if raw[-1] != raw_other[-1] or not set(raw[1:]) - {"to"} <= set(raw_other):
+            return False
+        if words == ["change"] and "remove" in content_words(other):
+            return True
+    raw_other = [token for token in raw_other if token not in _FILLER_WORDS or token in raw]
+    places = [index for index, token in enumerate(raw_other) if token not in _DEDUP_STOPWORDS][:len(words)]
+    if [_folded(raw_other[index]) for index in places] != words:
+        return False
+    # "To the appendix" is not "from the appendix", and "with and without
+    # controls" asks for more than "without controls".
+    matched = raw_other[:places[-1] + 1]
+    if ("from" in raw) != ("from" in matched) or ("without" in raw and "with" in raw and "with" not in matched):
+        return False
+    # "Report the sample" is not part of "Report the sample size". "Also report
+    # the sample of towns" asks for a second thing.
+    following = raw_other[places[-1] + 1:]
+    return not following or (following[0] in _ADDED_STEP_WORDS and "also" not in set(raw_other) - set(raw))
+
+
+def merge_sentences(
+    sentences: list[str], *, kept: list[str] | None = None, said: list[str] | None = None,
+) -> list[str]:
+    """Return *kept* and *sentences* without the ones that restate another.
+
+    A sentence that only repeats one in *said* or an earlier one is left out.
+    One that says all of an earlier sentence and more takes its place.
+    """
+    result = list(kept or [])
+    for sentence in sentences:
+        if any(restates(sentence, earlier) for earlier in [*(said or []), *result]):
             continue
-        kept.append(sentence)
-        seen |= words
-        seen_anchors |= anchors(sentence)
-    return kept
+        shorter = [index for index, earlier in enumerate(result) if restates(earlier, sentence)]
+        if shorter:
+            result[shorter[0]] = sentence
+            result = [item for index, item in enumerate(result) if index not in shorter[1:]]
+        else:
+            result.append(sentence)
+    return result
 
 
 def merge_repair(what: str, how: str) -> str:
-    """State one repair: the primary text plus only the new parts of the second."""
-    what = " ".join(what.split()).strip()
-    how = " ".join(how.split()).strip()
-    if not what or not how:
-        return what or how
-
-    def normalized(value: str) -> str:
-        return "".join(character.lower() for character in value if character.isalnum())
-
-    what_key, how_key = normalized(what), normalized(how)
-    if what_key == how_key or how_key in what_key:
-        return what
-    if what_key in how_key:
-        return how
-    return " ".join([what, *novel_sentences([what], split_sentences(how), threshold=0.4)])
+    """State one repair: every distinct sentence of the two texts, once."""
+    return " ".join(merge_sentences(split_sentences(what) + split_sentences(how)))
 
 
 def display_evidence(row: dict[str, Any]) -> dict[str, Any]:
@@ -600,21 +636,19 @@ def reader_facing_locator(
 def assert_author_facing_markdown_safe(markdown: str, context: str) -> None:
     """Fail closed if visible report copy contains ingestion provenance."""
     visible = HTML_COMMENT.sub("", markdown)
-    if VISIBLE_AUDIT_PROVENANCE.search(visible):
+    match = VISIBLE_AUDIT_PROVENANCE.search(visible)
+    if match:
+        nearby = " ".join(visible[max(0, match.start() - 60):match.end() + 60].split())
+        headings = re.findall(r"^#{1,6} +(.+)$", visible[:match.start()], re.MULTILINE)
+        place = f" under {headings[-1].strip()!r}" if headings else ""
         raise ValueError(
             f"{context} exposes an internal source, anchor, block, bounding-box, "
-            "or audit locator in visible prose"
+            f"or audit locator in visible prose{place}: {match.group(0)!r} in \"...{nearby}...\""
         )
 
 
-def constructive_feedback(row: dict[str, Any]) -> str:
-    """Render one author-facing recommendation from the structured repair fields.
-
-    ``fix.what`` and ``fix.how`` remain separate in the canonical ledger because
-    the fix plan and resolution checks need their distinct meanings.  Reports
-    should not make authors read the same recommendation twice, however, so the
-    two values are combined here and obvious overlap is removed.
-    """
+def repair_fields(row: dict[str, Any]) -> tuple[str, str]:
+    """Return the two texts that Suggestions prints: the repair, and how to do it."""
     fix = row.get("fix")
     context = finding_context(row)
     if not isinstance(fix, dict):
@@ -623,58 +657,218 @@ def constructive_feedback(row: dict[str, Any]) -> str:
     how = optional_text(fix, "how", f"{context}.fix")
     if not what and not how:
         raise ValueError(f"{context}.fix must provide what or how for Suggestions")
-    return merge_repair(what, how)
+    return what, how
+
+
+def constructive_feedback(row: dict[str, Any]) -> str:
+    """Render one author-facing recommendation from the structured repair fields.
+
+    ``fix.what`` and ``fix.how`` remain separate in the canonical ledger because
+    the fix plan and resolution checks need their distinct meanings.  Reports
+    should not make authors read the same recommendation twice, however, so the
+    two values are combined here and a sentence that only repeats another is
+    left out.
+    """
+    return merge_repair(*repair_fields(row))
+
+
+def repair_overlap(row: dict[str, Any]) -> list[str]:
+    """Say which repair sentences the report leaves out, and which look alike.
+
+    The generator keeps a sentence when in doubt. Only the reviewer can merge
+    two sentences that ask for the same thing in different words.
+    """
+    what, how = repair_fields(row)
+    written = split_sentences(what) + split_sentences(how)
+    printed = merge_sentences(written)
+    notes = [
+        f"the report leaves out {sentence!r}, because another repair sentence says it"
+        for sentence in dict.fromkeys(written) if sentence not in printed
+    ]
+    for index, sentence in enumerate(printed):
+        words = set(content_words(sentence))
+        for earlier in printed[:index]:
+            others = set(content_words(earlier))
+            shared = len(words & others)
+            shorter = min(len(words), len(others))
+            if (shared >= 4 and shared >= 0.6 * shorter) or 2 <= shared == shorter:
+                notes.append(
+                    f"the report prints both {earlier!r} and {sentence!r}; "
+                    "if they ask for the same step, state it once"
+                )
+    return notes
 
 
 def restated_concern_removed(issue: str, *fields: str) -> str:
     """Join the Concern fields, dropping sentences that restate the Issue or each other.
 
-    The first Concern sentence is always kept. The threshold is higher than for
-    Suggestions because explanatory sentences legitimately reuse the issue's terms.
+    The first Concern sentence is always kept.
     """
     sentences = [sentence for field in fields for sentence in split_sentences(field or "")]
-    if not sentences:
-        return ""
-    unique: list[str] = []
-    for sentence in sentences:
-        if sentence not in unique:
-            unique.append(sentence)
-    first, rest = unique[0], unique[1:]
-    return " ".join([first, *novel_sentences([first], rest, threshold=0.75, context=issue)])
+    return " ".join(merge_sentences(sentences[1:], kept=sentences[:1], said=split_sentences(issue)))
+
+
+# "The design supports X; it does not identify Y." The ledger needs that sentence
+# for every finding. Printed under every comment, it becomes a refrain.
+_CONTRAST = re.compile(
+    r"(?:;|,? but|,? yet) (?:but |yet )?"
+    r"(?:it|they|this|that|these|those|the (?:paper|text|manuscript|evidence|data|design|results?)) "
+    r"(?:cannot|(?:do|does|did|is|are|can|could)(?: not|n[’']t))\b",
+    re.IGNORECASE,
+)
+# Words of the formula itself. They say nothing about the paper.
+_CONTRAST_STOCK = frozenset(content_words(
+    "establish show demonstrate prove give provide support reveal imply say identify isolate separate "
+    "determine generate test measure estimate define contain need information evidence text paper manuscript "
+    "result number itself alone yet still because about among any all one two"
+))
+
+
+def _same_word(word: str, others: frozenset[str] | set[str]) -> bool:
+    """Match stems loosely: "estim" and "estimate" are one word."""
+    return word in others or any(
+        min(len(word), len(other)) >= 4 and (word.startswith(other) or other.startswith(word))
+        for other in others
+    )
+
+
+def _new_words(text: str, said: str) -> tuple[int, int]:
+    """Count the content words of *text* that *said* lacks, and its content words in all."""
+    known = set(content_words(said.replace("-", " ")))
+    own = [
+        word for word in content_words(text.replace("-", " "))
+        if word not in _LIMITING_WORDS | _QUESTION_WORDS and not _same_word(word, _CONTRAST_STOCK)
+    ]
+    return sum(not _same_word(word, known) for word in own), len(own)
+
+
+def added_boundary(row: dict[str, Any]) -> str:
+    """Return the part of ``evidence_boundary`` that the comment does not say already.
+
+    Only the stock contrast is ever left out, and only when what it rules out
+    is in the comment already. A sentence with a new point is printed.
+    """
+    context = finding_context(row)
+    boundary = optional_text(row, "evidence_boundary", context)
+    concern = [optional_text(row, name, context) for name in ("why_it_matters", "reader_effect")]
+    if not boundary or not any(concern):
+        return boundary
+    said = " ".join([
+        optional_text(row, "title", context), optional_text(row, "issue", context), *concern,
+        evidence_text(row), constructive_feedback(row),
+    ])
+    kept: list[str] = []
+    for sentence in split_sentences(boundary):
+        contrast = _CONTRAST.search(sentence)
+        if contrast and not anchors(sentence) - anchors(said):
+            new, total = _new_words(sentence[contrast.start():], said)
+            if not new or (new == 1 and total > 2):
+                continue
+        kept.append(sentence)
+    return " ".join(kept)
+
+
+def concern_text(row: dict[str, Any]) -> str:
+    """The Concern as the reports print it."""
+    context = finding_context(row)
+    return restated_concern_removed(
+        optional_text(row, "issue", context),
+        optional_text(row, "why_it_matters", context),
+        optional_text(row, "reader_effect", context),
+        added_boundary(row),
+    )
+
+
+def closes_on_contrast(row: dict[str, Any]) -> bool:
+    """Say whether the printed Concern ends in "it shows X; it does not show Y"."""
+    sentences = split_sentences(concern_text(row))
+    return bool(sentences and _CONTRAST.search(sentences[-1]))
+
+
+def names_location(text: str, location: str) -> bool:
+    """Say whether *text* names *location*: "Table 1", but not "Table 10" or "Table 1.2"."""
+    return bool(re.search(rf"(?<!\w){re.escape(location)}(?!\w|\.\d)", text, re.IGNORECASE))
+
+
+def comment_location(row: dict[str, Any]) -> list[str]:
+    """Return the section, exhibit and page of the displayed evidence, without repeats."""
+    context = f"{finding_context(row)}.evidence[0].locator"
+    locator = display_evidence(row).get("locator")
+    if not isinstance(locator, dict):
+        raise ValueError(f"{context} must be an object")
+    section, exhibit, page = (locator.get(name) for name in ("section", "exhibit", "page"))
+    parts: list[str] = []
+    if not section and not exhibit and not page:
+        # The title and the abstract stand outside the sections. Another first
+        # entry in the list of places need not be where the evidence sits.
+        first = str(next(iter(row.get("related_locations") or []), "")).split(":", 1)[0].strip()
+        section = locator.get("file") or (first if first in {"Title", "Abstract"} else "Manuscript")
+    if section:
+        if not isinstance(section, str):
+            raise ValueError(f"{context} values must be strings")
+        parts.append(heading_location(reader_facing_locator(section, context)))
+    if exhibit:
+        if not isinstance(exhibit, str):
+            raise ValueError(f"{context} values must be strings")
+        try:
+            label = re.sub(r"\s*:\s*", " — ", reader_facing_locator(exhibit, context))
+        except ValueError:
+            if not parts:
+                raise
+        else:
+            if not any(names_location(part, label) for part in parts):
+                parts.append(label)
+    if isinstance(page, int) and not re.search(r"\bpp?\. ?\d", " ".join(parts)):
+        parts.append(f"p. {page}")
+    return parts
+
+
+# In a title, these words mean the part of the paper. "Results" or "Data" need not:
+# "The results depend on trimming" does not say where to look.
+_PLAIN_PLACES = frozenset({"title", "abstract", "introduction", "conclusion", "conclusions"})
+
+
+def comment_heading(row: dict[str, Any], title: str) -> str:
+    """Join location and title, without a location that the title names itself."""
+    parts = [
+        part for part in comment_location(row)
+        if not names_location(title, part)
+        or not (part.lower() in _PLAIN_PLACES or any(character.isdigit() for character in part))
+    ]
+    return f"{', '.join(parts)}: {title}" if parts else title
+
+
+# A line of an evidence note that would be read as part of the report's own layout.
+_COMMENT_LAYOUT_LINE = re.compile(
+    r"^(?:## |### \d+\. |\*\*(?:Issue|Relevant text|Concern|Suggestions|Status)\*\*:).*$", re.MULTILINE,
+)
 
 
 def detail_block(number: int, row: dict[str, Any]) -> str:
     context = finding_context(row)
     finding_id = required_text(row, "id", context)
-    issue = required_text(row, "issue", context)
+    issue = " ".join(required_text(row, "issue", context).split())
     displayed = display_evidence(row)
-    locator = displayed.get("locator")
-    if not isinstance(locator, dict):
-        raise ValueError(f"{context}.evidence[0].locator must be an object")
-    location = locator.get("section") or locator.get("exhibit") or locator.get("file") or "Manuscript"
-    if not isinstance(location, str):
-        raise ValueError(f"{context}.evidence[0].locator values must be strings")
-    location = reader_facing_locator(
-        location,
-        f"{context}.evidence[0].locator",
-    )
     title = optional_text(row, "title", context) or issue
-    concern = restated_concern_removed(
-        issue,
-        optional_text(row, "why_it_matters", context),
-        optional_text(row, "reader_effect", context),
-        optional_text(row, "evidence_boundary", context),
-    )
+    if "\n" in title:
+        raise ValueError(f"{context}.title must be one line, because it is the heading of its comment")
+    concern = concern_text(row)
     if not concern:
         raise ValueError(f"{context} must provide why_it_matters or reader_effect")
+    evidence = relevant_evidence(row)
+    if layout := _COMMENT_LAYOUT_LINE.search(evidence):
+        raise ValueError(
+            f"{context} evidence {displayed.get('id')} content has a line that looks like a heading "
+            f"or field of the report: {layout.group(0)[:60]!r}; write it as part of a sentence"
+        )
     lines = [
-        f"### {number}. {heading_location(location)}: {title}",
+        f"### {number}. {comment_heading(row, title)}",
         f"<!-- finding_id: {finding_id} -->",
         "",
         f"**Issue**: {issue}",
         "",
         "**Relevant text**:",
-        relevant_evidence(row),
+        evidence,
         "",
         f"**Concern**: {concern}",
         "",
@@ -700,6 +894,113 @@ def active_rows(ledger: dict[str, Any], channel: str) -> list[dict[str, Any]]:
         row.get("importance_rank", 10**9),
         str(row.get("id") or ""),
     ))
+
+
+def comment_numbers(ledger: dict[str, Any]) -> dict[str, int]:
+    """The number that each substantive comment carries in the referee report."""
+    return {
+        str(row.get("id")): number
+        for number, row in enumerate(active_rows(ledger, "substance"), start=1)
+    }
+
+
+def quick_major_rows(ledger: dict[str, Any]) -> list[dict[str, Any]]:
+    """Critical and major comments that take little time and wait for nothing."""
+    closed = {row.get("id") for row in finding_rows(ledger) if row.get("status") == "resolved"}
+
+    def quick(row: dict[str, Any]) -> bool:
+        fix = row.get("fix")
+        return (
+            row.get("severity") in {"critical", "major"}
+            and row.get("repairability") in {"within_current_design", "claim_narrowing"}
+            and isinstance(fix, dict)
+            and fix.get("effort") in {"minutes", "hours"}
+            and not set(fix.get("dependencies") or []) - closed
+        )
+
+    return [row for row in active_rows(ledger, "substance") if quick(row)]
+
+
+def comment_list(numbers: list[int]) -> str:
+    """Name comments in prose: "Comment 3", "Comments 1, 2 and 9"."""
+    values = [str(number) for number in sorted(set(numbers))]
+    if len(values) == 1:
+        return f"Comment {values[0]}"
+    return f"Comments {', '.join(values[:-1])} and {values[-1]}"
+
+
+# What a repair takes, from the lightest to the heaviest.
+REPAIR_SENTENCES = {
+    "claim_narrowing": "Rewording the claim would settle this.",
+    "within_current_design": "The paper can fix this within its present design.",
+    "additional_analysis": "This needs new analysis, and the result may change.",
+    "unclear": "It is not yet clear how this can be fixed.",
+    "new_evidence": "This needs evidence that the paper does not have.",
+    "redesign": "This needs a different design.",
+    "no_clear_fix": "There is no clear way to fix this in the present paper.",
+}
+_NEW_SOLUTION = re.compile(
+    r"\bnew solution\b|\bre-solv(?:e|ed|ing)\b|\bsolv(?:e|ed|ing) (?:it )?again\b"
+    r"|\bsolv(?:e|ed|ing) the (?:\w+ )?(?:model|transition|economy|equilibrium)\b",
+    re.IGNORECASE,
+)
+
+
+def repair_sentence(concern: dict[str, Any], context: str) -> str:
+    repairability = required_text(concern, "repairability", context)
+    if repairability not in REPAIR_SENTENCES:
+        raise ValueError(f"{context}.repairability has unsupported value {repairability!r}")
+    return REPAIR_SENTENCES[repairability]
+
+
+def unlisted_major_rows(ledger: dict[str, Any], synthesis: dict[str, Any]) -> list[dict[str, Any]]:
+    """Critical and major comments that no part of the synthesis names."""
+    named = set(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
+    for concern in synthesis.get("principal_concerns") or []:
+        if isinstance(concern, dict):
+            named.update(concern.get("finding_ids") or [])
+    return [
+        row for row in active_rows(ledger, "substance")
+        if row.get("severity") in {"critical", "major"} and row.get("id") not in named
+    ]
+
+
+def technical_verdict(ledger: dict[str, Any], synthesis: dict[str, Any]) -> tuple[str, str]:
+    """Say whether the main claim holds and what the paper needs, in two sentences.
+
+    A review for no named journal records "Not assessed" as its recommendation.
+    The author still needs the answer, and the principal concerns hold it.
+    """
+    raw_concerns = synthesis.get("principal_concerns")
+    if not isinstance(raw_concerns, list):
+        return "", ""
+    concerns = [row for row in raw_concerns if isinstance(row, dict)]
+    if not concerns:
+        verdict = "Nothing in this review overturns the main claim."
+        if synthesis.get("other_major_finding_ids") or unlisted_major_rows(ledger, synthesis):
+            return verdict, "The major comments still call for changes."
+        comments = active_rows(ledger, "substance") + active_rows(ledger, "writing")
+        return verdict, "The comments ask for smaller corrections." if comments else ""
+    decisive = [row for row in concerns if row.get("decision_effect") == "potentially_dispositive"]
+    verdict = "The main claim is not yet supported." if decisive else "The main claim is not yet fully supported."
+    decisive = decisive or concerns
+    order = list(REPAIR_SENTENCES)
+    needed = max(
+        (str(row.get("repairability")) for row in decisive),
+        key=lambda value: order.index(value) if value in order else -1,
+    )
+    concern_words = "main concern" if len(decisive) == 1 else "main concerns"
+    text = " ".join(f"{row.get('rationale')} {row.get('upgrade_condition')}" for row in decisive)
+    new_work = "a new solution of its model" if _NEW_SOLUTION.search(text) else "new analysis"
+    return verdict, {
+        "claim_narrowing": f"Rewording the claim would settle the {concern_words}.",
+        "within_current_design": f"The paper can fix the {concern_words} within its present design.",
+        "additional_analysis": f"The paper needs {new_work}, not only rewording, and the result may change.",
+        "unclear": f"It is not yet clear how the {concern_words} can be fixed.",
+        "new_evidence": "The paper needs new evidence or a narrower claim.",
+        "redesign": "The paper needs a different design or a narrower claim.",
+        "no_clear_fix": f"There is no clear way to fix the {concern_words} in the present paper.",
+    }.get(needed, "")
 
 
 def canonical_manifest(
@@ -921,6 +1222,10 @@ def render_landing_page(
     lines = [
         "# Start here: paper review",
         "",
+        *(
+            [" ".join(technical_verdict(ledger, synthesis)).strip(), ""]
+            if posture_key == "not_assessed" else []
+        ),
         f"**Recommendation:** {POSTURE[posture_key]}",
         "",
         "The Markdown reports and revision plan contain the full review; the local Review Desk is optional.",
@@ -933,7 +1238,7 @@ def render_landing_page(
     ]
     lines.extend(["", "## Highest-priority concerns", ""])
     if not concerns:
-        lines.append("No verified issue currently meets the principal-concern threshold.")
+        lines.append("No issue found in this review would prevent publication by itself.")
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
         if not isinstance(concern, dict):
@@ -941,18 +1246,15 @@ def render_landing_page(
         title = required_text(concern, "title", context)
         required_text(concern, "rationale", context)
         string_list(concern, "finding_ids", context)
-        repairability = humanize(required_text(concern, "repairability", context))
         lines.append(
-            f"{index}. [{title}](report.md#{markdown_anchor(index, title)}) — revision path: {repairability}."
+            f"{index}. [{title}](report.md#{markdown_anchor(index, title)}). {repair_sentence(concern, context)}"
         )
-    other_major = synthesis.get("other_major_finding_ids")
-    if not isinstance(other_major, list):
-        raise ValueError("synthesis.json.other_major_finding_ids must be an array")
+    other_major = (
+        len(string_list(synthesis, "other_major_finding_ids", "synthesis.json"))
+        + len(unlisted_major_rows(ledger, synthesis))
+    )
     if other_major:
-        lines.extend([
-            "",
-            f"The referee report also identifies {len(other_major)} other important issue{'s' if len(other_major) != 1 else ''}.",
-        ])
+        lines.extend(["", f"The referee report also lists {counted(other_major, 'other major issue')}."])
 
     figures = required_text(boundary, "figures", "run.json.assessment_boundary")
     equations = required_text(boundary, "equations", "run.json.assessment_boundary")
@@ -1043,7 +1345,8 @@ def _source_citation(source: dict[str, Any]) -> str:
                 for row in raw_authors
                 if isinstance(row, dict) and isinstance(row.get("name"), str) and row.get("name").strip()
             ]
-        raw_date = metadata.get("first_public_date") or metadata.get("publication_date")
+        # The year belongs to the version whose venue and DOI follow it.
+        raw_date = metadata.get("publication_date") or metadata.get("first_public_date")
         if isinstance(raw_date, str) and re.match(r"^[0-9]{4}", raw_date):
             year = raw_date[:4]
     if len(author_names) == 1:
@@ -1099,10 +1402,10 @@ LITERATURE_RELATION_PRIORITY = {
 LITERATURE_ASSESSMENT_VERDICT = {
     "contradicted": "is not convincing as written.",
     "materially_overstated": "is materially overstated.",
-    "positioning_incomplete": "may survive, but its current literature positioning is incomplete.",
+    "positioning_incomplete": "may hold, but the paper does not yet place it against the closest work.",
     "supported_if_narrowed": "is convincing only in a narrower form.",
-    "bounded": "cannot be judged confidently from the available search and source access.",
-    "supported": "is supported within the documented search scope.",
+    "bounded": "could not be judged from the sources available for this review.",
+    "supported": "holds against the work found in this review.",
 }
 
 
@@ -1238,7 +1541,6 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
             )
 
     grouped: dict[str, dict[str, Any]] = {}
-    projected_comparison_ids: set[str] = set()
     linked_claim_ids: list[str] = []
     for index, comparison in enumerate(raw_comparisons):
         if not isinstance(comparison, dict):
@@ -1264,9 +1566,6 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
         ]
         if not all(comparison_sentences):
             raise ValueError(f"external-sources.json comparison {comparison.get('id')} is incomplete")
-        comparison_id = comparison.get("id")
-        if isinstance(comparison_id, str):
-            projected_comparison_ids.add(comparison_id)
         claim_id = comparison.get("claim_id")
         if isinstance(claim_id, str) and claim_id not in linked_claim_ids:
             linked_claim_ids.append(claim_id)
@@ -1301,6 +1600,24 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
     linked_claims = [claim_by_id[claim_id] for claim_id in linked_claim_ids]
     source_lines: list[str] = []
 
+    # Each suggested change follows the study that it concerns.
+    changes_printed: set[str] = set()
+
+    def suggested_changes(comparison_ids: set[Any]) -> list[str]:
+        changes: list[str] = []
+        for screening in raw_screenings:
+            if not comparison_ids.intersection(screening["comparison_ids"]):
+                continue
+            change = _author_facing_sentence(
+                screening.get("recommended_change"),
+                internal_ids,
+                f"external-sources.json candidate screening {screening.get('id')}.recommended_change",
+            )
+            if change and change.lower() not in changes_printed:
+                changes_printed.add(change.lower())
+                changes.append(change)
+        return changes
+
     ordered_groups = sorted(
         grouped.values(),
         key=lambda group: min(
@@ -1328,9 +1645,11 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
             *(row.get("surviving_difference") for _, row in comparisons),
         ])
         source_lines.extend([f"**{_source_citation(citation_source)}.** {' '.join(sentences)}", ""])
+        if changes := suggested_changes({row.get("id") for _, row in comparisons}):
+            source_lines.extend([f"**Suggested revision:** {' '.join(changes)}", ""])
 
     claim_lines: list[str] = []
-    for claim_index, claim in enumerate(linked_claims):
+    for claim_number, claim in enumerate(linked_claims, start=1):
         assessment = claim.get("assessment")
         verdict = LITERATURE_ASSESSMENT_VERDICT.get(assessment)
         claim_text = _author_facing_sentence(
@@ -1350,52 +1669,18 @@ def contribution_comparison_lines(external_sources: dict[str, Any] | None) -> li
         )
         if not all((verdict, claim_text, note, restatement)):
             raise ValueError(f"external-sources.json claim assessment {claim.get('id')} is incomplete")
-        if len(linked_claims) == 1:
-            claim_lead = "The manuscript's relevant claim is"
-        elif claim_index == 0:
-            claim_lead = "One relevant claim is"
-        else:
-            claim_lead = "Another relevant claim is"
-        line = (
-            f"{claim_lead}: {claim_text} That claim {verdict} {note}"
-        )
+        claim_lead = "The manuscript's relevant claim is:" if len(linked_claims) == 1 else f"{claim_number}."
+        line = f"{claim_lead} {claim_text} That claim {verdict} {note}"
         if assessment != "supported":
             line += f" A more defensible formulation is: “{restatement}”"
         claim_lines.append(line)
-    lines: list[str] = []
-    for line in claim_lines:
-        lines.extend([line, ""])
+    lines = [*claim_lines, ""]
+    if len(claim_lines) > 1:
+        lines = ["The literature bears on these claims:", "", *lines]
     lines.extend(source_lines)
 
-    recommendations: list[str] = []
-    seen_recommendations: set[str] = set()
-    for index, screening in enumerate(raw_screenings):
-        if not isinstance(screening, dict):
-            raise ValueError(f"external-sources.json candidate screening {index} must be an object")
-        comparison_ids = screening.get("comparison_ids")
-        if (
-            not isinstance(comparison_ids, list)
-            or not projected_comparison_ids.intersection(comparison_ids)
-        ):
-            continue
-        recommendation = _author_facing_sentence(
-            screening.get("recommended_change"),
-            internal_ids,
-            f"external-sources.json candidate screening {screening.get('id')}.recommended_change",
-        )
-        key = " ".join(recommendation.lower().split())
-        if recommendation and key not in seen_recommendations:
-            seen_recommendations.add(key)
-            recommendations.append(recommendation)
-    if recommendations:
-        if len(recommendations) == 1:
-            lines.append(f"**Suggested revision:** {recommendations[0]}")
-        else:
-            lines.extend([
-                "**Suggested revisions:**",
-                "",
-                *(f"- {recommendation}" for recommendation in recommendations),
-            ])
+    while lines and not lines[-1]:
+        lines.pop()
     return lines
 
 
@@ -1484,6 +1769,10 @@ def render_report(
         "",
         "## Recommendation and main grounds",
         "",
+        *(
+            [" ".join(technical_verdict(ledger, synthesis)).strip(), ""]
+            if posture_key == "not_assessed" else []
+        ),
         f"**Recommendation**: {POSTURE[posture_key]}",
         "",
         posture_rationale,
@@ -1491,12 +1780,16 @@ def render_report(
     if upgrade_conditions:
         lines.extend(["", "The assessment would improve with these revisions:", ""])
         lines.extend(f"- {value}" for value in upgrade_conditions)
+    numbers = comment_numbers(ledger)
+    if quick := [numbers[str(row.get("id"))] for row in quick_major_rows(ledger)]:
+        verb = "is" if len(quick) == 1 else "are"
+        lines.extend(["", f"{comment_list(quick)} {verb} quick to fix and can be corrected first."])
     lines.extend(["", "## Issues that could prevent publication", ""])
     concerns = synthesis.get("principal_concerns")
     if not isinstance(concerns, list):
         raise ValueError("synthesis.json.principal_concerns must be an array")
     if not concerns:
-        lines.extend(["No verified issue currently meets the threshold for a principal publication concern.", ""])
+        lines.extend(["No issue found in this review would prevent publication by itself.", ""])
     for index, concern in enumerate(concerns, start=1):
         context = f"synthesis.json.principal_concerns[{index - 1}]"
         if not isinstance(concern, dict):
@@ -1508,8 +1801,13 @@ def render_report(
         for finding_id in finding_ids:
             if finding_id not in by_id:
                 raise ValueError(f"{context}.finding_ids references unknown finding {finding_id}")
-        repairability = required_text(concern, "repairability", context)
         upgrade_condition = required_text(concern, "upgrade_condition", context)
+        closing = [
+            repair_sentence(concern, context),
+            f"What would change the assessment: {_sentence(upgrade_condition)}",
+        ]
+        if linked := [numbers[finding_id] for finding_id in finding_ids if finding_id in numbers]:
+            closing.append(f"See {comment_list(linked)}.")
         lines.extend([
             f"### {index}. {concern_title}",
             f"<!-- principal_concern_id: {concern_id} -->",
@@ -1517,36 +1815,41 @@ def render_report(
             "",
             rationale,
             "",
-            {
-                "within_current_design": "This can be corrected within the current design.",
-                "claim_narrowing": "This can be addressed by narrowing the affected claim.",
-                "additional_analysis": "This requires additional analysis using the current evidence base.",
-                "new_evidence": "Resolving this fully requires new evidence.",
-                "redesign": "Resolving this fully requires a redesign.",
-                "unclear": "The feasible revision path is not yet clear.",
-                "no_clear_fix": "No credible correction is currently apparent.",
-            }[repairability],
-            "",
-            f"What would change the assessment: {upgrade_condition}",
+            " ".join(closing),
             "",
         ])
     lines.extend(["## Other major issues", ""])
-    other_ids = string_list(synthesis, "other_major_finding_ids", "synthesis.json")
-    if other_ids:
-        for finding_id in other_ids:
-            row = by_id.get(finding_id)
-            if row is None:
-                raise ValueError(f"synthesis.json.other_major_finding_ids references unknown finding {finding_id}")
-            context = finding_context(row)
-            title = optional_text(row, "title", context) or required_text(row, "issue", context)
-            why_it_matters = required_text(row, "why_it_matters", context)
-            lines.append(f"- **{title}:** {why_it_matters}")
-        # The same hidden marker the principal concerns use: the validator reads
-        # the IDs from it and Review Desk turns it into jump buttons. One marker
-        # after the list keeps the bullets a single list in the PDF.
-        lines.extend(["", f"<!-- linked_finding_ids: {', '.join(other_ids)} -->"])
-    else:
-        lines.append("No other major substantive issues were identified.")
+    other_rows: list[dict[str, Any]] = []
+    for finding_id in string_list(synthesis, "other_major_finding_ids", "synthesis.json"):
+        if finding_id not in by_id:
+            raise ValueError(f"synthesis.json.other_major_finding_ids references unknown finding {finding_id}")
+        other_rows.append(by_id[finding_id])
+    unlisted = unlisted_major_rows(ledger, synthesis)
+
+    def issue_line(row: dict[str, Any]) -> str:
+        context = finding_context(row)
+        issue = _sentence(required_text(row, "issue", context))
+        title = optional_text(row, "title", context).rstrip(".")
+        number = numbers.get(str(row.get("id")))
+        lead = ": ".join(part for part in (f"Comment {number}" if number else "", title) if part)
+        return f"- **{lead}.** {issue}" if lead else f"- {issue}"
+
+    lines.extend(issue_line(row) for row in other_rows)
+    if not other_rows:
+        lines.append("No other issue is likely to change the overall assessment.")
+    if unlisted:
+        lines.extend([
+            "",
+            "These major comments also need a response, but none is likely to change the assessment by itself:"
+            if other_rows else "These major comments still need a response:",
+            "",
+            *(issue_line(row) for row in unlisted),
+        ])
+    # The same hidden marker the principal concerns use: the validator reads
+    # the IDs from it and Review Desk turns it into jump buttons. One marker
+    # after the lists keeps the bullets a single list in the PDF.
+    if listed := [str(row.get("id")) for row in other_rows + unlisted]:
+        lines.extend(["", f"<!-- linked_finding_ids: {', '.join(listed)} -->"])
     lines.extend([
         "",
         "## Is the argument convincing?",
@@ -1582,6 +1885,30 @@ def related_comment_list(row: dict[str, Any], labels: dict[str, str]) -> str:
         raise ValueError("writing audit finding_ids must be an array")
     ids = [value for value in raw_ids if isinstance(value, str) and value]
     return "; ".join(labels.get(value, "Related comment") for value in ids) or "—"
+
+
+# Plain headings for the kinds of correction in evidence/writing.json.
+MECHANICS_LABELS = {
+    "article_usage": "Articles",
+    "spelling_typo": "Spelling",
+    "preposition_idiom": "Prepositions and idiom",
+    "tense_voice": "Tense and voice",
+    "pronoun_antecedent": "Pronouns",
+    "cross_reference": "Cross-references",
+    "other": "Further corrections",
+}
+# A note about how the reviewer checked a passage, such as "Confirmed on the page
+# image", tells the author nothing. A note that also says what to do is kept.
+_PROCESS_NOTE = re.compile(
+    r"^(?:confirmed|verified|checked)(?: (?:on|in|against|from) the [\w -]{1,40})?[.!]?$"
+    r"|\b(?:confirmed|verified|checked|visible|seen)\b[^,;:]*"
+    r"\b(?:page image|text layer|(?:rendered|extracted) \w+)[.!]?$",
+    re.IGNORECASE,
+)
+
+
+def mechanics_label(kind: Any) -> str:
+    return MECHANICS_LABELS.get(str(kind)) or humanize(kind).capitalize()
 
 
 def render_current_writing_report(
@@ -1752,64 +2079,68 @@ def render_current_writing_report(
     mechanics_rows = writing_audit.get("mechanics")
     if not isinstance(mechanics_rows, list):
         raise ValueError("evidence/writing.json.mechanics must be an array")
+    # One heading for each kind of correction. A kind without one is left out.
+    printed: dict[str, list[str]] = {}
     for index, row in enumerate(mechanics_rows):
+        context = f"evidence/writing.json.mechanics[{index}]"
         if not isinstance(row, dict):
-            raise ValueError(f"evidence/writing.json.mechanics[{index}] must be an object")
-        group_id = required_text(row, "id", f"evidence/writing.json.mechanics[{index}]")
-        lines.extend([
-            f"### {index + 1}. {humanize(row.get('kind')).capitalize()}",
+            raise ValueError(f"{context} must be an object")
+        occurrences = row.get("occurrences")
+        if not isinstance(occurrences, list):
+            raise ValueError(f"{context}.occurrences must be an array")
+        group_id = required_text(row, "id", context)
+        consequence = required_text(row, "reader_consequence", context)
+        notes = required_text(row, "notes", context)
+        bounded = row.get("status") == "bounded"
+        if not occurrences and not bounded:
+            continue
+        group = printed.setdefault(mechanics_label(row.get("kind")), [])
+        group.extend([
             f"<!-- writing_group_id: {group_id}; render_verification: {row.get('render_verification')} -->",
             "",
         ])
-        occurrences = row.get("occurrences")
-        if not isinstance(occurrences, list):
-            raise ValueError(f"evidence/writing.json.mechanics[{index}].occurrences must be an array")
+        for occurrence_index, occurrence in enumerate(occurrences):
+            occurrence_context = f"{context}.occurrences[{occurrence_index}]"
+            if not isinstance(occurrence, dict):
+                raise ValueError(f"{occurrence_context} must be an object")
+            display_locator = reader_facing_locator(
+                required_text(occurrence, "locator", occurrence_context),
+                occurrence_context,
+                occurrence.get("reader_locator"),
+            )
+            before = required_text(occurrence, "quote", occurrence_context)
+            after = required_text(occurrence, "correction", occurrence_context)
+            group.extend([
+                f"<!-- occurrence_source: {occurrence.get('source_provenance')}; render_verification: {occurrence.get('render_verification')} -->",
+                f"- **{display_locator}:** Replace “{clean_join(before)}” with “{clean_join(after)}”",
+            ])
         if occurrences:
-            for occurrence_index, occurrence in enumerate(occurrences):
-                if not isinstance(occurrence, dict):
-                    raise ValueError(
-                        f"evidence/writing.json.mechanics[{index}].occurrences[{occurrence_index}] must be an object"
-                    )
-                locator = required_text(
-                    occurrence,
-                    "locator",
-                    f"evidence/writing.json.mechanics[{index}].occurrences[{occurrence_index}]",
-                )
-                display_locator = reader_facing_locator(
-                    locator,
-                    f"evidence/writing.json.mechanics[{index}].occurrences[{occurrence_index}]",
-                    occurrence.get("reader_locator"),
-                )
-                before = required_text(
-                    occurrence,
-                    "quote",
-                    f"evidence/writing.json.mechanics[{index}].occurrences[{occurrence_index}]",
-                )
-                after = required_text(
-                    occurrence,
-                    "correction",
-                    f"evidence/writing.json.mechanics[{index}].occurrences[{occurrence_index}]",
-                )
-                lines.extend([
-                    f"<!-- occurrence_source: {occurrence.get('source_provenance')}; render_verification: {occurrence.get('render_verification')} -->",
-                    f"- **{display_locator}:** Replace “{clean_join(before)}” with “{clean_join(after)}”",
-                ])
-            lines.append("")
+            group.append("")
+        if bounded:
+            group.extend([f"This category could not be fully checked. {_sentence(notes)}", ""])
         else:
-            lines.extend(["No correction is needed in this category.", ""])
+            notes = " ".join(
+                sentence for sentence in split_sentences(notes) if not _PROCESS_NOTE.search(sentence)
+            )
         related_comments = related_comment_list(row, comment_labels)
         if related_comments != "—":
+            # The comment explains the correction, so it is not explained here too.
             see_also = (
                 related_comments if legacy_comment_labels
                 else related_comments.replace("Editing comment ", "editing comment ")
             )
-            lines.extend([f"See {see_also} for the full explanation and revision request.", ""])
-        lines.extend([
-            f"**Why it matters:** {required_text(row, 'reader_consequence', f'evidence/writing.json.mechanics[{index}]')}",
-            "",
-            required_text(row, "notes", f"evidence/writing.json.mechanics[{index}]"),
-            "",
-        ])
+            group.extend([_sentence(f"See {see_also}"), ""])
+        elif occurrences:
+            group.extend([f"**Why it matters:** {consequence}", ""])
+        if notes and not bounded:
+            group.extend([notes, ""])
+    # "Further corrections" follow the named kinds.
+    if (further := printed.pop(MECHANICS_LABELS["other"], None)) is not None:
+        printed[MECHANICS_LABELS["other"] if printed else "Corrections"] = further
+    for number, (label, group) in enumerate(printed.items(), start=1):
+        lines.extend([f"### {number}. {label}", *group])
+    if not printed:
+        lines.extend(["No correction to grammar, spelling, punctuation or cross-references is needed.", ""])
 
     style_rows = writing_audit.get("style_suggestions")
     if not isinstance(style_rows, list):
@@ -1943,12 +2274,28 @@ def render_current_writing_report(
     return rendered
 
 
-def render_legacy_writing_report(review_dir: Path, ledger: dict[str, Any]) -> str:
-    """Preserve pre-v0.4 preambles for immutable and legacy-compatible packages."""
+QUICK_WRITING_PREAMBLE = (
+    "# Editing comments\n\n"
+    "These are the writing points that came up while reading the paper for its argument. "
+    "They are not a complete copyedit.\n"
+)
+
+
+def render_legacy_writing_report(
+    review_dir: Path, ledger: dict[str, Any], *, quick: bool = False,
+) -> str:
+    """Preserve pre-v0.4 preambles for immutable and legacy-compatible packages.
+
+    A quick review has no writing audit to build an assessment from, so it gets
+    a short standard opening unless its reviewer wrote one.
+    """
     destination = review_dir / "editing-comments.md"
-    if not destination.exists():
+    if destination.exists():
+        existing = destination.read_text(encoding="utf-8")
+    elif quick:
+        existing = QUICK_WRITING_PREAMBLE
+    else:
         raise ValueError("editing-comments.md preamble is required before deterministic detail generation")
-    existing = destination.read_text(encoding="utf-8")
     marker = "## Detailed Editing Comments"
     preamble = existing.split(marker, 1)[0].rstrip()
     # New editing comments exclude routine bibliography and citation-accuracy
@@ -1987,7 +2334,9 @@ def render_writing_report(
         if run is None:
             run = load(review_dir / "run.json")
         return render_current_writing_report(ledger, writing_audit, run)
-    return render_legacy_writing_report(review_dir, ledger)
+    return render_legacy_writing_report(
+        review_dir, ledger, quick=run is not None and run.get("mode") == "quick",
+    )
 
 
 def main() -> int:

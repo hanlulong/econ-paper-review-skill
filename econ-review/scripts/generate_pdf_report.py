@@ -24,6 +24,7 @@ from safe_io import (  # noqa: E402
     is_link_or_junction,
     strict_json_load,
 )
+import generate_reports  # noqa: E402
 from latex_pdf_renderer import (  # noqa: E402
     LatexRenderError,
     RenderProfile,
@@ -77,19 +78,6 @@ NAVIGATION_BLOCK = re.compile(
     re.DOTALL,
 )
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-VISIBLE_AUDIT_PROVENANCE = re.compile(
-    r"(?:"
-    r"\b(?:SRC-[0-9]{2,}(?:-PDF-B[0-9]{4,})?|ANC-[0-9]{2,}|PDF-B[0-9]{4,})\b"
-    r"|\bbbox\s*(?:[:=]\s*|\s+)[-+]?(?:[0-9]|\.[0-9])"
-    r"|\b(?:block|block_id|anchor_id|source_id)\s*[:=]\s*\S+"
-    r"|\bblock\s+id\s*[:=]\s*\S+"
-    r"|\b(?:extraction_method|parser_method|ocr_method)\s*[:=]\s*\S+"
-    r"|\bmethod\s*[:=]\s*(?:pdf_text_layer|ocr|tesseract|poppler|mathpix)\b"
-    r"|\bsha(?:-?256)?\s*[:=]\s*[0-9a-f]{32,64}\b"
-    r"|\bpage\s*=\s*[0-9]+\b"
-    r")",
-    re.IGNORECASE,
-)
 DERIVED_EVIDENCE_PREFIX = re.compile(
     r"^\[(?:Reviewer observation|Reviewer comparison|Figure observation|"
     r"Table observation|Checked absence|Computation)\]\s*",
@@ -111,11 +99,9 @@ WINDOWS_RESERVED = {
 
 def assert_author_facing_markdown_safe(markdown: str, source_name: str) -> None:
     """Reject reader documents that expose source-ingestion provenance."""
-    if VISIBLE_AUDIT_PROVENANCE.search(HTML_COMMENT.sub("", markdown)):
-        raise ValueError(
-            f"author-facing document {source_name} exposes an internal source, anchor, "
-            "block, bounding-box, or audit locator"
-        )
+    generate_reports.assert_author_facing_markdown_safe(
+        markdown, f"author-facing document {source_name}",
+    )
 
 
 @dataclass(frozen=True)

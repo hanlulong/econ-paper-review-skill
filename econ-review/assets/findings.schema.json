@@ -255,7 +255,7 @@
               ]
             },
             "patch": {"$ref": "#/$defs/patch"},
-            "effort": {"enum": ["hours", "days", "weeks", "new-data", "not-estimable"]},
+            "effort": {"enum": ["minutes", "hours", "days", "weeks", "new-data", "not-estimable"]},
             "publishability": {"type": "string", "minLength": 1},
             "dependencies": {"type": "array", "items": {"type": "string"}},
             "requires_new_data": {"type": "boolean"},

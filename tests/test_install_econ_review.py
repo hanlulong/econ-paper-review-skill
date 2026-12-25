@@ -1531,6 +1531,35 @@ class ManagedInstallerTests(unittest.TestCase):
             for client in (".claude-plugin", ".codex-plugin", "skills"):
                 self.assertTrue((fixture.skill / client).is_dir())
 
+    def test_setup_prints_and_records_the_installed_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = InstallerFixture(root / "source")
+            version_file = fixture.skill / "scripts" / "skill_version.py"
+            version_file.write_text('SKILL_VERSION = "1.2.3"\n', encoding="utf-8")
+            project = root / "project"
+            project.mkdir()
+            arguments = (
+                "--source", str(fixture.skill), "--local", str(project), "--codex", "--copy-only",
+            )
+            state_path = (
+                project / ".agents" / "skills" / "econ-review" / ".econ-review-install.json"
+            )
+            self.assertIn("Econ Review version: 1.2.3\n", self.run_installer(*arguments).stdout)
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state["skill_version"], "1.2.3")
+            self.assertIn("Already current", self.run_installer(*arguments).stdout)
+
+            # A copy installed before versions were recorded is not a user edit.
+            state.pop("skill_version")
+            state_path.write_text(json.dumps(state), encoding="utf-8")
+            version_file.write_text('SKILL_VERSION = "1.2.4"\n', encoding="utf-8")
+            updated = self.run_installer(*arguments)
+            self.assertIn("Econ Review version: 1.2.4\n", updated.stdout)
+            self.assertNotIn("Preserved", updated.stdout)
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state["skill_version"], "1.2.4")
+
     def test_plugin_shaped_standalone_install_is_migrated(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -295,8 +295,13 @@ python3 scripts/build_public_release.py --output /path/to/release.zip
 
 The plugin version is declared in `econ-review/.claude-plugin/plugin.json` and
 `econ-review/.codex-plugin/plugin.json`. Bump both to the same semantic version
-for every plugin release, together with `version` and `date-released` in the
-root `CITATION.cff`; the test suite rejects drift. This source repository
+for every plugin release, together with `SKILL_VERSION` in
+`econ-review/scripts/skill_version.py` and `version` and `date-released` in the
+root `CITATION.cff`; the test suite rejects drift. Finalization records the
+version in `run.json`, so finalize the fixture and the demo package again after
+the bump. `finalize_review.py --check` compares a package with today's wording
+only when the same version wrote it. For a package from another version it
+checks the receipt hashes and the review contract. This source repository
 ships the native plugin package but no marketplace. Before the release commit,
 validate the package and both client manifests:
 

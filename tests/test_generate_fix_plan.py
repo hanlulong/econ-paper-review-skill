@@ -172,7 +172,7 @@ class GenerateFixPlanTests(unittest.TestCase):
         }, "LOGIC-01"), "Revise Proposition 1 and its proof.")
 
     def test_action_keeps_the_full_implementation_steps(self) -> None:
-        # The plan is acted on, so paraphrase-aware trimming is left to the report.
+        # The plan is acted on, so a field is left out only when the other says all of it.
         fix = {
             "what": "Change 34 percent to 3.4 percent and audit every headline magnitude for decimal consistency.",
             "how": "Replace 34 percent with 3.4 percent and synchronize the abstract.",
@@ -182,6 +182,148 @@ class GenerateFixPlanTests(unittest.TestCase):
             MODULE.combined_action({"what": "Report the clustering level.", "how": "Cluster by state."}, "SE-01"),
             "Report the clustering level. Cluster by state.",
         )
+        # "Table 1" is not contained in "Table 10".
+        for what, how in (("Correct Table 1.", "Correct Table 10."), ("Correct Table 10.", "Correct Table 1.")):
+            self.assertEqual(MODULE.combined_action({"what": what, "how": how}, "TAB-01"), f"{what} {how}")
+
+    def plan_item(self, finding_id: str, change) -> tuple[str, str]:
+        """Render the fixture after *change*; return the item and the text before the items."""
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "review"
+            shutil.copytree(FIXTURE, target)
+            ledger = json.loads((target / "findings.json").read_text(encoding="utf-8"))
+            change(next(row for row in ledger["findings"] if row["id"] == finding_id))
+            (target / "findings.json").write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+            output = MODULE.render(target)
+        item = output.split(f"<!-- finding_id: {finding_id} -->", 1)[1].split("\n### ", 1)[0].split("\n## ", 1)[0]
+        return item, output.split("\n## P0", 1)[0]
+
+    def test_action_starts_with_the_minimum_repair(self) -> None:
+        def change(row: dict) -> None:
+            row["minimum_repair"] = "Run the shock under both rules, or drop the claim about the rule."
+            row["fix"].update(
+                what="Separate the two policies.",
+                how="Hold purchases fixed. The first option supports the claim; the second needs only new wording.",
+            )
+
+        item, _ = self.plan_item("LOGIC-01", change)
+        self.assertIn(
+            "- [ ] **Action:** Run the shock under both rules, or drop the claim about the rule. "
+            "Hold purchases fixed. The first option supports the claim; the second needs only new wording.\n",
+            item,
+        )
+        # Older ledgers have no minimum repair.
+        self.assertEqual(MODULE.combined_action({"what": "Report the size.", "how": ""}, "NUM-01", None), "Report the size.")
+
+    def test_plan_says_where_to_work_and_leaves_out_an_unusable_label(self) -> None:
+        def change(row: dict) -> None:
+            row["evidence"][0]["locator"] = {"section": "3", "exhibit": "Table 2", "page": 4}
+            row["related_locations"] = ["Section 5, p. 9: conclusion", "SRC-01; block_id=PDF-B0012", "Section 5, p. 9: conclusion"]
+
+        item, _ = self.plan_item("LOGIC-01", change)
+        self.assertIn("- **Where:** Section 3, Table 2, p. 4; Section 5, p. 9: conclusion\n", item)
+        # The inventory of places normally names the displayed one itself.
+        item, _ = self.plan_item("LOGIC-01", lambda row: row.update(related_locations=["Section 3, proof", "Abstract"]))
+        self.assertIn("- **Where:** Section 3, proof; Abstract\n", item)
+        # "Table 1" is not named by "Table 10", nor "Section 3" by "Section 3.2".
+        for locator, places, expected in (
+            ({"exhibit": "Table 1"}, ["Table 10, p. 9"], "Table 1; Table 10, p. 9"),
+            ({"section": "3"}, ["Section 3.2, proof"], "Section 3; Section 3.2, proof"),
+        ):
+            item, _ = self.plan_item("LOGIC-01", lambda row: (
+                row["evidence"][0].update(locator=locator), row.update(related_locations=places),
+            ))
+            self.assertIn(f"- **Where:** {expected}\n", item)
+
+    def test_plan_gives_exact_wording_only_where_it_is_not_given_already(self) -> None:
+        patch = {"before": "The action is unique.", "after": "The action is unique away from\nthe boundary."}
+        line = "- **Replace:** “The action is unique.” with “The action is unique away from the boundary.”"
+        item, _ = self.plan_item("LOGIC-01", lambda row: row["fix"].update(patch=patch))
+        self.assertIn(line, item)
+        for finding_id, change in (
+            ("LOGIC-01", lambda row: row["fix"].update(patch=None)),
+            ("LOGIC-01", lambda row: row["fix"].update(patch=patch, how="Write: The action is unique away from the boundary.")),
+            # The copyedit inventory lists this replacement.
+            ("WRT-01", lambda row: row["fix"].update(patch=patch)),
+        ):
+            item, _ = self.plan_item(finding_id, change)
+            self.assertNotIn("**Replace:**", item)
+        # A short replacement also occurs in actions that do not give it.
+        self.assertEqual(
+            MODULE.replacement_text({"patch": {"before": "teh", "after": "the"}}, "Correct the typo in the abstract."),
+            "“teh” with “the”",
+        )
+        self.assertEqual(
+            MODULE.replacement_text({"patch": {"before": "0.5", "after": "5"}}, "Change the elasticity 0.5 to 0.05."),
+            "“0.5” with “5”",
+        )
+        for action in ("Change 34 percent to 3.4 percent.", "Write “3.4 percent” in the abstract."):
+            self.assertEqual(
+                MODULE.replacement_text({"patch": {"before": "34 percent", "after": "3.4 percent"}}, action), "",
+            )
+
+    def test_plan_warns_that_replacement_wording_may_not_fit_the_result(self) -> None:
+        patch = {"before": "The action is unique.", "after": "The action is unique away from the boundary."}
+        warning = "use it only if it is still right once the action is done"
+        for value, printed in ((patch, True), (None, False)):
+            def change(row: dict) -> None:
+                row["fix"].update(patch=value)
+
+            with tempfile.TemporaryDirectory() as temporary:
+                target = Path(temporary) / "review"
+                shutil.copytree(FIXTURE, target)
+                ledger = json.loads((target / "findings.json").read_text(encoding="utf-8"))
+                for row in ledger["findings"]:
+                    change(row)
+                (target / "findings.json").write_text(json.dumps(ledger), encoding="utf-8")
+                self.assertEqual(warning in MODULE.render(target), printed)
+
+    def test_plan_says_when_a_claim_has_to_be_narrowed(self) -> None:
+        def change(repairability: str, alternative: str | None, supported: bool = True):
+            return lambda row: (
+                row.update(repairability=repairability),
+                row["fix"].update(
+                    claim_narrowing_alternative=alternative, current_design_can_support_primary_fix=supported,
+                ),
+            )
+
+        for arguments, expected in (
+            (("claim_narrowing", None), "- **Claim:** This repair narrows the claim.\n"),
+            (("claim_narrowing", "The result holds in one factory."),
+             "- **Claim:** This repair narrows the claim, for example: The result holds in one factory.\n"),
+            (("additional_analysis", "Describe the joint effect."),
+             "- **Claim:** Without this repair, the claim has to be narrowed, for example: Describe the joint effect.\n"),
+            (("within_current_design", None), None),
+            # Feasibility already names the alternative.
+            (("redesign", "Describe the joint effect.", False), None),
+        ):
+            with self.subTest(arguments=arguments):
+                item, _ = self.plan_item("LOGIC-01", change(*arguments))
+                if expected:
+                    self.assertIn(expected, item)
+                else:
+                    self.assertNotIn("**Claim:**", item)
+        self.assertIn("A bounded alternative is: Describe the joint effect.", item)
+
+    def test_quick_major_fixes_come_first(self) -> None:
+        def change(**values):
+            return lambda row: (
+                row.update({key: value for key, value in values.items() if key in {"severity", "repairability"}}),
+                row["fix"].update({key: value for key, value in values.items() if key in {"effort", "dependencies"}}),
+            )
+
+        quick = {"severity": "critical", "repairability": "within_current_design", "effort": "minutes", "dependencies": []}
+        title = MODULE.load(FIXTURE / "findings.json")["findings"][0]["title"]
+        _, top = self.plan_item("LOGIC-01", change(**quick))
+        self.assertIn(
+            "This major point is quick to fix and depends on nothing else, so it can be corrected first:"
+            f"\n\n- Comment 1: {title}\n", top,
+        )
+        for other in ({"effort": "days"}, {"dependencies": ["WRT-01"]}, {"repairability": "additional_analysis"}):
+            with self.subTest(other=other):
+                ledger = MODULE.load(FIXTURE / "findings.json")
+                change(**{**quick, **other})(ledger["findings"][0])
+                self.assertEqual(MODULE.quick_major_rows(ledger), [])
 
     def test_migration_boilerplate_is_rejected(self) -> None:
         row = copy.deepcopy(MODULE.load(FIXTURE / "findings.json")["findings"][0])

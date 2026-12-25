@@ -40,7 +40,7 @@ Group shared root causes into principal concerns. Count the root-cause concern o
 
 ## 2. Separate buckets
 
-- **Potentially dispositive:** could justify rejection if unresolved. State the affected central claim and repairability.
+- **Potentially dispositive:** could justify rejection if unresolved. State the affected central claim and repairability. A concern that narrowing a claim settles in full does not belong here unless little contribution would remain.
 - **Posture material:** could change the recommendation independently or cumulatively.
 - **Revision value:** a verified improvement with a realistic repair path that does not determine the posture.
 - **Minor:** useful polish or clarification. Mark objective grammar, notation, and factual corrections as required polish; mark preference-based style alternatives as optional. Never hold the paper hostage over this bucket.
@@ -75,28 +75,30 @@ Use this order:
 1. `Overall assessment`: question, approach, evidence, answer, verified contribution, and specific strengths.
 2. `Recommendation and main grounds`: assessment, rationale, repairability, and upgrade conditions.
 3. `Issues that could prevent publication`: principal concerns mapped to active findings.
-4. `Other major issues`: every posture-material finding not already grouped above.
+4. `Other major issues`: every posture-material finding not already grouped above. The generator prints the title, the issue, and the comment number, and adds every remaining critical or major comment, so no major point is missing from the opening.
 5. `Is the argument convincing?`: which links work, which remain provisional, and what would change the assessment.
 6. `Closest literature and key differences`, when material verified comparisons exist: what each distinct prior work establishes, the meaningful overlap and difference, whether the manuscript's contribution claim survives, and the minimum fair reframing. Mention each intellectual work once and place this section immediately before the detailed comments.
+
+Name the strongest verified consequence in the opening, with its number: the corrected p-value, or the 3.4 percent that the abstract gives as 34. When a critical finding puts a result in doubt, no strength, assessment, or comment may say that the paper "establishes" or "shows" that result; write that it reports it. Let the length follow the paper: a manuscript of a few hundred words gets a short review that leads with what changes its conclusion.
 
 Do not imitate any one journal's stock opening or word limit. The transferable standard is accurate reconstruction, decisive prioritization, constructive specificity, and a clear claim-evidence judgment.
 
 ## 5. Set a posture
 
-If both the target venue and broad tier are unspecified, set the publication posture to `Not assessed`. Still give a clear technical and contribution assessment, identify the revision path, and state what evidence would resolve each concern. Do not translate technical severity into an acceptance or revise-and-resubmit label without a publication bar. A named venue is not required when the user supplies a broad tier.
+If both the target venue and broad tier are unspecified, set the publication posture to `Not assessed`. The report then leads with a plain verdict, generated from the principal concerns: whether the main claim is supported, and whether the paper needs rewording, new analysis, a new solution, or more. Write `posture_rationale` to explain that verdict and the revision path; do not spend it on the missing venue. Do not translate technical severity into an acceptance or revise-and-resubmit label without a publication bar. A named venue is not required when the user supplies a broad tier.
 
 Use:
 
-- `Reject`: one or more essential problems are not realistically repairable within the present design, or the contribution falls materially short of the target bar.
+- `Reject`: one or more essential problems are not realistically repairable within the present design, the central result may not survive the analysis it needs, or the contribution falls materially short of the target bar. Name the ground in `posture_rationale`.
 - `Weak R&R`: substantial uncertainty remains, but a specified revision could produce a publishable paper.
 - `Strong R&R`: the paper is promising and the remaining essential work is clear and feasible.
 - `Accept`: no essential or major issue remains; use rarely in pre-submission review.
 
-Present this as the reviewer's recommendation, not a prediction. Do not imply that an editor has decided the paper. State what evidence or revision would upgrade the recommendation.
+When the main effect is not identified, say why the recommendation is not the next one down. Present this as the reviewer's recommendation, not a prediction. Do not imply that an editor has decided the paper. State what evidence or revision would upgrade the recommendation.
 
 ## 6. Apply the signature test
 
-Ask: flaws and all, is there a real paper here that advances understanding? State what is genuinely strong. Do not use a token compliment; identify the actual asset, insight, design, data, or result worth preserving.
+Ask: flaws and all, is there a real paper here that advances understanding? State what is genuinely strong. Do not use a token compliment; identify the actual asset, insight, design, data, or result worth preserving. A strength is a reason to value the paper. That an equation or a number is stated clearly enough for its error to be found is not a strength. If the paper has only one, name one.
 
 ## 7. Enforce publication value
 

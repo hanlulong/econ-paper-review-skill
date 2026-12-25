@@ -1,6 +1,8 @@
 # A Boundary Case in a Static Signaling Model
 
-**Full review. Recommendation: Not assessed. 1 substantive comment; 1 editing comment.**
+**The main claim is not yet supported. The paper can fix the main concern within its present design.**
+
+**Full review. Recommendation: Not assessed, because no target journal was named. 1 substantive comment; 1 editing comment.**
 
 Assessment date: 2026-07-13
 
@@ -8,7 +10,7 @@ Start with [paper-review.pdf](paper-review.pdf). It combines the referee report,
 
 ## Other reader files
 
-- [Referee report](reports/referee-report.md) - overall assessment and exhaustive detailed comments.
+- [Referee report](reports/referee-report.md) - overall assessment and detailed comments.
 - [Editing comments](reports/editing-comments.md) - writing, terminology, mechanics, and presentation.
 - [Revision plan](reports/revision-plan.md) - prioritized actions and completion evidence.
 

@@ -23,6 +23,7 @@ from safe_io import (  # noqa: E402
     strict_json_load,
 )
 from generate_pdf_report import build_professional_pdf, paper_identity  # noqa: E402
+from generate_reports import technical_verdict  # noqa: E402
 from latex_pdf_renderer import LatexRenderError  # noqa: E402
 from validate_review import validate_review  # noqa: E402
 
@@ -85,6 +86,14 @@ def delivery_readme(review_dir: Path) -> str:
         "not_assessed": "Not assessed",
     }.get(posture_key, posture_key.replace("_", " ").title())
     mode = str(run.get("mode") or "review").title()
+    target = run.get("target") if isinstance(run.get("target"), dict) else {}
+    if posture_key == "not_assessed":
+        verdict = " ".join(technical_verdict(findings, synthesis)).strip()
+        verdict_line = f"**{verdict}**\n\n" if verdict else ""
+        if not str(target.get("venue") or "").strip() and target.get("tier") in {None, "unspecified"}:
+            posture += ", because no target journal was named"
+    else:
+        verdict_line = ""
     paper_title, _, assessment_date = paper_identity(review_dir, run)
     writing_line = (
         "- [Editing comments](reports/editing-comments.md) - writing, terminology, mechanics, and presentation.\n"
@@ -104,7 +113,8 @@ def delivery_readme(review_dir: Path) -> str:
     date_line = f"Assessment date: {assessment_date}\n\n" if assessment_date else ""
     return (
         f"# {paper_title}\n\n"
-        f"**{mode} review. Recommendation: {posture}. "
+        + verdict_line
+        + f"**{mode} review. Recommendation: {posture}. "
         f"{substance} substantive {'comment' if substance == 1 else 'comments'}; "
         f"{writing} editing {'comment' if writing == 1 else 'comments'}.**\n\n"
         + date_line
@@ -117,7 +127,8 @@ def delivery_readme(review_dir: Path) -> str:
         )
         + " in one formatted document.\n\n"
         + "## Other reader files\n\n"
-        + "- [Referee report](reports/referee-report.md) - overall assessment and exhaustive detailed comments.\n"
+        + "- [Referee report](reports/referee-report.md) - overall assessment and detailed comments."
+        + (" A quick review looks for the main problems and does not list every one.\n" if run.get("mode") == "quick" else "\n")
         + round_line
         + writing_line
         + "- [Revision plan](reports/revision-plan.md) - prioritized actions and completion evidence.\n\n"

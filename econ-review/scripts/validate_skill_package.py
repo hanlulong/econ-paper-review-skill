@@ -26,6 +26,7 @@ from safe_io import strict_json_load, strict_json_loads  # noqa: E402
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---(?:\n|\Z)", re.DOTALL)
 LOCAL_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+DECLARED_VERSION = re.compile(r'^SKILL_VERSION = "([^"\n]+)"$', re.MULTILINE)
 STRICT_SEMVER = re.compile(
     r"(?:0|[1-9][0-9]*)\."
     r"(?:0|[1-9][0-9]*)\."
@@ -47,6 +48,7 @@ REQUIRED_RUNTIME = {
     "review_timing.py",
     "safe_io.py",
     "setup_econ_review.py",
+    "skill_version.py",
     "trust_spine.py",
     "validate_review.py",
 }
@@ -471,6 +473,11 @@ def _validate_plugin_payload(
         manifests.append(value)
     if len(manifests) == 2 and manifests[0].get("version") != manifests[1].get("version"):
         errors.append("Claude and Codex plugin manifest versions are not synchronized")
+    version_path = root / "scripts" / "skill_version.py"
+    if manifests and version_path.is_file():
+        declared = DECLARED_VERSION.search(version_path.read_text(encoding="utf-8"))
+        if declared is None or declared.group(1) != manifests[0].get("version"):
+            errors.append("scripts/skill_version.py does not carry the plugin manifest version")
 
     if (
         not isinstance(skill_name, str)

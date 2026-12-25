@@ -30,7 +30,7 @@ When the user supplies a handoff:
 5. For `challenged`, rerun the counterargument and verification pass using the supplied response as an author-side claim. The result may remain open, become weakened, or be dismissed; record the evidence.
 6. Keep `deferred` findings active unless the paper has independently changed enough to resolve them.
 7. For `not_relevant` and `not_addressable`, retain the imported entry in the evidence trail but exclude that exact finding ID from the next-round active report, editing comments, viewer queue, and generated revision plan. Do not use the exclusion to suppress a materially new issue under a recycled ID.
-8. Preserve the handoff in the new review evidence trail and summarize imported, excluded, unmatched, and newly created findings in `evidence/verification.md`.
+8. Preserve the handoff in the new review evidence trail and summarize imported, excluded, unmatched, and newly created findings in `evidence/handoff-summary.md`. Do not put the summary in `evidence/verification.md`: finalization rewrites that file from `verification.json`.
 
 For v0.4, also validate event UUID uniqueness, the immediate-predecessor parent chain, chronological order, replayed disposition, note, personal priority, reviewed state, and maximum sizes. Never trust client-supplied current fields when they disagree with the event chain. An excluded disposition must have `reviewed: true`.
 

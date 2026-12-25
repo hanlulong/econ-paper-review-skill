@@ -21,7 +21,7 @@ Use one or more typed evidence records. `type` names the source object:
 
 - `quote`: short verbatim text with a resolvable page, section, paragraph, or source-line locator.
 - `equation`: equation label or exact expression plus locator.
-- `table_cell`: exhibit, row, column, value, and page.
+- `table_cell`: exhibit, row, column, value, and page. Name the exhibit as the paper does, with a column or panel if useful (`Table 3, column 2`); keep the word `Appendix`, because `Table 1` and `Appendix Table 1` are two tables.
 - `figure`: figure/panel plus the visible feature relied upon; state when image resolution limits the read.
 - `code`: file, line or function, and relevant snippet or output.
 - `literature`: verified DOI or stable URL plus the precise proposition supported.
@@ -42,7 +42,7 @@ Classify claim support as:
 - `inconclusive_from_text`
 - `not_assessed`
 
-Prefer `inconclusive_from_text` to a manufactured pass or failure. An omission becomes a criticism only after a targeted absence search and only when disclosure is necessary to evaluate or reproduce a material claim.
+Prefer `inconclusive_from_text` to a manufactured pass or failure. A finding in a finished review may keep that state when it rests on a checked absence or states its `evidence_boundary`; `not_assessed` may not remain. An omission becomes a criticism only after a targeted absence search and only when disclosure is necessary to evaluate or reproduce a material claim.
 
 ## Minimize bias and protect confidentiality
 

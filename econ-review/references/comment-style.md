@@ -16,11 +16,11 @@ Use these visible fields exactly once and in this order:
 
 1. `Issue`: a one-sentence paper-specific diagnosis matching the ledger.
 2. `Relevant text`: the shortest sufficient evidence. Render verbatim passages and normalized source transcriptions as block quotes. Render reviewer observations, figure/table observations, computations, comparisons, and checked absences as unquoted evidence notes. Do not expose internal bracket labels such as `[Reviewer observation]` in the report. Canonical `representation` metadata preserves provenance; never present reviewer prose or an omission as manuscript text. A verbatim quotation starts and ends at a sentence or clause boundary, or marks the omission with an ellipsis, and it keeps every word the concern depends on: the grammatical subject of an agreement error, the qualifier or adverb of an overclaim, the equation a specification comment is about. PDF text layers break sentences at typeset line ends, so continue the excerpt across the line break instead of stopping at it; the report rejoins those lines into running prose.
-3. `Concern`: explain, in complete sentences, what the evidence establishes, where it stops, the missing logical step, and the paper-specific consequence. Do not merely rename or repeat the issue.
+3. `Concern`: explain, in complete sentences, the missing logical step and the paper-specific consequence. Say how far the evidence goes only where that changes what the author should do. Do not merely rename or repeat the issue.
 4. `Suggestions`: give the minimum repair first, explain how it resolves the concern, and say what the proposed check would teach the reader if the broader claim is retained. Label optional strengthening as optional.
 5. `Status`: `[Pending]`, always last.
 
-The visible merge is presentational. Keep `fix.what`, `fix.how`, and `fix.resolved_when` distinct in canonical state. Also store `evidence_boundary`, `minimum_repair`, one `display_evidence_id`, and any `related_evidence_ids` or `related_locations`. Multi-location conflicts must expose the other checked locations in a compact sentence. Do not copy the same recommendation into multiple fields.
+The visible merge is presentational. Keep `fix.what`, `fix.how`, and `fix.resolved_when` distinct in canonical state. Also store `minimum_repair`, `evidence_boundary` (what the evidence can and cannot settle; the report prints it only where it says something the comment does not), one `display_evidence_id`, and any `related_evidence_ids` or `related_locations`. Multi-location conflicts must expose the other checked locations in a compact sentence. Do not copy the same recommendation into multiple fields.
 
 Leave a blank line after the block quote. This is a rendering requirement, not cosmetic: without it, CommonMark may absorb the following bold label into the quotation.
 
@@ -31,12 +31,12 @@ For a claimed contradiction, retain the exact operative words on both sides—es
 Write each substantive comment to answer five questions:
 
 1. What exact decision or interpretation does a reader need to make?
-2. What does the current evidence establish, and where does it stop?
+2. What does the evidence show, and what is missing?
 3. Which paper-specific claim, estimate, proposition, counterfactual, or interpretation is affected?
 4. What is the minimum sufficient repair, and what single decisive check is needed only if the broader claim remains?
 5. What observable revision would close the comment?
 
-Prefer the affirmative boundary: `The current evidence establishes X; it does not yet establish Y.` Credit an existing safeguard only when it materially narrows the consequence or repair. Do not invent an author motive or hypothetical defense.
+Stop when the consequence is clear. Do not close a comment with "the evidence establishes X; it does not establish Y": the Issue has already said so, and the pattern becomes a refrain when it ends every comment. Add a limit only when it changes the consequence or the repair, and state it as a fact about this paper ("Table 5 pools both waves, so the check needs only a split of the existing sample"). Credit an existing safeguard only when it materially narrows the consequence or repair. Do not invent an author motive or hypothetical defense.
 
 Make every comment self-contained. Do not assume the author has read the ledger, another comment, or an audit appendix. Walk through the reasoning in the order a reader encounters it: what the paper says, what follows from that evidence, which step does not follow, why that changes the interpretation, and how the proposed revision closes the gap. Critical and major comments normally need three to six clear sentences in `Concern` and enough explanation in `Suggestions` to make the repair executable; minor editing comments may remain compact. These are guides to completeness, not word caps or a template to pad. When a recommendation calls for a diagnostic, explain what it tests and how the plausible outcomes would change the paper's claim. The author should never have to infer why a requested exercise matters.
 
@@ -52,13 +52,13 @@ Write for a competent economist who does not work in the paper's method or setti
 - Expand a non-obvious acronym introduced by the reviewer at its first use in each comment, then use the acronym consistently. If the quoted manuscript passage contains the acronym, gloss it in the author-facing prose before relying on it. Do not manufacture expansions for mathematical symbols, exhibit labels, standard units, or an acronym that appears only inside the verbatim quote.
 - Give a short functional gloss for a load-bearing specialist term when an economist outside the subfield may not know what inference it controls. Explain what a named test or estimator checks before recommending it. Do not turn the comment into a glossary, and do not force a one-method-per-sentence rule when a comparison among methods is itself the issue.
 - State the consequence in paper-specific terms: name the estimate, sign, proposition, counterfactual, exhibit, population, or interpretation that could change, or say what a reader could wrongly conclude. Avoid stopping at abstractions such as `threatens identification` or `changes the estimand`.
-- State each repair once. Merge strategic direction and implementation into one sequence; do not concatenate two versions of the same recommendation. Explain why the change is sufficient and, when a diagnostic is requested, how each possible result would affect the claim.
+- State each repair once. Merge strategic direction and implementation into one sequence; do not concatenate two versions of the same recommendation. The report prints every sentence of `minimum_repair` and `fix.how` unless another sentence there already says all of it, so a paraphrase is printed twice. Preflight notes repair sentences that look alike. Explain why the change is sufficient and, when a diagnostic is requested, how each possible result would affect the claim.
 
-The validator enforces only high-signal surface failures: prohibited meta-scaffolding at the start of `Concern` or `Suggestions`, malformed acronym capitalization, and near-duplicate sentences within `Suggestions`. Acronym and jargon adequacy remains a semantic verification pass because a universal hard-coded dictionary would misclassify field-standard vocabulary, manuscript-defined terms, symbols, and quoted text across empirical and theoretical papers.
+The validator enforces only high-signal surface failures: prohibited meta-scaffolding at the start of `Concern` or `Suggestions`, malformed acronym capitalization, and a sentence within `Suggestions` that only restates another. Acronym and jargon adequacy remains a semantic verification pass because a universal hard-coded dictionary would misclassify field-standard vocabulary, manuscript-defined terms, symbols, and quoted text across empirical and theoretical papers.
 
 ## Major technical comment
 
-The fixed fields provide scanability, not an excuse for compressed reasoning. Use cohesive paragraphs inside `Concern` and `Suggestions` whenever the issue needs explanation. State the affirmative evidence boundary, show the missing link, name the affected object, give the minimum repair, and—only if the broader claim remains—one decisive check. The labels are mandatory and exempt from repeated-label lint. Vary paragraph count, openings, and cadence; do not repeat any nontechnical sentence across three comments. Keep resolution conditions as paper-specific observables in the ledger, not report boilerplate.
+The fixed fields provide scanability, not an excuse for compressed reasoning. Use cohesive paragraphs inside `Concern` and `Suggestions` whenever the issue needs explanation. Show the missing link, name the affected object, give the minimum repair, and—only if the broader claim remains—one decisive check. The labels are mandatory and exempt from repeated-label lint. Vary paragraph count, openings, and cadence; do not repeat any nontechnical sentence across three comments. Keep resolution conditions as paper-specific observables in the ledger, not report boilerplate.
 
 ## Theory, structural, and macro variants
 
@@ -77,6 +77,7 @@ Editing-channel comments use this compact correction form by default. If an appa
 ## Tone and title rules
 
 - Describe the manuscript object, not the authors' competence or intent.
+- Give the title the certainty of the comment. If the body says that the shock may be 100 times too large, the title does not say that it is.
 - Use consequence-centered titles; avoid `invalid`, `incorrect`, `severe`, `fatal`, `obvious`, and `fundamental` unless the state is formally proven.
 - Do not begin with generic boilerplate such as `As written`, `There seems to be an issue`, or `The document would benefit from`.
 - Avoid courtroom phrases such as `the strongest author-side defense` and `supports that defense only to this extent`.
@@ -89,6 +90,8 @@ Editing-channel comments use this compact correction form by default. If an appa
 ## Repair and scanability rules
 
 - Put the primary repair before optional strengthening.
+- If your own calculation already answers the test you would ask for, give the answer and its assumptions instead of posing the test.
+- In a short manuscript, group small points of the same kind, such as undefined symbols or missing units, in one comment.
 - If a repair contains more than three actions, separate minimum repair, decisive check, and optional strengthening.
 - Require a resolution condition for every critical or major comment.
 - Keep record inventories, derivations, and search logs in evidence artifacts; cite representative examples in the comment.
@@ -97,7 +100,7 @@ Editing-channel comments use this compact correction form by default. If an appa
 
 ## Lint phrases
 
-Remove these repeated constructions from detailed feedback unless they are inside a manuscript quote:
+Remove these repeated constructions from detailed feedback unless they are inside double quotation marks:
 
 - `As written,`
 - `A careful reader cannot tell whether the stated claim is supported at the precision and scope presented.`
@@ -106,9 +109,11 @@ Remove these repeated constructions from detailed feedback unless they are insid
 - `The checked manuscript supports that defense only to this extent`
 - `A proportionate repair is to`
 - `leading-field verification requires`
-- `the authors fail to`
+- `the authors fail to` (but `fail to reject` is fine)
 - `the authors ignore`
+- `There seems to be an issue` and `The document would benefit from`
+- the workflow terms listed above, such as `finding ID` or `coverage unit` followed by an ID
 
 Also reject malformed leading acronyms such as `vAR`, `iRF`, `hPI`, `sVAR`, and `fOMC`. Re-read the full detailed-comment section for repeated openings and nontechnical sentences before shipping.
 
-In current comments, reject `Concern` openings that merely announce concern and `Suggestions` openings such as `I suggest`, `I recommend`, `To address this issue`, or `A possible fix is`. Reject repeated recommendation sentences; distinct tests, boundaries, and implementation steps are not duplicates.
+In current comments, reject `Concern` openings that merely announce concern, such as `The concern is`, `The problem is`, `The issue is`, or `This matters because`, and `Suggestions` openings such as `I suggest`, `I recommend`, `To address this issue`, or `A possible fix is`. Reject repeated recommendation sentences; distinct tests, boundaries, and implementation steps are not duplicates, even when they differ in one word, such as the sample, the table, or the cluster level.

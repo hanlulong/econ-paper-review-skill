@@ -19,6 +19,7 @@ import json
 import ntpath
 import os
 import platform
+import re
 import shlex
 import shutil
 import stat
@@ -281,6 +282,17 @@ def file_manifest(root: Path, files: Iterable[Path]) -> dict[str, str]:
     }
 
 
+def declared_skill_version(root: Path) -> str | None:
+    """Read the version from a skill tree without importing code from it."""
+
+    try:
+        text = (root / "scripts" / "skill_version.py").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+    match = re.search(r'^SKILL_VERSION = "([^"\n]+)"$', text, re.MULTILINE)
+    return match.group(1) if match else None
+
+
 def manifest_digest(manifest: dict[str, str]) -> str:
     data = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(data).hexdigest()
@@ -345,6 +357,7 @@ def destination_is_current(
         "source_manifest": source_manifest,
         "source_tree_sha256": manifest_digest(source_manifest),
         "runtime_python": expected_runtime,
+        "skill_version": declared_skill_version(destination),
     }:
         return False
     for relative, digest in source_manifest.items():
@@ -368,7 +381,8 @@ def managed_destination_is_intact(destination: Path) -> bool:
         state = _strict_json_object(state_path.read_bytes(), "installed skill state")
         source_manifest = state.get("source_manifest")
         if (
-            set(state)
+            # Copies installed before 0.4.0 have no skill_version.
+            set(state) - {"skill_version"}
             != {
                 "runtime_python",
                 "schema_version",
@@ -1252,6 +1266,7 @@ def install_one(
                 "source_manifest": source_manifest,
                 "source_tree_sha256": manifest_digest(source_manifest),
                 "runtime_python": str(runtime_python) if runtime_python else None,
+                "skill_version": declared_skill_version(stage),
             },
         )
         validate_source(stage)
@@ -2117,6 +2132,8 @@ def _perform_setup(
             "econ-review support was prepared, but PDF setup is incomplete; "
             "follow the Poppler guidance and rerun this command."
         )
+    if version := declared_skill_version(source):
+        print(f"Econ Review version: {version}")
     if review_desk_path is not None:
         print("Review Desk is installed and ready without Node.js or npm.")
     if not args.support_only:
