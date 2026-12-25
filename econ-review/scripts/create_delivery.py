@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -36,6 +37,13 @@ READER_FILES = {
 }
 DELIVERY_ROOT_NAMES = {"README.md", PDF_NAME, "reports", "supporting"}
 DELIVERY_REPORT_NAMES = {Path(path).name for path in READER_FILES.values()}
+# The delivery README asks the author to save these Review Desk downloads here.
+HANDOFF_PATTERNS = (
+    "*review-actions*.json",
+    "revision-tasks*.json",
+    "revision-agent-brief*.md",
+    "revision-response*.json",
+)
 OS_JUNK_NAMES = {".ds_store", "thumbs.db", "desktop.ini"}
 NAVIGATION_BLOCK = re.compile(
     r"<!-- review-navigation:start -->.*?<!-- review-navigation:end -->",
@@ -192,6 +200,15 @@ def copy_reader_files(review_dir: Path, delivery_dir: Path, pdf_bytes: bytes) ->
             atomic_write_text(delivery_dir, destination, markdown)
 
 
+def is_handoff_file(path: Path) -> bool:
+    """Return whether a delivery entry is a saved Review Desk or agent handoff."""
+    return (
+        any(fnmatch.fnmatchcase(path.name.casefold(), pattern) for pattern in HANDOFF_PATTERNS)
+        and not is_link_or_junction(path)
+        and path.is_file()
+    )
+
+
 def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[Path]:
     """Reject ambiguous parent contents before refreshing generated reader files."""
     junk: list[Path] = []
@@ -202,7 +219,9 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
             junk.append(path)
     unexpected_root = sorted(
         path.name for path in delivery_dir.iterdir()
-        if path.name not in DELIVERY_ROOT_NAMES and path.name.casefold() not in OS_JUNK_NAMES
+        if path.name not in DELIVERY_ROOT_NAMES
+        and path.name.casefold() not in OS_JUNK_NAMES
+        and not is_handoff_file(path)
     )
     if unexpected_root:
         raise ValueError(
@@ -236,6 +255,14 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
     if review_dir != delivery_dir / "supporting":
         raise ValueError("in-place reader delivery must contain the canonical supporting directory")
     return junk
+
+
+def check_delivery_destination(review_dir: Path, delivery_dir: Path) -> None:
+    """Stop before finalization when an in-place delivery could not be refreshed."""
+    review_dir = review_dir.expanduser().resolve(strict=True)
+    delivery_dir = delivery_dir.expanduser().resolve(strict=False)
+    if review_dir.name == "supporting" and review_dir.parent == delivery_dir:
+        validate_in_place_destination(review_dir, delivery_dir)
 
 
 def create_delivery(
@@ -345,6 +372,10 @@ def create_delivery(
             ),
         )
         copy_reader_files(review_dir, staged, pdf_bytes)
+        if delivery_dir.is_dir():
+            for path in delivery_dir.iterdir():
+                if is_handoff_file(path):
+                    shutil.copy2(path, staged / path.name)
         previous = None
         if delivery_dir.exists():
             previous = delivery_dir.with_name(f".{delivery_dir.name}.backup-{os.getpid()}")
