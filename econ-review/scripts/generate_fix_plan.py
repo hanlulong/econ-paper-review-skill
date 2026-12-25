@@ -55,6 +55,32 @@ def active_findings(ledger: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def without_resolved_dependencies(
+    rows: list[dict[str, Any]], ledger: dict[str, Any],
+) -> tuple[list[dict[str, Any]], set[str]]:
+    """Drop prerequisites that an earlier revision already closed.
+
+    Also return the IDs of the findings that lost one, so the plan can say that
+    nothing remains to be done first.
+    """
+    resolved = {
+        row.get("id") for row in ledger["findings"]
+        if isinstance(row, dict) and row.get("status") == "resolved"
+    }
+    kept: list[dict[str, Any]] = []
+    affected: set[str] = set()
+    for row in rows:
+        fix = row.get("fix")
+        dependencies = fix.get("dependencies") if isinstance(fix, dict) else None
+        if isinstance(dependencies, list) and resolved.intersection(dependencies):
+            affected.add(str(row.get("id")))
+            row = {**row, "fix": {
+                **fix, "dependencies": [item for item in dependencies if item not in resolved],
+            }}
+        kept.append(row)
+    return kept, affected
+
+
 def dependency_order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_id = {row.get("id"): row for row in rows}
     if len(by_id) != len(rows) or None in by_id:
@@ -263,7 +289,7 @@ def feasibility_text(fix: dict[str, Any]) -> str:
 def render(review_dir: Path) -> str:
     run = load(review_dir / "run.json")
     ledger = load(review_dir / "findings.json")
-    rows = active_findings(ledger)
+    rows, resolved_prerequisites = without_resolved_dependencies(active_findings(ledger), ledger)
     for row in rows:
         if row.get("severity") == "critical" and not (
             row.get("decision_role") == "potentially_dispositive"
@@ -374,6 +400,8 @@ def render(review_dir: Path) -> str:
                         for dependency in dependencies
                     )
                     if dependencies
+                    else "None remaining"
+                    if finding_id in resolved_prerequisites
                     else "None"
                 ),
                 "",

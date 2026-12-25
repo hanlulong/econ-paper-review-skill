@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import sys
@@ -17,7 +18,9 @@ SCRIPTS = ROOT / "econ-review" / "scripts"
 FIXTURE = ROOT / "tests" / "fixtures" / "valid-review"
 sys.path[:0] = [str(SCRIPTS), str(ROOT / "tests")]
 import finalize_review as FINALIZER  # noqa: E402
+import generate_fix_plan  # noqa: E402
 import review_timing  # noqa: E402
+import skill_version  # noqa: E402
 import test_round_reconciliation as ROUND  # noqa: E402
 import validate_review as VALIDATOR  # noqa: E402
 
@@ -308,6 +311,16 @@ class FailingStateTests(PreflightTestCase):
                     resolved_when="The paper implements this repair.")),
                 ("LOGIC-01", "generic completion boilerplate"),
             ),
+            "dismissed prerequisite": (
+                lambda ledger: (
+                    ledger["findings"].append({
+                        **copy.deepcopy(self.second_finding(ledger)),
+                        "id": "WRT-09", "status": "dismissed",
+                    }),
+                    self.second_finding(ledger)["fix"].update(dependencies=["WRT-09"]),
+                ),
+                ("WRT-01", "depends on dismissed WRT-09"),
+            ),
         }
         for label, (edit, expected) in states.items():
             with self.subTest(state=label):
@@ -317,6 +330,52 @@ class FailingStateTests(PreflightTestCase):
                 self.assertTrue(
                     any(all(text in error for text in expected) for error in errors), errors
                 )
+
+    def test_essential_item_may_not_wait_for_a_lower_priority_one(self) -> None:
+        ledger = read(FIXTURE / "findings.json")
+        first, second = copy.deepcopy(ledger["findings"][0]), copy.deepcopy(ledger["findings"][0])
+        first.update(severity="major")
+        first["fix"]["dependencies"] = ["LOGIC-02"]
+        second.update(
+            id="LOGIC-02", severity="major", essential=False, decision_role="posture_material",
+            importance_rank=2,
+        )
+        ledger["findings"] = [first, second]
+        target = self.draft()
+        write(target / "findings.json", ledger)
+        self.assertTrue(any(
+            "finding LOGIC-01 depends on lower-priority LOGIC-02" in error
+            for error in VALIDATOR.validate_review(target)
+        ))
+
+    def test_a_package_finalized_earlier_keeps_its_plan_order(self) -> None:
+        def edit(ledger: dict) -> None:
+            first = ledger["findings"][0]
+            for finding_id, status in (("LOGIC-02", "open"), ("LOGIC-03", "dismissed")):
+                ledger["findings"].append({
+                    **copy.deepcopy(first), "id": finding_id, "status": status,
+                    "essential": False, "decision_role": "posture_material",
+                    "severity": "major",
+                })
+            first["severity"] = "major"
+            first["fix"]["dependencies"] = ["LOGIC-02", "LOGIC-03"]
+
+        target = self.draft()
+        shutil.copy2(FIXTURE / "finalization.json", target / "finalization.json")
+        self.edit(target, "findings.json", edit)
+        expected = [
+            "finding LOGIC-01 depends on lower-priority LOGIC-02",
+            "finding LOGIC-01 depends on dismissed LOGIC-03",
+        ]
+        for version, count in ((skill_version.SKILL_VERSION, 2), ("0.0.1", 0)):
+            with self.subTest(version=version):
+                self.edit(target, "run.json", lambda run: (
+                    run.update(status="complete"),
+                    run["provenance"]["package_versions"].update({"econ-review": version}),
+                ))
+                errors = VALIDATOR.validate_review(target)
+                found = [text for text in expected if any(text in error for error in errors)]
+                self.assertEqual(len(found), count, errors)
 
     def test_problems_of_every_kind_are_reported_together(self) -> None:
         target = self.draft()
@@ -358,6 +417,20 @@ class FailingStateTests(PreflightTestCase):
             with mock.patch.object(latex_pdf_renderer, "select_healthy_renderer", return_value=(None, ())):
                 self.assertEqual(FINALIZER.completion_preflight(target), [])
         self.assertEqual(self.preflight(target), [])
+
+    def test_resolved_prerequisite_no_longer_blocks_the_plan(self) -> None:
+        def edit(ledger: dict) -> None:
+            closed = {**copy.deepcopy(ledger["findings"][0]), "id": "LOGIC-05", "status": "resolved"}
+            ledger["findings"][0]["fix"]["dependencies"] = ["LOGIC-05"]
+            ledger["findings"].append(closed)
+
+        target = self.draft()
+        self.edit(target, "findings.json", edit)
+        errors = self.preflight(target)
+        self.assertFalse(any("generate_fix_plan" in error or "depend" in error for error in errors), errors)
+        plan = generate_fix_plan.render(target)
+        self.assertIn("- **Dependencies:** None remaining\n", plan)
+        self.assertNotIn("LOGIC-05", plan)
 
 
 class BrokenLedgerTests(PreflightTestCase):

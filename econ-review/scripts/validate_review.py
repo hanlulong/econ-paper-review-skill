@@ -35,7 +35,10 @@ from generate_reports import (  # noqa: E402
     validate_current_venue_fit,
 )
 from round_reconciliation import validate_round_reconciliation  # noqa: E402
-from generate_fix_plan import comment_labels as plan_comment_labels  # noqa: E402
+from generate_fix_plan import (  # noqa: E402
+    bucket as plan_bucket,
+    comment_labels as plan_comment_labels,
+)
 
 try:
     from jsonschema import Draft202012Validator, FormatChecker
@@ -3678,6 +3681,10 @@ def _collect_review_errors(
                 )
                 break
     known_id_set = {item.get("id") for item in findings if isinstance(item, dict)}
+    dismissed_id_set = {
+        item.get("id") for item in findings
+        if isinstance(item, dict) and item.get("status") == "dismissed"
+    }
     active_id_set = {item.get("id") for item in active}
     active_by_id = {
         item.get("id"): item
@@ -3685,6 +3692,8 @@ def _collect_review_errors(
         if isinstance(item.get("id"), str)
     }
     severity_priority = {"critical": 0, "major": 1, "minor": 2, "info": 3}
+    # Older contracts, and packages an earlier version finalized, stay valid as they are.
+    check_plan_order = v4 and compare_wording
     dependency_graph: dict[str, list[str]] = {}
     for item in active:
         finding_id = item.get("id")
@@ -3696,12 +3705,22 @@ def _collect_review_errors(
                 errors.append(f"finding {finding_id} cannot depend on itself")
             elif current_contract and dependency not in known_id_set:
                 errors.append(f"finding {finding_id} depends on unknown {dependency}")
+            elif check_plan_order and dependency in dismissed_id_set:
+                errors.append(
+                    f"finding {finding_id} depends on dismissed {dependency}; "
+                    "remove the dependency, because a dismissed finding asks for no revision"
+                )
             elif current_contract and dependency in active_by_id:
                 dependency_severity = active_by_id[dependency].get("severity")
                 if severity_priority.get(dependency_severity, 99) > severity_priority.get(item.get("severity"), 99):
                     errors.append(
                         f"finding {finding_id} depends on lower-severity {dependency}; "
                         "merge the shared root cause or align the severities so the revision plan remains severity-first"
+                    )
+                elif check_plan_order and plan_bucket(active_by_id[dependency]) > plan_bucket(item):
+                    errors.append(
+                        f"finding {finding_id} depends on lower-priority {dependency}; "
+                        "promote the prerequisite or revise the dependency"
                     )
     visiting: set[str] = set()
     visited: set[str] = set()
