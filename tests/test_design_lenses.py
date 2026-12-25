@@ -120,11 +120,12 @@ class DesignLensTests(unittest.TestCase):
         for phrase in (
             # Design-based: random sampling and independent assignment settle the level.
             "correlated residuals are not a reason to cluster",
-            # Model-based: shared shocks matter through the regressor or through varying effects.
+            # Model-based: shared shocks matter through the regressor unless fixed effects absorb them.
             "whether regressor times error is correlated across units",
-            "Shared shocks do not cause that if the regressor is independent across units",
-            "So does an effect that varies across groups",
-            # Ordinary panels.
+            "only if the regressor moves together within the group and no fixed effect absorbs the shocks",
+            "An effect that varies across groups causes it too, if the claim reaches beyond those observed",
+            # Ordinary panels: the views share a minimum and can differ above it.
+            "both views support the same minimum",
             "a state policy calls for the state, not the state-year",
             "as in a firm-by-year panel, cluster at least on the unit",
             "ask rather than call it an error",
@@ -132,6 +133,9 @@ class DesignLensTests(unittest.TestCase):
             with self.subTest(phrase):
                 self.assertIn(phrase, advice)
         self.assertIn("The check assumes independent observations", text)
+        # With two equal arms the difference in means is enough, so most trials should not draw this comment.
+        self.assertIn("unless there are two equal arms, usually a studentized statistic", text)
+        self.assertIn("raise this only if a claim rests on that test alone", text)
 
 
 if __name__ == "__main__":
