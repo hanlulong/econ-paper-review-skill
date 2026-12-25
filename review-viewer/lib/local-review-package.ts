@@ -38,6 +38,25 @@ function dirname(path: string) {
   return parts.join("/");
 }
 
+export class UnsafePackagePathError extends Error {
+  readonly path: string;
+
+  constructor(path: string) {
+    super(`Unsafe relative path in the selected package: ${path}`);
+    this.path = path;
+  }
+}
+
+export class MultipleReviewPackagesError extends Error {
+  /** Folder names as the author sees them, without the internal supporting folder. */
+  readonly folders: string[];
+
+  constructor(roots: readonly string[]) {
+    super(`Multiple complete review packages were selected (${roots.map((root) => root || ".").join(", ")}). Open one package at a time.`);
+    this.folders = roots.map((root) => root.replace(/\/supporting$/, "") || "the selected folder").sort();
+  }
+}
+
 export function normalizePackagePath(path: string) {
   if (
     !path
@@ -47,7 +66,7 @@ export function normalizePackagePath(path: string) {
     || path.includes("\\")
     || path.includes(":")
     || /[\u0000-\u001f\u007f]/.test(path)
-  ) throw new Error(`Unsafe relative path in the selected package: ${path}`);
+  ) throw new UnsafePackagePathError(path);
   const parts = path.split("/");
   if (parts.some((part) => (
     !part
@@ -57,7 +76,7 @@ export function normalizePackagePath(path: string) {
     || part.endsWith(".")
     || WINDOWS_DEVICE_BASENAMES.has(part.split(".", 1)[0].toLocaleUpperCase("en-US"))
   ))) {
-    throw new Error(`Unsafe relative path in the selected package: ${path}`);
+    throw new UnsafePackagePathError(path);
   }
   return parts.join("/");
 }
@@ -67,11 +86,13 @@ export function normalizeSelectedPackagePath(path: string) {
   return normalizePackagePath(path.normalize("NFC"));
 }
 
-/** Find the one directory that contains a findings/run pair. Its name is deliberately unrestricted. */
+/**
+ * Find the one directory that contains a findings/run pair. Its name is deliberately unrestricted, and
+ * so are the names of unrelated files: a paper folder may hold anything.
+ */
 export function inferReviewPackageRoot(paths: Iterable<string>) {
   const roots = new Map<string, Set<string>>();
-  for (const rawPath of paths) {
-    const path = normalizePackagePath(rawPath);
+  for (const path of paths) {
     const name = basename(path).toLowerCase();
     if (name !== "findings.json" && name !== "run.json") continue;
     const root = dirname(path);
@@ -83,8 +104,41 @@ export function inferReviewPackageRoot(paths: Iterable<string>) {
     .filter(([, names]) => names.has("findings.json") && names.has("run.json"))
     .map(([root]) => root);
   if (!candidates.length) throw new Error("Select both findings.json and run.json from the same review package.");
-  if (candidates.length > 1) throw new Error("Multiple complete review packages were selected. Open one package at a time.");
+  if (candidates.length > 1) throw new MultipleReviewPackagesError(candidates);
   return candidates[0];
+}
+
+/**
+ * Separate the review package from the rest of a selected folder.
+ *
+ * Files inside the review folder must satisfy the strict path rules, because
+ * the finalization inventory depends on them. Anything else, such as a LaTeX
+ * `aux/` directory, is dropped when its name is unsafe instead of blocking the
+ * review. The result has one entry per input path, null for a dropped file.
+ */
+export function scopeSelectedPackage(rawPaths: readonly string[]): { reviewRoot: string; paths: Array<string | null> } {
+  const selected = rawPaths.map((path) => path.normalize("NFC"));
+  const selectedRoot = inferReviewPackageRoot(selected);
+  if (!selectedRoot) return { reviewRoot: "", paths: selected.map(normalizeSelectedPackagePath) };
+  let reviewRoot = selectedRoot;
+  try {
+    normalizePackagePath(selectedRoot);
+  } catch {
+    // The author's own folder names lie outside the package contract.
+    reviewRoot = "selected-review";
+  }
+  return {
+    reviewRoot,
+    paths: selected.map((path) => {
+      if (path.startsWith(`${selectedRoot}/`)) return `${reviewRoot}/${normalizePackagePath(path.slice(selectedRoot.length + 1))}`;
+      if (path.startsWith(`${reviewRoot}/`)) return null;
+      try {
+        return normalizeSelectedPackagePath(path);
+      } catch {
+        return null;
+      }
+    }),
+  };
 }
 
 export function relativeToReviewRoot(rawPath: string, rawRoot: string) {

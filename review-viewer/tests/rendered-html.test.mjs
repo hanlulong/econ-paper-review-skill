@@ -210,9 +210,10 @@ test("ships the evidence-first interaction model", async () => {
   assert.doesNotMatch(workspace, /Comment #\$\{|\{finding\.importance_rank\}/);
   assert.doesNotMatch(workspace, /<h1 className="visually-hidden">Review Desk for \{run\.review_id\}/);
   assert.doesNotMatch(workspace, /Publication role:|Repairability:|Author disposition:/);
-  assert.match(workspace, /This is not a complete review folder/);
-  assert.match(workspace, /unsupported older or newer version/);
-  assert.match(workspace, /Some files changed after the review was generated/);
+  // The wording of load failures is tested in local-review-package.test.mjs.
+  assert.match(workspace, /reviewLoadError\(error\)/);
+  assert.match(workspace, /Technical detail/);
+  assert.match(workspace, /Choose the review folder/);
   assert.match(workspace, /event\.key\.toLowerCase\(\) === "j"/);
   assert.match(workspace, /event\.key\.toLowerCase\(\) === "k"/);
   assert.match(workspace, /aria-keyshortcuts="J K R S N"/);

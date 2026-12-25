@@ -29,14 +29,13 @@ import {
 } from "../lib/review-documents";
 import { parseStrictJson } from "../lib/strict-json";
 import {
-  inferReviewPackageRoot,
   matchReferencedImagePaths,
   normalizePackagePath,
-  normalizeSelectedPackagePath,
   referencedExhibitHashes,
   referencedExhibitPaths,
   relativeToReviewRoot,
   reviewImageMediaType,
+  scopeSelectedPackage,
   selectReviewPackageFilePath,
   primaryManuscriptSourceId,
   selectManuscriptTexts,
@@ -51,6 +50,7 @@ import {
   type ReviewComputation,
 } from "../lib/review-computations-contract";
 import { sha256Hex } from "../lib/review-fingerprint";
+import { reviewLoadError } from "../lib/review-load-error";
 import { equationEvidencePresentation, prepareReviewMarkdown } from "../lib/review-equation-presentation";
 import { orderExhibitRenders, type ExhibitRender } from "../lib/review-exhibit-presentation";
 import { formatUserFacingLocator } from "../lib/review-locator";
@@ -224,6 +224,11 @@ function RenderedMarkdown({ children, components }: { children: string; componen
   );
 }
 
+/** The exact reason behind a plain-language message, for the author's agent or a bug report. */
+function TechnicalDetail({ children }: { children: string }) {
+  return <details className="technical-detail"><summary>Technical detail</summary><code>{children}</code></details>;
+}
+
 const MAX_JSON_BYTES = 5_000_000;
 const MAX_MANUSCRIPT_BYTES = 20_000_000;
 const MAX_SELECTED_FILE_COUNT = 10_000;
@@ -238,10 +243,6 @@ const STANDARD_REVIEW_DOCUMENT_PATHS = [
   "evidence/tables.md", "evidence/writing.md", "evidence/coverage.md", "evidence/sources.md",
   "evidence/verification.md",
 ];
-
-function normalizedFilePath(file: File) {
-  return normalizeSelectedPackagePath(file.webkitRelativePath || file.name);
-}
 
 function parseJsonFile(fileName: string, text: string): unknown {
   try {
@@ -683,20 +684,6 @@ const DECISION_ROLE_LABELS: Record<DecisionRole, string> = {
   polish: "Polish",
 };
 
-function reviewLoadMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message.toLowerCase() : "";
-  if (/schema|contract|unsupported.*version|version.*unsupported/.test(message)) {
-    return "This review was created by an unsupported older or newer version. Update Review Desk or regenerate the review, then try again.";
-  }
-  if (/sha-?256|hash|finaliz|receipt|artifact|integrity|gate|different review id|ids do not match/.test(message)) {
-    return "Some files changed after the review was generated. Reopen the untouched finished review folder or regenerate the review.";
-  }
-  if (/size|too many|more than|processing limit/.test(message)) {
-    return "This folder is too large to open safely. Choose the finished review folder itself, without unrelated files.";
-  }
-  return "This is not a complete review folder. Open the finished review folder that contains the report and its supporting files.";
-}
-
 const SHORT_DECISION_ROLE_LABELS: Record<DecisionRole, string> = {
   potentially_dispositive: "Could prevent publication",
   posture_material: "Affects recommendation",
@@ -773,7 +760,7 @@ export function ReviewWorkspace() {
   const [evidenceIndex, setEvidenceIndex] = useState(0);
   const [sourceAnchorSelection, setSourceAnchorSelection] = useState({ evidenceKey: "", index: 0 });
   const [assetPathIndex, setAssetPathIndex] = useState(0);
-  const [loadError, setLoadError] = useState("");
+  const [{ message: loadError, detail: loadErrorDetail }, setLoadFailure] = useState({ message: "", detail: "" });
   const [announcement, setAnnouncement] = useState("");
   const [actionNotice, setActionNotice] = useState("");
   const [undoStatusChange, setUndoStatusChange] = useState<UndoStatusChange | null>(null);
@@ -826,6 +813,8 @@ export function ReviewWorkspace() {
   const focusAfterFilter = useRef(false);
   const persistenceWarningRef = useRef("");
   const applyingHistoryState = useRef(false);
+
+  const setLoadError = useCallback((message: string, detail = "") => setLoadFailure({ message, detail }), []);
 
   const showActionNotice = useCallback((message: string, undo: UndoStatusChange | null = null) => {
     setActionNotice(message);
@@ -1133,19 +1122,20 @@ export function ReviewWorkspace() {
       .catch((error: unknown) => {
         if (cancelled || sequence !== localLoadSequence.current) return;
         setIsBundleLoading(false);
+        const { message, detail } = reviewLoadError(error);
         const previous = loadedReviewSlug.current;
         if (previous && previous !== entry.slug) {
           setReviewSlug(previous);
           const url = new URL(window.location.href);
           url.searchParams.set("review", previous);
           window.history.replaceState({}, "", url);
-          setLoadError(`${reviewLoadMessage(error)} The previous review was restored.`);
+          setLoadError(`${message} The previous review was restored.`, detail);
         } else {
-          setLoadError(reviewLoadMessage(error));
+          setLoadError(message, detail);
         }
       });
     return () => { cancelled = true; };
-  }, [flushBrowserActions, ledger, registry, replaceNoteDrafts, reviewSlug, run]);
+  }, [flushBrowserActions, ledger, registry, replaceNoteDrafts, reviewSlug, run, setLoadError]);
 
   useEffect(() => {
     if (!ledger?.review_id || !ledgerFingerprint || persistenceMode !== "local") return;
@@ -1727,22 +1717,31 @@ export function ReviewWorkspace() {
     event.target.value = "";
   }
 
-  async function loadSelectedFiles(files: File[]) {
-    if (!files.length) return;
+  async function loadSelectedFiles(selectedFiles: File[]) {
+    if (!selectedFiles.length) return;
     flushBrowserActions();
     const sequence = ++localLoadSequence.current;
     const stagedObjectUrls: string[] = [];
     setIsLocalLoading(true);
     setLoadError("");
     try {
-      if (files.length > MAX_SELECTED_FILE_COUNT) {
+      if (selectedFiles.length > MAX_SELECTED_FILE_COUNT) {
         throw new Error(`The selected folder contains more than ${MAX_SELECTED_FILE_COUNT.toLocaleString()} files. Choose the review package itself or a smaller parent folder.`);
       }
+      const scoped = scopeSelectedPackage(selectedFiles.map((file) => file.webkitRelativePath || file.name));
+      const { reviewRoot } = scoped;
+      const pathByFile = new Map<File, string>();
+      selectedFiles.forEach((file, index) => {
+        const path = scoped.paths[index];
+        if (path !== null) pathByFile.set(file, path);
+      });
+      const files = Array.from(pathByFile.keys());
+      const normalizedFilePath = (file: File) => pathByFile.get(file)!;
       const paths = files.map(normalizedFilePath);
-      if (new Set(paths.map((path) => path.toLowerCase())).size !== paths.length) {
+      const packagePaths = paths.filter((path) => relativeToReviewRoot(path, reviewRoot) !== null);
+      if (new Set(packagePaths.map((path) => path.toLowerCase())).size !== packagePaths.length) {
         throw new Error("Duplicate relative file paths were selected");
       }
-      const reviewRoot = inferReviewPackageRoot(paths);
       const relativePath = (file: File) => relativeToReviewRoot(normalizedFilePath(file), reviewRoot);
       const canonicalFile = (name: string, required = false, fallbackNames: string[] = []) => {
         const selectedPath = selectReviewPackageFilePath({
@@ -1999,7 +1998,8 @@ export function ReviewWorkspace() {
     } catch (error) {
       for (const url of stagedObjectUrls) URL.revokeObjectURL(url);
       if (sequence === localLoadSequence.current) {
-        setLoadError(reviewLoadMessage(error));
+        const { message, detail } = reviewLoadError(error);
+        setLoadError(message, detail);
       }
     } finally {
       if (sequence === localLoadSequence.current) setIsLocalLoading(false);
@@ -2200,7 +2200,8 @@ export function ReviewWorkspace() {
   const activeExhibitRender = exhibit?.renders[Math.min(assetPathIndex, exhibit.renders.length - 1)];
   const activeExhibitPath = activeExhibitRender?.resolvedPath;
   const loadingReviewTitle = isLocalLoading ? "local review package" : registry?.reviews.find((entry) => entry.slug === reviewSlug)?.title || "review";
-  const bannerMessage = loadError || persistenceWarning || handoffWarning;
+  // Show every notice: a storage or carry-over warning must not hide behind another message.
+  const notices = [loadError, persistenceWarning, manuscripts.notice, handoffWarning].filter(Boolean);
   const packageWarnings = [] as string[];
   if (run?.status && run.status !== "complete") {
     packageWarnings.push("This review is still being prepared, so comments and reports may change.");
@@ -2358,12 +2359,12 @@ export function ReviewWorkspace() {
             <div className="loading-mark" aria-hidden="true">RD</div>
             <span className="eyebrow">Local Review Desk</span>
             <h1 id="welcome-title">Open a review without uploading it.</h1>
-            <p>Choose the paper folder to load its nested review files together. They stay in this browser and are never sent to a server.</p>
+            <p>Choose the review folder to load its reports, evidence, and manuscript together. They stay in this browser and are never sent to a server.</p>
             <div className="file-requirements">
               <div><strong>Best choice</strong><span>Open the complete review folder.</span></div>
               <div><strong>Optional context</strong><span>Include the manuscript and saved table or figure images when available.</span></div>
             </div>
-            {loadError && <div className="welcome-error" role="alert">{loadError}</div>}
+            {loadError && <div className="welcome-error" role="alert">{loadError}{loadErrorDetail && <TechnicalDetail>{loadErrorDetail}</TechnicalDetail>}</div>}
             <div
               className="drop-zone"
               onDragOver={(event) => event.preventDefault()}
@@ -2508,8 +2509,11 @@ export function ReviewWorkspace() {
         <input id="review-actions" name="review-actions" accept=".json" aria-label="Import review actions" ref={actionsInput} className="visually-hidden" type="file" disabled={isReviewLoading} onChange={importActions} />
       </header>
 
-      {!isReviewLoading && (bannerMessage || packageWarning) && <div className="notice-stack">
-        {bannerMessage && <div className="error-banner" role={loadError ? "alert" : "status"}>{bannerMessage}</div>}
+      {!isReviewLoading && (notices.length > 0 || packageWarning) && <div className="notice-stack">
+        {notices.map((notice) => <div key={notice} className="error-banner" role={notice === loadError ? "alert" : "status"}>
+          {notice}
+          {notice === loadError && loadErrorDetail && <TechnicalDetail>{loadErrorDetail}</TechnicalDetail>}
+        </div>)}
         {packageWarning && <div className="package-warning" role="alert"><strong>Review files need attention</strong><span>{packageWarning}</span></div>}
       </div>}
       {actionNotice && <div className="action-toast" role="status"><span>{actionNotice}</span>{undoStatusChange && <button onClick={undoLastStatusChange}>Undo status</button>}</div>}

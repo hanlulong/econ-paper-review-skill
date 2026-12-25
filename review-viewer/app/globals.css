@@ -48,6 +48,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .drop-zone button.secondary { color: var(--ink); background: white; border: 1px solid var(--control-line); }
 .drop-zone span, .privacy-note { color: var(--muted); font-size: 11px; }
 .welcome-error { margin-bottom: 14px; padding: 11px 13px; color: #713b2d; background: var(--coral-soft); border-left: 3px solid var(--coral); font-size: 12px; line-height: 1.45; }
+.technical-detail { margin-top: 6px; font-size: 11px; }
+.technical-detail summary { cursor: pointer; }
+.technical-detail code { display: block; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .app-shell { height: 100vh; min-height: 0; display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr); overflow: hidden; }
 .topbar { grid-row: 1; min-height: 76px; display: grid; grid-template-columns: minmax(220px, 1fr) auto minmax(220px, 1fr); align-items: center; gap: 24px; padding: 12px 22px; color: white; background: var(--ink); }

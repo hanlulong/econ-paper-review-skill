@@ -10,11 +10,13 @@ import {
   referencedExhibitPaths,
   relativeToReviewRoot,
   reviewImageMediaType,
+  scopeSelectedPackage,
   selectReviewPackageFilePath,
   selectManuscriptPath,
   sha256ReviewBytes,
   validateExhibitManifest,
 } from "../lib/local-review-package.ts";
+import { reviewLoadError } from "../lib/review-load-error.ts";
 
 test("infers a review root from its canonical pair without requiring a folder name", () => {
   const paths = [
@@ -57,6 +59,64 @@ test("rejects missing, multiple, duplicate, and unsafe package roots", () => {
     assert.equal(normalizePackagePath(portable), portable);
   }
   assert.equal(normalizeSelectedPackagePath("review/e\u0301vidence.md"), "review/\u00e9vidence.md");
+});
+
+function thrown(action) {
+  try {
+    action();
+  } catch (error) {
+    return error;
+  }
+  assert.fail("expected an error");
+}
+
+test("unrelated files with unusual names do not block a paper folder", () => {
+  const unrelated = ["paper/aux/main.log", "paper/aux.tex", "paper/con.do", "paper/Icon\r", "paper/notes.", "paper/a: b.txt"];
+  const scoped = scopeSelectedPackage([
+    ...unrelated, "paper/main.tex", "paper/review/supporting/findings.json", "paper/review/supporting/run.json",
+  ]);
+  assert.equal(scoped.reviewRoot, "paper/review/supporting");
+  assert.deepEqual(scoped.paths, [
+    ...unrelated.map(() => null), "paper/main.tex", "paper/review/supporting/findings.json", "paper/review/supporting/run.json",
+  ]);
+  // The author's own folder names lie outside the package rules too.
+  assert.deepEqual(scopeSelectedPackage(["v1./findings.json", "v1./run.json", "v1./evidence/e\u0301.md"]), {
+    reviewRoot: "selected-review",
+    paths: ["selected-review/findings.json", "selected-review/run.json", "selected-review/evidence/\u00e9.md"],
+  });
+});
+
+test("files inside the review folder keep the strict path rules, and the reason is shown", () => {
+  const error = thrown(() => scopeSelectedPackage(["r/findings.json", "r/run.json", "r/evidence/aux.md"]));
+  assert.match(error.message, /Unsafe relative path .*evidence\/aux\.md/);
+  const shown = reviewLoadError(error);
+  assert.match(shown.message, /evidence\/aux\.md/);
+  assert.equal(shown.detail, error.message);
+});
+
+test("two finished rounds in one folder are named instead of called incomplete", () => {
+  const shown = reviewLoadError(thrown(() => scopeSelectedPackage([
+    "paper/review/supporting/findings.json", "paper/review/supporting/run.json",
+    "paper/review-round1/supporting/findings.json", "paper/review-round1/supporting/run.json",
+  ])));
+  assert.equal(shown.message, "This folder holds more than one finished review: paper/review, paper/review-round1. Open the one you want directly.");
+  assert.match(shown.detail, /Multiple complete review packages/);
+});
+
+test("load failures keep their plain message and add the exact reason", () => {
+  for (const [reason, message] of [
+    ["run.json has an unsupported schema_version", /unsupported older or newer version/],
+    ["Referenced exhibit a.png does not match its declared SHA-256 hash", /Some files changed after the review was generated/],
+    ["The selected folder contains more than 10,000 files.", /too large to open safely/],
+    ["run.json major count does not match findings.json", /This is not a complete review folder/],
+  ]) {
+    const shown = reviewLoadError(new Error(reason));
+    assert.match(shown.message, message);
+    assert.equal(shown.detail, reason);
+  }
+  const offline = new Error("The requested file could not be read.");
+  offline.name = "NotReadableError";
+  assert.match(reviewLoadError(offline).message, /available offline/);
 });
 
 test("selects only a source-matched manuscript when run metadata is available", () => {

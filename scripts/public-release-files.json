@@ -186,6 +186,7 @@
     "review-viewer/lib/review-finalization.ts",
     "review-viewer/lib/review-fingerprint.ts",
     "review-viewer/lib/review-ledger-contract.ts",
+    "review-viewer/lib/review-load-error.ts",
     "review-viewer/lib/review-locator.ts",
     "review-viewer/lib/review-manuscript-context.ts",
     "review-viewer/lib/review-registry.ts",
