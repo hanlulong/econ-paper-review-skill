@@ -327,6 +327,7 @@
     "tests/test_cli_io.py",
     "tests/test_coverage_contract.py",
     "tests/test_demo_review_package.py",
+    "tests/test_design_lenses.py",
     "tests/test_external_sources_end_to_end_v04.py",
     "tests/test_external_sources_frontier.py",
     "tests/test_external_sources_schema_v04.py",
