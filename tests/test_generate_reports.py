@@ -1710,13 +1710,14 @@ class GenerateReportsTests(unittest.TestCase):
     def test_comments_that_can_change_the_results_are_settled_first(self) -> None:
         base = MODULE.load(FIXTURE / "findings.json")["findings"][0]
 
-        def order(*rows: tuple, principal: tuple[int, ...] = ()) -> str:
+        def order(*rows: tuple, principal: tuple[int, ...] = (), basis: str = "claim_exceeds_evidence") -> str:
             findings = []
             for rank, (severity, repairability, strategy, *dependencies) in enumerate(rows, start=1):
                 findings.append({
                     **base, "id": f"LOGIC-0{rank}", "importance_rank": rank, "severity": severity,
                     "decision_role": "posture_material", "repairability": repairability,
                     "fix": {**base["fix"], "strategy": strategy, "dependencies": dependencies},
+                    "critique_basis": basis if rank == 1 else "claim_exceeds_evidence",
                 })
             concerns = [{"finding_ids": [f"LOGIC-0{rank}"]} for rank in principal]
             return MODULE.order_of_work({"findings": findings}, {"principal_concerns": concerns})
@@ -1735,6 +1736,13 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertEqual(order(error, (*wording, "LOGIC-01")), "Comment 1")
         self.assertEqual(order(error, ("minor", *wording[1:], "LOGIC-01")), "")
         self.assertEqual(order(error, wording, (*analysis, "LOGIC-01")), "Comments 1 and 3")
+        # A small contribution changes no result, unless another major comment waits for that one.
+        small = ("major", "no_clear_fix", "other")
+        self.assertEqual(order(small, wording, principal=(1,)), "Comment 1")
+        self.assertEqual(order(small, wording, principal=(1,), basis="contribution_or_positioning"), "")
+        self.assertEqual(order(small, (*wording, "LOGIC-01"), basis="contribution_or_positioning"), "Comment 1")
+        # New analysis can change the results, also when it is meant to enlarge the contribution.
+        self.assertEqual(order(analysis, wording, basis="contribution_or_positioning"), "Comment 1")
         # With nothing left over, there is no order to give.
         self.assertEqual(order(analysis, analysis), "")
 
@@ -1803,6 +1811,31 @@ class GenerateReportsTests(unittest.TestCase):
         )
         for changes, expected in cases:
             with self.subTest(expected=expected):
+                self.assertEqual(lead(*changes), expected)
+        # A comment on the contribution says nothing against the main claim.
+        ledger["findings"].append({
+            **ledger["findings"][0], "id": "CONTRIB-01", "severity": "major",
+            "critique_basis": "contribution_or_positioning", "repairability": "no_clear_fix",
+        })
+        small = {"finding_ids": ["CONTRIB-01"], "repairability": "no_clear_fix"}
+        reworded = {**small, "repairability": "within_current_design"}
+        sound = "The main concern is what the paper adds, not whether its main claim holds."
+        doubt = {"decision_effect": "posture_material"}
+        for changes, others, expected in (
+            ((small,), [], f"{sound} There is no clear way to fix the main concern in the present paper."),
+            ((reworded,), [], f"{sound} The main concern can be corrected with the data or model in hand."),
+            ((small, small), [], "The main concerns are about what the paper adds, not whether its main claim holds. "
+             "There is no clear way to fix the main concerns in the present paper."),
+            # A comment on the results still counts, beside that concern or among the other major comments.
+            ((small, doubt), [], "The main claim is not yet fully supported. "
+             "There is no clear way to fix the main concern in the present paper."),
+            ((small,), ["SCOPE-01"], "The main claim is not yet fully supported. "
+             "There is no clear way to fix the main concern in the present paper."),
+            ((small, concern), [], "The main claim is not yet supported. "
+             "There is no clear way to fix the main concerns in the present paper."),
+        ):
+            with self.subTest(expected=expected, others=others):
+                synthesis["other_major_finding_ids"] = others
                 self.assertEqual(lead(*changes), expected)
         # A review without any comment does not speak of comments.
         self.assertEqual(

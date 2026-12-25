@@ -43,6 +43,7 @@ from generate_reports import (  # noqa: E402
 )
 from round_reconciliation import (  # noqa: E402
     printed_writing_audit,
+    rejection_grounds,
     set_aside_comments,
     validate_round_reconciliation,
 )
@@ -4058,7 +4059,8 @@ def _collect_review_errors(
         ))
     # An audit row must name the comment about each problem it records. The
     # comment is active, or the author set it aside and left the problem in.
-    set_aside_ids = frozenset(set_aside_comments(review_dir, run))
+    set_aside = set_aside_comments(review_dir, run)
+    set_aside_ids = frozenset(set_aside)
     if split_contract:
         for item in findings:
             if not isinstance(item, dict):
@@ -4356,8 +4358,20 @@ def _collect_review_errors(
                         "synthesis recommends Accept while critical or major findings are open: "
                         + ", ".join(open_major)
                     )
-                if synthesis.get("review_posture") == "reject" and not raw_concerns:
-                    errors.append("synthesis recommends Reject but names no principal concern as its ground")
+                if (
+                    synthesis.get("review_posture") == "reject" and not raw_concerns
+                    and not rejection_grounds(synthesis, set_aside.values())
+                ):
+                    choices = ", ".join(
+                        finding_id for finding_id, row in set_aside.items()
+                        if row.get("severity") in {"critical", "major"}
+                    )
+                    errors.append(
+                        "synthesis recommends Reject but names no principal concern as its ground" + (
+                            "; if the ground is a comment that the author set aside, cite it in the "
+                            f"posture_rationale support mapping: {choices}" if choices else ""
+                        )
+                    )
                 for item in substance_active:
                     if (item.get("severity"), item.get("decision_role")) in {
                         ("major", "polish"), ("info", "posture_material"),

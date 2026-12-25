@@ -236,6 +236,30 @@ def set_aside_comments(review_dir: Path, run: dict[str, Any]) -> dict[str, dict[
     return closed
 
 
+def rejection_grounds(synthesis: dict[str, Any], set_aside: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the critical and major comments set aside by the author on which a Reject rests.
+
+    The author's decision keeps such a comment out of the principal concerns,
+    but the paper can still fail on it. The support mapping of
+    ``posture_rationale`` names it, and the report prints its title.
+    """
+
+    if synthesis.get("review_posture") != "reject":
+        return []
+    mappings = synthesis.get("support_mappings")
+    cited = {
+        finding_id
+        for row in (mappings if isinstance(mappings, list) else [])
+        if isinstance(row, dict) and row.get("target_type") == "posture_rationale"
+        for finding_id in (row.get("finding_ids") if isinstance(row.get("finding_ids"), list) else [])
+        if isinstance(finding_id, str)
+    }
+    return [
+        row for row in set_aside
+        if row.get("severity") in {"critical", "major"} and (row.get("finding_id") or row.get("id")) in cited
+    ]
+
+
 def printed_writing_audit(audit: dict[str, Any], set_aside: Iterable[str]) -> dict[str, Any]:
     """Leave comments that the author set aside out of the editing report.
 
