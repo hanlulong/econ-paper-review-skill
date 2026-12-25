@@ -32,7 +32,7 @@ The author never sees `findings.json`; the report is generated from it. Write th
 | Revision plan, "Action" | `minimum_repair`; when `fix.how` adds steps, the plan names the comment that has them |
 | Revision plan, "Replace" and "Narrower claim" | `fix.patch`; `fix.claim_narrowing_alternative` |
 | Revision plan, "Done when" | `fix.resolved_when` |
-| Revision plan, "Payoff" | `fix.publishability` |
+| Revision plan, "Payoff", and the line under "Other major issues" | `fix.publishability`: one short sentence on what the repair achieves |
 
 `Concern` is therefore three fields read as one passage. Put the argument in `why_it_matters`, and use the other two only for something it has not said: the effect on the reader or on another part of the paper, and the point up to which the paper is right.
 

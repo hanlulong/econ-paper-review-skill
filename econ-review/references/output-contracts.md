@@ -235,7 +235,7 @@ Use this structure:
 [State the claim, evidence delivered, exact gap, and decision consequence. The generator closes with what the repair takes, the upgrade condition, and "See Comments 1, 2 and 9." Keep stable links in hidden metadata.]
 
 ## Other major issues
-- **Comment 7: [title].** [The one-sentence issue, not the Concern.]
+- **Comment 7: [title].** [What the repair would achieve: `fix.publishability`, not the Issue or the Concern.]
 
 [Generated: first every posture-material finding not already grouped above, then every other critical or major comment, so the opening reaches all of them.]
 <!-- linked_finding_ids: LOGIC-02, EMP-01 -->

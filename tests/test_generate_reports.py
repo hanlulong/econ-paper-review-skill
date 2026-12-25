@@ -1431,7 +1431,7 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertRegex(section, r"(?m)^- \*\*.+\n\n<!-- linked_finding_ids: LOGIC-01 -->$")
         self.assertNotIn("LOGIC-01", re.sub(r"<!--.*?-->", "", section))
 
-    def test_other_major_issue_names_its_comment_and_states_the_issue(self) -> None:
+    def test_other_major_issue_names_its_comment_and_what_the_repair_achieves(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "review"
             self.write_other_major_variant(target)
@@ -1439,7 +1439,12 @@ class GenerateReportsTests(unittest.TestCase):
             report = MODULE.render_report(ledger, MODULE.load(target / "synthesis.json"))
         row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
         section = report.split("## Other major issues", 1)[1].split("\n## ", 1)[0]
-        self.assertIn(f"- **Comment 1: {row['title']}.** {row['issue']}\n", section)
+        self.assertIn(
+            "\n\nEach line says what the repair would achieve.\n\n"
+            f"- **Comment 1: {row['title']}.** {row['fix']['publishability']}\n", section,
+        )
+        # The comment states the issue, so the opening does not copy it.
+        self.assertNotIn(row["issue"], section)
         self.assertNotIn(row["why_it_matters"], section)
 
     def test_review_with_an_other_major_issue_finalizes(self) -> None:
@@ -1474,8 +1479,9 @@ class GenerateReportsTests(unittest.TestCase):
         # wrong number in the abstract must still be reachable from the opening.
         self.assertIn("No other issue is likely to change the overall assessment.", section)
         self.assertIn(
+            "These major comments still need a response. Each line says what the repair would achieve.\n\n"
             "- **Comment 2: The abstract reports ten times the estimate.** "
-            "The abstract says 34 percent and Table 2 says 3.4 percent.\n\n"
+            f"{row['fix']['publishability']}\n\n"
             "<!-- linked_finding_ids: NUM-01 -->",
             section,
         )

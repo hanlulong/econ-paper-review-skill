@@ -75,7 +75,7 @@ Use this order:
 1. `Overall assessment`: question, approach, evidence, answer, verified contribution, and specific strengths.
 2. `Recommendation and main grounds`: assessment, rationale, repairability, and upgrade conditions.
 3. `Issues that could prevent publication`: principal concerns mapped to active findings.
-4. `Other major issues`: every posture-material finding not already grouped above. The generator prints the title, the issue, and the comment number, and adds every remaining critical or major comment, so no major point is missing from the opening.
+4. `Other major issues`: every posture-material finding not already grouped above. The generator prints the comment number, the title, and `fix.publishability` as what the repair would achieve, and adds every remaining critical or major comment, so no major point is missing from the opening.
 5. `Is the argument convincing?`: which links work, which remain provisional, and what would change the assessment.
 6. `Closest literature and key differences`, when material verified comparisons exist: what each distinct prior work establishes, the meaningful overlap and difference, whether the manuscript's contribution claim survives, and the minimum fair reframing. Mention each intellectual work once and place this section immediately before the detailed comments. The section also names checked studies that contradict a claim, and works that could not be read.
 
