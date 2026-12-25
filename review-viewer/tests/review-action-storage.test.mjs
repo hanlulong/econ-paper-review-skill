@@ -3,12 +3,15 @@ import test from "node:test";
 
 import {
   clearBrowserReviewActions,
+  EMPTY_ACTION_BASELINE,
+  listKeptActionCopies,
+  openBrowserReviewActions,
   persistBrowserReviewActions,
   restoreBrowserReviewActions,
   reviewActionStorageKey,
   saveBrowserReviewActionSnapshot,
 } from "../lib/review-action-storage.ts";
-import { generateReviewActionsPayload, updateReviewAction } from "../lib/review-actions.ts";
+import { generateReviewActionsPayload, recordAuthorAction, updateReviewAction } from "../lib/review-actions.ts";
 
 class MemoryStorage {
   values = new Map();
@@ -276,4 +279,222 @@ test("a failed browser write leaves current action and draft maps untouched", ()
   assert.deepEqual(entries, originalEntries);
   assert.deepEqual(drafts, originalDrafts);
   assert.equal(storage.length, 0);
+});
+
+const REVIEW = { review_id: "review-tabs", review_fingerprint: "ledger", finding_ids: ["ITEM-01", "ITEM-02", "ITEM-03"] };
+
+/** A browser tab reduced to what matters here: what it read, what it holds, and when it saves. */
+class Tab {
+  constructor(storage, review = REVIEW, mode = "local", at = "2026-07-12T09:00:00Z") {
+    this.storage = storage;
+    this.review = review;
+    this.mode = mode;
+    const opened = openBrowserReviewActions(storage, review, { persistence_mode: mode, at });
+    this.entries = opened.entries;
+    this.baseline = opened.baseline;
+    this.opened = opened;
+  }
+  act(id, patch, at) {
+    this.entries = { ...this.entries, [id]: recordAuthorAction(this.entries[id], id, patch, {}, at) };
+    return this;
+  }
+  save(at = "2026-07-12T18:00:00Z", draft_notes = {}) {
+    const result = saveBrowserReviewActionSnapshot(this.storage, {
+      persistence_mode: this.mode,
+      source_review_id: this.review.review_id,
+      source_review_fingerprint: this.review.review_fingerprint,
+      entries: this.entries,
+      draft_notes,
+      baseline: this.baseline,
+      at,
+    });
+    this.entries = result.entries;
+    this.baseline = result.baseline;
+    return result;
+  }
+}
+
+function stored(storage, review = REVIEW) {
+  return restoreBrowserReviewActions(storage, review).entries;
+}
+
+test("closing an older tab that changed nothing keeps the decisions saved by a newer tab", () => {
+  const storage = new MemoryStorage();
+  const older = new Tab(storage);
+  const newer = new Tab(storage);
+  newer.act("ITEM-01", { reviewed: true, response_note: "Fix the boundary case." }, "2026-07-12T10:00:00Z").save();
+  const saved = storage.getItem(reviewActionStorageKey("review-tabs", "ledger"));
+
+  older.save();
+
+  assert.equal(storage.getItem(reviewActionStorageKey("review-tabs", "ledger")), saved, "an unchanged tab must not write");
+  assert.equal(older.entries["ITEM-01"].response_note, "Fix the boundary case.", "the older tab picks up the newer work");
+});
+
+test("two tabs that decide different comments both keep their decisions", () => {
+  const storage = new MemoryStorage();
+  const first = new Tab(storage);
+  const second = new Tab(storage);
+  first.act("ITEM-01", { user_priority: "P0" }, "2026-07-12T10:00:00Z").save();
+  second.act("ITEM-02", { disposition: "deferred", reviewed: true }, "2026-07-12T10:01:00Z");
+  const result = second.save();
+  assert.deepEqual(result.conflict_finding_ids, []);
+  assert.equal(stored(storage)["ITEM-01"].user_priority, "P0");
+  assert.equal(stored(storage)["ITEM-02"].disposition, "deferred");
+  assert.equal(listKeptActionCopies(storage, "review-tabs").length, 0);
+});
+
+test("two tabs that change different parts of one comment keep both changes", () => {
+  const storage = new MemoryStorage();
+  new Tab(storage).act("ITEM-01", { response_note: "Shared start." }, "2026-07-12T09:30:00Z").save();
+  const first = new Tab(storage);
+  const second = new Tab(storage);
+  first.act("ITEM-01", { response_note: "Rewrite the paragraph." }, "2026-07-12T10:05:00Z").save();
+  // The second tab acted earlier but saves later.
+  second.act("ITEM-01", { disposition: "not_relevant", reviewed: true }, "2026-07-12T10:00:00Z");
+  assert.deepEqual(second.save().conflict_finding_ids, []);
+  const entry = stored(storage)["ITEM-01"];
+  assert.deepEqual([entry.disposition, entry.reviewed, entry.response_note], ["not_relevant", true, "Rewrite the paragraph."]);
+});
+
+test("a real conflict keeps this tab's version and copies the other one aside first", () => {
+  const storage = new MemoryStorage();
+  const first = new Tab(storage);
+  const second = new Tab(storage);
+  first.act("ITEM-01", { response_note: "Version from the first tab." }, "2026-07-12T10:00:00Z").save();
+  const replaced = storage.getItem(reviewActionStorageKey("review-tabs", "ledger"));
+  const result = second.save("2026-07-12T10:01:00Z", { "ITEM-01": "Version from the second tab." });
+
+  assert.deepEqual(result.conflict_finding_ids, ["ITEM-01"]);
+  assert.equal(stored(storage)["ITEM-01"].response_note, "Version from the second tab.");
+  assert.deepEqual(listKeptActionCopies(storage, "review-tabs").map(({ reason, kept_at, text }) => ({ reason, kept_at, text })), [
+    { reason: "other-tab", kept_at: "2026-07-12T10:01:00Z", text: replaced },
+  ]);
+  // The first tab changed nothing since, so it follows the stored version and does not fight back.
+  assert.deepEqual(first.save().conflict_finding_ids, []);
+  assert.equal(first.entries["ITEM-01"].response_note, "Version from the second tab.");
+  assert.equal(listKeptActionCopies(storage, "review-tabs").length, 1);
+});
+
+test("nothing is overwritten when the other version cannot be copied aside", () => {
+  const storage = new MemoryStorage();
+  const first = new Tab(storage);
+  const second = new Tab(storage);
+  first.act("ITEM-01", { response_note: "First." }, "2026-07-12T10:00:00Z").save();
+  const before = storage.getItem(reviewActionStorageKey("review-tabs", "ledger"));
+  second.act("ITEM-01", { response_note: "Second." }, "2026-07-12T10:01:00Z");
+  const write = storage.setItem;
+  storage.setItem = (key, value) => {
+    if (key.startsWith("review-desk:kept:")) throw new Error("quota exceeded");
+    write.call(storage, key, value);
+  };
+  assert.throws(() => second.save(), /quota exceeded/);
+  assert.equal(storage.getItem(reviewActionStorageKey("review-tabs", "ledger")), before);
+  assert.equal(second.entries["ITEM-01"].response_note, "Second.");
+});
+
+test("work lost to a simultaneous write is saved again by the tab that still holds it", () => {
+  const storage = new MemoryStorage();
+  const key = reviewActionStorageKey("review-tabs", "ledger");
+  const first = new Tab(storage);
+  first.act("ITEM-01", { user_priority: "P0" }, "2026-07-12T10:00:00Z").save();
+  const beforeSecondChange = storage.getItem(key);
+  first.act("ITEM-01", { reviewed: true }, "2026-07-12T10:01:00Z").save();
+  storage.setItem(key, beforeSecondChange); // another tab wrote from what it read a moment earlier
+  first.save();
+  assert.equal(stored(storage)["ITEM-01"].reviewed, true);
+});
+
+test("an unchanged tab does not bring back actions that were cleared elsewhere", () => {
+  const storage = new MemoryStorage();
+  new Tab(storage).act("ITEM-01", { user_priority: "P0" }, "2026-07-12T10:00:00Z").save();
+  const idle = new Tab(storage);
+  clearBrowserReviewActions(storage, "review-tabs");
+  assert.equal(idle.save().persisted, false);
+  assert.equal(storage.length, 0);
+  assert.equal(idle.entries["ITEM-01"].user_priority, "P0", "the open tab still shows them");
+  idle.baseline = EMPTY_ACTION_BASELINE; // the author chooses "Save in this browser" again
+  assert.equal(idle.save().persisted, true);
+  assert.equal(stored(storage)["ITEM-01"].user_priority, "P0");
+});
+
+function round(review_fingerprint, finding_ids = REVIEW.finding_ids) {
+  return { review_id: "review-tabs", review_fingerprint, finding_ids };
+}
+
+test("reopening round 1 to look at it does not make its notes the newest", () => {
+  const storage = new MemoryStorage();
+  new Tab(storage, round("round-1"), "local", "2026-07-01T09:00:00Z")
+    .act("ITEM-01", { response_note: "Round 1 note." }, "2026-07-01T10:00:00Z").save("2026-07-01T10:00:00Z");
+  new Tab(storage, round("round-2"), "local", "2026-07-02T09:00:00Z")
+    .act("ITEM-01", { response_note: "Round 2 note, better.", user_priority: "P0" }, "2026-07-02T10:00:00Z").save("2026-07-02T10:00:00Z");
+  // Earlier versions of Review Desk saved again on every opening, which moved exported_at.
+  const roundOne = reviewActionStorageKey("review-tabs", "round-1");
+  storage.setItem(roundOne, JSON.stringify({ ...JSON.parse(storage.getItem(roundOne)), exported_at: "2026-07-03T09:00:00Z" }));
+  const before = storage.getItem(roundOne);
+  new Tab(storage, round("round-1"), "local", "2026-07-03T10:00:00Z").save("2026-07-03T10:00:00Z");
+  assert.equal(storage.getItem(roundOne), before, "looking at a round must not save it");
+
+  const third = new Tab(storage, round("round-3"), "local", "2026-07-04T09:00:00Z");
+  assert.equal(third.entries["ITEM-01"].response_note, "Round 2 note, better.");
+  assert.equal(third.entries["ITEM-01"].user_priority, "P0");
+});
+
+test("a comment missing from one round is carried over from the round that had it", () => {
+  const storage = new MemoryStorage();
+  new Tab(storage, round("round-1"), "local", "2026-07-01T09:00:00Z")
+    .act("ITEM-01", { response_note: "Kept from round 1." }, "2026-07-01T10:00:00Z")
+    .act("ITEM-02", { response_note: "Old." }, "2026-07-01T10:00:00Z").save("2026-07-01T10:00:00Z");
+  new Tab(storage, round("round-2", ["ITEM-02"]), "local", "2026-07-02T09:00:00Z")
+    .act("ITEM-02", { response_note: "New." }, "2026-07-02T10:00:00Z").save("2026-07-02T10:00:00Z");
+  const third = new Tab(storage, round("round-3"), "local", "2026-07-04T09:00:00Z");
+  assert.equal(third.entries["ITEM-01"].response_note, "Kept from round 1.");
+  assert.equal(third.entries["ITEM-02"].response_note, "New.");
+  assert.deepEqual(third.opened.rereview_required_finding_ids.sort(), ["ITEM-01", "ITEM-02"]);
+  assert.match(third.opened.warning, /Actions from 2 prior ledger snapshots/);
+});
+
+test("carried-over actions are saved once, so a second tab reads the same history", () => {
+  const storage = new MemoryStorage();
+  new Tab(storage, round("round-1"), "local", "2026-07-01T09:00:00Z")
+    .act("ITEM-01", { disposition: "ready_for_recheck", reviewed: true }, "2026-07-01T10:00:00Z").save("2026-07-01T10:00:00Z");
+  const first = new Tab(storage, round("round-2"), "local", "2026-07-02T09:00:00Z");
+  const second = new Tab(storage, round("round-2"), "local", "2026-07-02T09:05:00Z");
+  assert.deepEqual(second.entries, first.entries);
+  first.act("ITEM-01", { user_priority: "P1" }, "2026-07-02T10:00:00Z").save();
+  second.act("ITEM-01", { response_note: "Note." }, "2026-07-02T10:01:00Z");
+  assert.deepEqual(second.save().conflict_finding_ids, []);
+  // Tab-only mode must not write the carried-over actions either.
+  const length = storage.length;
+  new Tab(storage, round("round-9"), "session");
+  assert.equal(storage.length, length);
+});
+
+test("saved actions this version cannot read are copied aside before anything replaces them", () => {
+  const storage = new MemoryStorage();
+  const key = reviewActionStorageKey("review-tabs", "ledger");
+  const future = JSON.stringify({ schema_version: "0.5", kind: "econ-review-actions", entries: ["newer data"] });
+  storage.setItem(key, future);
+
+  const tab = new Tab(storage);
+  assert.match(tab.opened.warning, /left untouched.*Download kept copies/);
+  tab.save();
+  assert.equal(storage.getItem(key), future, "opening the review must leave the unreadable data alone");
+
+  tab.act("ITEM-01", { user_priority: "P1" }, "2026-07-12T10:00:00Z").save();
+  assert.equal(stored(storage)["ITEM-01"].user_priority, "P1");
+  assert.deepEqual(listKeptActionCopies(storage, "review-tabs").map(({ reason, text }) => [reason, text]), [["unreadable", future]]);
+
+  assert.equal(clearBrowserReviewActions(storage, "review-tabs"), 2);
+  assert.equal(storage.length, 0, "clearing must not leave private notes in a kept copy");
+});
+
+test("a click on a comment imported from a computer with a fast clock still counts", () => {
+  const imported = action("ITEM-01", "From a co-author.", "2026-07-12T13:00:00Z");
+  const now = "2026-07-12T12:00:00Z";
+  assert.throws(() => updateReviewAction(imported, "ITEM-01", { reviewed: true }, now), /cannot move backwards/);
+  const clicked = recordAuthorAction(imported, "ITEM-01", { reviewed: true }, {}, now);
+  assert.equal(clicked.reviewed, true);
+  assert.equal(clicked.updated_at, "2026-07-12T13:00:00Z");
+  assert.equal(recordAuthorAction(clicked, "ITEM-01", { reviewed: false }, { type: "reversed" }, "2026-07-12T14:00:00Z").updated_at, "2026-07-12T14:00:00Z");
 });

@@ -6,18 +6,24 @@ import {
   generateReviewActionsPayload,
   mergeReviewActionEntries,
   privacySafeSourceManuscripts,
+  recordAuthorAction,
   recordReviewActionImport,
   reconcileReviewActions,
   REVIEW_ACTION_DISPOSITIONS,
-  updateReviewAction,
+  reviewActionMapsEqual,
   type ReviewActionDisposition,
   type ReviewActionEntry,
   type ReviewActionEvent,
 } from "../lib/review-actions";
 import {
   clearBrowserReviewActions,
-  restoreBrowserReviewActions,
+  EMPTY_ACTION_BASELINE,
+  keptActionCopyPrefix,
+  listKeptActionCopies,
+  openBrowserReviewActions,
+  reviewActionStorageKey,
   saveBrowserReviewActionSnapshot,
+  type StoredActionBaseline,
 } from "../lib/review-action-storage";
 import {
   discoverReviewDocuments,
@@ -775,6 +781,9 @@ export function ReviewWorkspace() {
   const [persistenceWarning, setPersistenceWarning] = useState("");
   const [persistenceState, setPersistenceState] = useState<PersistenceState>("idle");
   const [handoffWarning, setHandoffWarning] = useState("");
+  const [storageNotice, setStorageNotice] = useState("");
+  const [tabConflictIds, setTabConflictIds] = useState<string[]>([]);
+  const [keptCopyCount, setKeptCopyCount] = useState(0);
   const [finalizationTrust, setFinalizationTrust] = useState<FinalizationTrust>({ ...NO_FINALIZATION_RECEIPT });
   const [persistenceMode, setPersistenceMode] = useState<"local" | "session">("local");
   const [registryUnavailable, setRegistryUnavailable] = useState(false);
@@ -809,7 +818,10 @@ export function ReviewWorkspace() {
     reviewId: string;
     reviewFingerprint: string;
     sourceManuscripts: ReturnType<typeof privacySafeSourceManuscripts>;
+    /** What this tab last read or saved, so it never overwrites work it has not seen. */
+    baseline: StoredActionBaseline;
   } | null>(null);
+  const exportedActions = useRef<LocalState | null>(null);
   const focusAfterFilter = useRef(false);
   const persistenceWarningRef = useRef("");
   const applyingHistoryState = useRef(false);
@@ -845,14 +857,23 @@ export function ReviewWorkspace() {
         source_manuscripts: context.sourceManuscripts,
         entries: localStateRef.current,
         draft_notes: draftSnapshot,
+        baseline: context.baseline,
       });
-      if (!result.persisted) return false;
-      if (Object.keys(draftSnapshot).length) {
+      if (persistenceModeRef.current === "session") return false;
+      context.baseline = result.baseline;
+      if (result.entries !== localStateRef.current) {
         localStateRef.current = result.entries;
-        noteDraftsRef.current = {};
         setLocalState(result.entries);
+      }
+      if (Object.keys(draftSnapshot).length) {
+        noteDraftsRef.current = {};
         setNoteDrafts({});
       }
+      if (result.conflict_finding_ids.length) {
+        setTabConflictIds((known) => Array.from(new Set([...known, ...result.conflict_finding_ids])));
+        setKeptCopyCount(listKeptActionCopies(window.localStorage, context.reviewId).length);
+      }
+      if (!result.persisted) return false;
       if (persistenceWarningRef.current) {
         persistenceWarningRef.current = "";
         setPersistenceWarning("");
@@ -860,7 +881,7 @@ export function ReviewWorkspace() {
       setPersistenceState("saved");
       return true;
     } catch {
-      const warning = "Progress is available for this tab, but the browser could not save it locally.";
+      const warning = "Progress is available for this tab, but the browser could not save it locally. Use Export actions in the menu to keep a copy.";
       if (warning !== persistenceWarningRef.current) {
         persistenceWarningRef.current = warning;
         setPersistenceWarning(warning);
@@ -869,6 +890,46 @@ export function ReviewWorkspace() {
       return false;
     }
   }, []);
+
+  /** Restore the saved actions of a newly opened review and remember what was read. */
+  const adoptSavedActions = useCallback((nextLedger: Ledger, reviewFingerprint: string, nextRun: Run) => {
+    const reviewId = nextLedger.review_id;
+    const sourceManuscripts = privacySafeSourceManuscripts(nextRun.assessment_boundary?.sources || []);
+    const opened = openBrowserReviewActions(window.localStorage, {
+      review_id: reviewId,
+      review_fingerprint: reviewFingerprint,
+      finding_ids: nextLedger.findings.map((finding) => finding.id),
+    }, { persistence_mode: persistenceModeRef.current, source_manuscripts: sourceManuscripts });
+    localStateRef.current = opened.entries;
+    setLocalState(opened.entries);
+    replaceNoteDrafts({});
+    persistenceContextRef.current = { reviewId, reviewFingerprint, sourceManuscripts, baseline: opened.baseline };
+    exportedActions.current = null;
+    setPersistenceState("saved");
+    setHandoffWarning(opened.warning);
+    setStorageNotice("");
+    setTabConflictIds([]);
+    setKeptCopyCount(listKeptActionCopies(window.localStorage, reviewId).length);
+    return opened;
+  }, [replaceNoteDrafts]);
+
+  /** True when this tab holds actions that are neither saved in the browser nor exported. */
+  const hasUnsavedActions = useCallback(() => {
+    const context = persistenceContextRef.current;
+    if (!context) return false;
+    const entries = localStateRef.current;
+    const drafting = Object.entries(noteDraftsRef.current)
+      .some(([id, note]) => note !== (entries[id]?.response_note || ""));
+    return drafting || !(reviewActionMapsEqual(entries, context.baseline.entries)
+      || (exportedActions.current !== null && reviewActionMapsEqual(entries, exportedActions.current)));
+  }, []);
+
+  /** Save first, then ask before another review replaces work that could not be saved. */
+  const mayLeaveReview = useCallback(() => {
+    flushBrowserActions();
+    return !hasUnsavedActions()
+      || window.confirm("Some of your decisions are only in this tab. Opening another review discards them. Continue without exporting them?");
+  }, [flushBrowserActions, hasUnsavedActions]);
 
   useEffect(() => {
     if (!actionNotice) return;
@@ -1071,21 +1132,7 @@ export function ReviewWorkspace() {
         setReportView(urlState.view === "document" && linkedDocument ? linkedDocument.id : "none");
         setDetailMode(urlState.view === "comment" && linkedFinding ? "comment" : urlState.view === "plan" ? "plan" : "overview");
         setSelectedId(linkedFinding?.id || checkedLedger.findings[0]?.id || "");
-        const restoredActions = restoreBrowserReviewActions(window.localStorage, {
-          review_id: checkedLedger.review_id,
-          review_fingerprint: nextLedgerFingerprint,
-          finding_ids: checkedLedger.findings.map((finding) => finding.id),
-        });
-        localStateRef.current = restoredActions.entries;
-        setLocalState(restoredActions.entries);
-        replaceNoteDrafts({});
-        persistenceContextRef.current = {
-          reviewId: checkedLedger.review_id,
-          reviewFingerprint: nextLedgerFingerprint,
-          sourceManuscripts: privacySafeSourceManuscripts(checkedRun.assessment_boundary?.sources || []),
-        };
-        setPersistenceState("saved");
-        setHandoffWarning(restoredActions.warning);
+        const restoredActions = adoptSavedActions(checkedLedger, nextLedgerFingerprint, checkedRun);
         setQuery("");
         setSeverity((["critical", "major", "minor", "info"] as string[]).includes(urlState.severity) ? urlState.severity as Severity : "all");
         setDecisionRole((["potentially_dispositive", "posture_material", "revision_value", "polish"] as string[]).includes(urlState.role) ? urlState.role as DecisionRole : "all");
@@ -1135,7 +1182,7 @@ export function ReviewWorkspace() {
         }
       });
     return () => { cancelled = true; };
-  }, [flushBrowserActions, ledger, registry, replaceNoteDrafts, reviewSlug, run, setLoadError]);
+  }, [adoptSavedActions, flushBrowserActions, ledger, registry, reviewSlug, run, setLoadError]);
 
   useEffect(() => {
     if (!ledger?.review_id || !ledgerFingerprint || persistenceMode !== "local") return;
@@ -1145,16 +1192,60 @@ export function ReviewWorkspace() {
 
   useEffect(() => {
     const onPageHide = () => { flushBrowserActions(); };
+    /** Follow what another tab saved for this review, or stop saving if it cleared the review. */
+    const followOtherTabs = () => {
+      const context = persistenceContextRef.current;
+      if (!context || persistenceModeRef.current !== "local") return;
+      const stored = window.localStorage.getItem(reviewActionStorageKey(context.reviewId, context.reviewFingerprint));
+      if (stored === context.baseline.raw) return;
+      if (stored !== null) {
+        flushBrowserActions();
+        return;
+      }
+      context.baseline = EMPTY_ACTION_BASELINE;
+      setKeptCopyCount(0);
+      if (!hasUnsavedActions()) return;
+      persistenceModeRef.current = "session";
+      setPersistenceMode("session");
+      setPersistenceState("idle");
+      setStorageNotice("The saved actions for this review were cleared in another tab. What you see here is no longer saved in this browser. To save it again, open the menu and choose Save in this browser.");
+    };
+    const onStorage = (event: StorageEvent) => {
+      const context = persistenceContextRef.current;
+      if (context && event.newValue !== null && event.key?.startsWith(keptActionCopyPrefix(context.reviewId))) {
+        setKeptCopyCount(listKeptActionCopies(window.localStorage, context.reviewId).length);
+        if (event.key.includes(":other-tab:")) {
+          setStorageNotice("A comment was changed in two tabs at once. The version saved last is shown, and the other one was kept. To see it, open the menu and choose Download kept copies.");
+        }
+      }
+      followOtherTabs();
+    };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") flushBrowserActions();
+      else followOtherTabs();
     };
     window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", followOtherTabs);
+    window.addEventListener("storage", onStorage);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", followOtherTabs);
+      window.removeEventListener("storage", onStorage);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [flushBrowserActions]);
+  }, [flushBrowserActions, hasUnsavedActions]);
+
+  useEffect(() => {
+    // Ask before leaving only while work exists in this tab alone. A permanent
+    // handler would keep some browsers from restoring the page on Back.
+    if (persistenceMode !== "session" && persistenceState !== "error") return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (hasUnsavedActions()) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedActions, persistenceMode, persistenceState]);
 
   useEffect(() => {
     if (!loadedReviewSlug.current || !ledger || applyingHistoryState.current) return;
@@ -1323,25 +1414,32 @@ export function ReviewWorkspace() {
     return true;
   }, [findings, pushViewState]);
 
-  const updateLocal = useCallback((id: string, patch: Partial<Pick<LocalEntry, "disposition" | "response_note" | "changed_locations" | "user_priority" | "reviewed">>) => {
+  const updateLocal = useCallback((id: string, patch: Partial<Pick<LocalEntry, "disposition" | "response_note" | "changed_locations" | "user_priority" | "reviewed">>, event: { type?: "reversed" } = {}) => {
     const current = localStateRef.current;
     const existing = current[id];
     const nextDisposition = patch.disposition ?? existing?.disposition ?? "open";
     // Let the action contract create a fresh, finding-specific initial event.
     // Reusing the display-only fallback entry would give multiple findings the
     // same placeholder UUID and make a multi-finding export invalid.
-    const nextEntry = updateReviewAction(existing, id, { ...patch, disposition: nextDisposition });
+    let nextEntry: LocalEntry;
+    try {
+      nextEntry = recordAuthorAction(existing, id, { ...patch, disposition: nextDisposition }, event);
+    } catch (error) {
+      setLoadError("That change could not be recorded. Your earlier decisions are unchanged.", error instanceof Error ? error.message : "");
+      return false;
+    }
     const nextState = { ...current, [id]: nextEntry };
     localStateRef.current = nextState;
     setLocalState(nextState);
     if (persistenceModeRef.current === "local") setPersistenceState("pending");
-  }, []);
+    return true;
+  }, [setLoadError]);
 
   const commitNote = useCallback((id: string) => {
     const draft = noteDraftsRef.current[id];
     if (draft === undefined) return;
     const current = localStateRef.current[id] || defaultEntry(id);
-    if (draft !== current.response_note) updateLocal(id, { response_note: draft });
+    if (draft !== current.response_note && !updateLocal(id, { response_note: draft })) return;
     if (!(id in noteDraftsRef.current)) return;
     const next = { ...noteDraftsRef.current };
     delete next[id];
@@ -1359,7 +1457,7 @@ export function ReviewWorkspace() {
     const marksReviewed = nextStatus !== "open";
     const nextReviewed = marksReviewed ? true : entry.reviewed;
     if (marksReviewed && reviewedFilter === "unreviewed") focusAfterFilter.current = true;
-    updateLocal(id, { disposition: nextStatus, reviewed: nextReviewed });
+    if (!updateLocal(id, { disposition: nextStatus, reviewed: nextReviewed })) return;
     if (readyDecisionMenu.current) readyDecisionMenu.current.open = false;
     if (setAsideDecisionMenu.current) setAsideDecisionMenu.current.open = false;
     const stateLabel = dispositionDetailLabel(nextStatus);
@@ -1377,7 +1475,7 @@ export function ReviewWorkspace() {
     const entry = localStateRef.current[id] || defaultEntry(id);
     if (entry.user_priority === userPriority) return;
     if (personalPriorityFilter !== "all" && (userPriority || "unassigned") !== personalPriorityFilter) focusAfterFilter.current = true;
-    updateLocal(id, { user_priority: userPriority });
+    if (!updateLocal(id, { user_priority: userPriority })) return;
     const label = userPriority || "unassigned";
     const comment = commentLabel(findings, id);
     setAnnouncement(`${comment} personal priority set to ${label}`);
@@ -1393,7 +1491,7 @@ export function ReviewWorkspace() {
     }
     const reviewed = !entry.reviewed;
     if (reviewedFilter !== "all" && reviewed !== (reviewedFilter === "reviewed")) focusAfterFilter.current = true;
-    updateLocal(id, { reviewed });
+    if (!updateLocal(id, { reviewed })) return;
     setAnnouncement(`${label} marked ${entry.reviewed ? "not reviewed" : "reviewed"}`);
     showActionNotice(`${label} is ${entry.reviewed ? "not yet reviewed" : "reviewed"}.`);
   }, [findings, reviewedFilter, showActionNotice, updateLocal]);
@@ -1405,23 +1503,16 @@ export function ReviewWorkspace() {
       showActionNotice("That status has changed again, so the earlier change cannot be undone safely.");
       return;
     }
-    const currentState = localStateRef.current;
-    const reversed = updateReviewAction(
-      current,
+    if (!updateLocal(
       undoStatusChange.findingId,
       { disposition: undoStatusChange.previous, reviewed: undoStatusChange.previousReviewed },
-      new Date().toISOString(),
       { type: "reversed" },
-    );
-    const nextState = { ...currentState, [undoStatusChange.findingId]: reversed };
-    localStateRef.current = nextState;
-    setLocalState(nextState);
-    if (persistenceModeRef.current === "local") setPersistenceState("pending");
+    )) return;
     const label = commentLabel(findings, undoStatusChange.findingId);
     const restoredLabel = dispositionDetailLabel(undoStatusChange.previous);
     setAnnouncement(`${label} restored to ${restoredLabel}`);
     showActionNotice(`${label} returned to ${restoredLabel}. The reversal was added to its action history.`);
-  }, [findings, showActionNotice, undoStatusChange]);
+  }, [findings, showActionNotice, undoStatusChange, updateLocal]);
 
   const moveSelection = useCallback(
     (delta: number) => {
@@ -1718,8 +1809,7 @@ export function ReviewWorkspace() {
   }
 
   async function loadSelectedFiles(selectedFiles: File[]) {
-    if (!selectedFiles.length) return;
-    flushBrowserActions();
+    if (!selectedFiles.length || !mayLeaveReview()) return;
     const sequence = ++localLoadSequence.current;
     const stagedObjectUrls: string[] = [];
     setIsLocalLoading(true);
@@ -1950,21 +2040,7 @@ export function ReviewWorkspace() {
       setReportView("none");
       setDetailMode("overview");
       setSelectedId(nextLedger.findings?.[0]?.id || "");
-      const restoredActions = restoreBrowserReviewActions(window.localStorage, {
-        review_id: nextLedger.review_id,
-        review_fingerprint: nextLedgerFingerprint,
-        finding_ids: nextLedger.findings.map((finding) => finding.id),
-      });
-      localStateRef.current = restoredActions.entries;
-      setLocalState(restoredActions.entries);
-      replaceNoteDrafts({});
-      persistenceContextRef.current = {
-        reviewId: nextLedger.review_id,
-        reviewFingerprint: nextLedgerFingerprint,
-        sourceManuscripts: privacySafeSourceManuscripts(nextRun.assessment_boundary?.sources || []),
-      };
-      setPersistenceState("saved");
-      setHandoffWarning(restoredActions.warning);
+      const restoredActions = adoptSavedActions(nextLedger, nextLedgerFingerprint, nextRun);
       setQuery("");
       setSeverity("all");
       setDecisionRole("all");
@@ -2053,6 +2129,7 @@ export function ReviewWorkspace() {
       anchor.download = `${safeDownloadStem(ledger.review_id)}-review-actions.json`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      exportedActions.current = entries;
       setLoadError("");
       showActionNotice("Review actions exported. Import this file with the next review round to reconcile exact finding IDs.");
     } catch {
@@ -2068,6 +2145,22 @@ export function ReviewWorkspace() {
     anchor.download = fileName;
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /** Hand back action snapshots that were set aside instead of being overwritten. */
+  function downloadKeptCopies() {
+    if (!ledger) return;
+    const copies = listKeptActionCopies(window.localStorage, ledger.review_id).map(({ reason, kept_at, text }) => {
+      let content: unknown = text;
+      try { content = parseStrictJson(text); } catch { /* hand back unreadable text exactly as it was stored */ }
+      return {
+        why: reason === "other-tab" ? "Changed in another tab at the same time" : "Could not be read by this version of Review Desk",
+        kept_at,
+        content,
+      };
+    });
+    downloadTextFile(`${safeDownloadStem(ledger.review_id)}-kept-copies.json`, deterministicJson(copies), "application/json");
+    showActionNotice("Downloaded the kept copies. They stay in this browser until you clear the saved snapshots.");
   }
 
   function exportRevisionTasks() {
@@ -2119,7 +2212,7 @@ export function ReviewWorkspace() {
         finding_ids: findings.map((finding) => finding.id),
       });
       if (!result.review_id_matches) throw new Error(result.warnings.map((warning) => warning.message).join(" "));
-      const merged = mergeReviewActionEntries(localStateRef.current, result.entries);
+      const merged = mergeReviewActionEntries(commitAllNoteDrafts(), result.entries);
       const importedAt = new Date().toISOString();
       const entriesWithProvenance = { ...merged.entries };
       for (const findingId of merged.applied_finding_ids) {
@@ -2129,7 +2222,6 @@ export function ReviewWorkspace() {
         .filter((findingId) => merged.applied_finding_ids.includes(findingId)).length;
       localStateRef.current = entriesWithProvenance;
       setLocalState(entriesWithProvenance);
-      replaceNoteDrafts({});
       if (persistenceModeRef.current === "local") setPersistenceState("pending");
       const details = [
         `${merged.applied_finding_ids.length} applied`,
@@ -2140,8 +2232,10 @@ export function ReviewWorkspace() {
       ].filter(Boolean).join(" · ");
       setHandoffWarning([
         ...result.warnings.map((warning) => warning.message),
-        ...merged.warnings.map((warning) => warning.message),
-      ].join(" "));
+        merged.conflict_finding_ids.length
+          ? `Your version was kept where the file holds different changes: ${merged.conflict_finding_ids.map((id) => commentLabel(findings, id)).join("; ")}.`
+          : "",
+      ].filter(Boolean).join(" "));
       showActionNotice(!result.fingerprint_matches
         ? `Review actions: ${details}. Prior notes and personal priorities were carried forward; current comments were reopened for this round.`
         : `Review actions: ${details}. Imported changes remain author claims until rechecked.`);
@@ -2201,7 +2295,10 @@ export function ReviewWorkspace() {
   const activeExhibitPath = activeExhibitRender?.resolvedPath;
   const loadingReviewTitle = isLocalLoading ? "local review package" : registry?.reviews.find((entry) => entry.slug === reviewSlug)?.title || "review";
   // Show every notice: a storage or carry-over warning must not hide behind another message.
-  const notices = [loadError, persistenceWarning, manuscripts.notice, handoffWarning].filter(Boolean);
+  const tabConflictNotice = tabConflictIds.length
+    ? `Changed in two tabs at once: ${tabConflictIds.map((id) => commentLabel(findings, id)).join("; ")}. This tab’s version is shown, and the other one was kept. To see it, open the menu and choose Download kept copies.`
+    : "";
+  const notices = [loadError, persistenceWarning, tabConflictNotice, storageNotice, manuscripts.notice, handoffWarning].filter(Boolean);
   const packageWarnings = [] as string[];
   if (run?.status && run.status !== "complete") {
     packageWarnings.push("This review is still being prepared, so comments and reports may change.");
@@ -2454,7 +2551,7 @@ export function ReviewWorkspace() {
         {registry ? (
           <label className="review-picker header-review-picker">
             <span className="visually-hidden">Choose bundled review</span>
-            <select id="bundled-review" name="bundled-review" aria-label="Choose bundled review" value={reviewSlug} disabled={isReviewLoading} onChange={(event) => { setLoadError(""); setReviewSlug(event.target.value); }}>
+            <select id="bundled-review" name="bundled-review" aria-label="Choose bundled review" value={reviewSlug} disabled={isReviewLoading} onChange={(event) => { if (!mayLeaveReview()) return; setLoadError(""); setReviewSlug(event.target.value); }}>
               {!reviewSlug && <option value="">Local review</option>}
               {registry.reviews.map((entry) => <option key={entry.slug} value={entry.slug}>{entry.title}</option>)}
             </select>
@@ -2478,6 +2575,7 @@ export function ReviewWorkspace() {
                 setPersistenceMode("local");
                 persistenceWarningRef.current = "";
                 setPersistenceWarning("");
+                setStorageNotice("");
                 setPersistenceState("pending");
                 flushBrowserActions();
                 showActionNotice("Actions will be saved in this browser after changes.");
@@ -2490,14 +2588,19 @@ export function ReviewWorkspace() {
                 setPersistenceState("idle");
                 showActionNotice("Future changes will stay in this tab. Existing browser snapshots are unchanged.");
               }}>This tab only</button>
+              {keptCopyCount > 0 && <button onClick={downloadKeptCopies}>Download kept copies ({keptCopyCount})</button>}
               <button className="danger-text" onClick={() => {
                 if (!ledger || !window.confirm(`Clear every saved action snapshot for ${ledger.review_id}? The current tab will keep its present actions until closed.`)) return;
                 const removed = clearBrowserReviewActions(window.localStorage, ledger.review_id);
                 window.localStorage.removeItem(`review-desk:queue-order:${ledger.review_id}`);
+                if (persistenceContextRef.current) persistenceContextRef.current.baseline = EMPTY_ACTION_BASELINE;
                 persistenceModeRef.current = "session";
                 setPersistenceMode("session");
                 setPersistenceState("idle");
                 setHandoffWarning("");
+                setStorageNotice("");
+                setTabConflictIds([]);
+                setKeptCopyCount(0);
                 showActionNotice(`Cleared ${removed} saved action snapshot${removed === 1 ? "" : "s"}. Current actions remain in this tab.`);
               }}>Clear saved snapshots</button>
             </div>
