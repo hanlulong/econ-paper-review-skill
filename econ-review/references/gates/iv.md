@@ -4,7 +4,7 @@ Load this lens only when an instrument identifies a headline empirical or struct
 
 ## Scope
 
-Distinguish single from multiple instruments, one from multiple endogenous variables, just- from overidentification, linear from nonlinear models, clustered or heteroskedastic settings, shift-share constructions, examiner designs, and proxy SVARs. This core lens does not encode every design-specific IV variant.
+Distinguish single from multiple instruments, one from multiple endogenous variables, just- from overidentification, linear from nonlinear models, and clustered or heteroskedastic settings. For shift-share constructions and examiner or judge designs, load [shift-share.md](shift-share.md). For proxy SVARs and local projections with an instrument, load [lp-svar.md](lp-svar.md).
 
 Never apply a single magic first-stage threshold across these cases.
 
@@ -60,7 +60,7 @@ Activate only when triggered. Inspect instrument count relative to information, 
 - Do not treat `F > 10` or `F > 104.7` as a universal pass/fail rule.
 - Do not call exclusion “tested” by a Hansen J statistic, balance table, or placebo.
 - Do not infer monotonicity failure merely from heterogeneous first stages.
-- Do not hard-code judge-leniency, shift-share, or proxy-SVAR demands into every IV review.
+- Do not hard-code judge-leniency, shift-share, or proxy-SVAR demands into every IV review; their gates apply only to those designs.
 - Downgrade or dismiss the concern when the paper uses design-appropriate weak-ID-robust inference and keeps interpretation within the identified object.
 
 ## Verified canonical sources

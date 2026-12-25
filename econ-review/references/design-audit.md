@@ -105,7 +105,7 @@ Use [argument-evidence-audit.md](argument-evidence-audit.md) to make questions 1
 
 ## Conditional presets
 
-After the claim-to-burden map is built, load only the relevant components of [design-presets.md](design-presets.md). A hybrid paper may need several components. The preset suggests candidate reconstruction fields and threats; the burden record remains the scope authority.
+After the claim-to-burden map is built, load only the relevant components of [design-presets.md](design-presets.md). A hybrid paper may need several components. The preset suggests candidate reconstruction fields and threats; the burden record remains the scope authority. A preset may point to a design lens under `gates/`. Load one because the reconstructed design fits it, not because a word appears in the title or abstract. A design without a lens is audited from the burden record.
 
 ## Clarity and misleading expression
 
