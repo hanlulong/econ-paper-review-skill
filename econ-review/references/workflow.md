@@ -40,7 +40,7 @@ Which states the finalizer accepts depends on the mode:
 - quick mode: any stage may read `bounded`, and `frontier` may read `not_applicable` when no literature search was agreed.
 - both modes: `frontier` follows `external-sources.json.frontier_audit.status`. `complete` needs `passed`, `bounded` needs `bounded`, and `not_assessed` needs `not_applicable`.
 
-Leave `stage_status.delivery` at `pending`, `verification_passed` at `false` and `status` at `draft`. The finalizer sets all three, and sets `verification_passed` only when the verification stage and every active finding have passed.
+Leave the `delivery` stage at `pending`, `verification_passed` at `false` and `status` at `draft`. The finalizer sets all three, and sets `verification_passed` only when the verification stage and every active finding have passed.
 
 For full mode, record `comment_policy.minimum_target`, deprecated aggregate `maximum: null`, `substance_maximum: 100`, `writing_maximum: 30`, and whether exhaustive coverage passed. The channel maxima are author-facing publication capacities, not discovery limits: continue candidate generation through source and burden closure even after reaching either number. Never pad toward a capacity or suppress a distinct survivor to stay below it. Merge only a true shared root cause while retaining every material location. If independently defensible survivors still exceed a channel capacity, preserve them, record the overflow, and pause completion for explicit user resolution.
 
