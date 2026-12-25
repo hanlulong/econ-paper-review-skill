@@ -48,7 +48,7 @@ For every surviving finding, including minor comments, record:
 | Alternative repair paths are distinguished from cumulative requirements, and each requested analysis has at least one plausible result that changes the claim or assessment | pass/fail/not applicable |
 | Detailed-comment boilerplate and acronym lints pass | pass/fail |
 
-Store the canonical results in `review/evidence/verification.json` and generate `review/evidence/verification.md` from that state. Each finding record must identify each evidence item, its evidence representation, the source anchor or computation/external-source record that verifies it, the result, and any boundary. Prose that says a check passed without resolving those links is not verification.
+Store the canonical results in `review/evidence/verification.json`; finalization writes `review/evidence/verification.md` from that state. Each finding record must identify each evidence item, its evidence representation, the source anchor or computation/external-source record that verifies it, the result, and any boundary. Prose that says a check passed without resolving those links is not verification.
 
 Use the representation-specific rule:
 

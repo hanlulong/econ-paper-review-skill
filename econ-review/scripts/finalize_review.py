@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from safe_io import (  # noqa: E402
@@ -26,8 +26,18 @@ from safe_io import (  # noqa: E402
     strict_json_load,
 )
 import skill_version  # noqa: E402
+from generate_fix_plan import (  # noqa: E402
+    active_findings,
+    combined_action,
+    reject_generic_plan_text,
+)
+from generate_reports import (  # noqa: E402
+    active_rows,
+    assert_author_facing_markdown_safe,
+    detail_block,
+)
 from trust_spine import pdf_sources, validate_pdf_ingestions  # noqa: E402
-from validate_review import validate_review  # noqa: E402
+from validate_review import crash_errors, unusable_file_errors, validate_review  # noqa: E402
 from review_timing import STATE_NAME as TIMING_STATE_NAME, finish_delivery_for_finalizer  # noqa: E402
 
 
@@ -41,6 +51,16 @@ GENERATORS = (
     SCRIPT_DIR / "generate_fix_plan.py",
     SCRIPT_DIR / "generate_pdf_report.py",
 )
+# What each generator writes. Finalization makes these files, so preflight never
+# asks for one, and does not judge one that its generator could not write.
+GENERATED_FILES = {
+    "generate_verification.py": ("evidence/verification.md",),
+    "generate_sources.py": ("evidence/sources.md",),
+    "generate_coverage.py": ("evidence/coverage.md",),
+    "round_reconciliation.py": ("evidence/round-reconciliation.md",),
+    "generate_reports.py": ("review-manifest.json", "README.md", "report.md", "editing-comments.md"),
+    "generate_fix_plan.py": ("fix-plan.md",),
+}
 REPORT_RENDERERS = ("auto", "reportlab", "latexmk-lualatex", "lualatex", "tectonic")
 
 
@@ -78,8 +98,9 @@ def reject_symlinks(root: Path) -> None:
                 )
 
 
-def run_generators(review_dir: Path, *, check: bool, renderer: str = "auto") -> None:
-    run = load_object(review_dir / "run.json")
+def generator_commands(
+    review_dir: Path, run: dict[str, Any], *, check: bool, renderer: str,
+) -> Iterator[tuple[Path, list[str]]]:
     for script in GENERATORS:
         if script.name == "generate_coverage.py" and run.get("mode") != "full":
             continue
@@ -95,6 +116,12 @@ def run_generators(review_dir: Path, *, check: bool, renderer: str = "auto") -> 
                 command.extend(["--renderer", renderer])
             if check:
                 command.append("--check")
+        yield script, command
+
+
+def run_generators(review_dir: Path, *, check: bool, renderer: str = "auto") -> None:
+    run = load_object(review_dir / "run.json")
+    for script, command in generator_commands(review_dir, run, check=check, renderer=renderer):
         result = subprocess.run(
             command,
             capture_output=True,
@@ -358,12 +385,152 @@ def check(review_dir: Path, *, renderer: str = "auto") -> list[str]:
     return validate_review(review_dir)
 
 
-def completion_preflight(review_dir: Path) -> list[str]:
-    """Run completion semantics before mutating status or generating reports.
+def mark_complete(run: dict[str, Any], ledger: dict[str, Any]) -> None:
+    """Set the run facts that finalization itself establishes.
 
-    Drift in a deterministic Markdown projection is generator-resolvable and is
-    checked independently after generation. Structured/schema/completion errors
-    are never filtered here.
+    Finalization performs the delivery stage, so the reviewer need not claim it
+    beforehand. ``verification_passed`` follows from the recorded verification
+    stage and the verified findings; validation then checks the records.
+    """
+
+    run["status"] = "complete"
+    stages = run.get("stage_status")
+    if not isinstance(stages, dict):
+        return
+    stages["delivery"] = "passed"
+    findings = ledger.get("findings")
+    if stages.get("verification") == "passed" and isinstance(findings, list) and all(
+        finding.get("verification") == "passed"
+        for finding in findings
+        if isinstance(finding, dict) and finding.get("status") not in {"dismissed", "resolved"}
+    ):
+        run["verification_passed"] = True
+
+
+def comment_errors(ledger: dict[str, Any]) -> list[str]:
+    """Name every finding that cannot be written as a comment or a plan item.
+
+    A generator stops at its first problem. This looks at each finding.
+    """
+
+    errors: list[str] = []
+
+    def attempt(row: dict[str, Any], action: Callable[[], Any]) -> None:
+        name = f"finding {row.get('id')}"
+        try:
+            action()
+        except Exception as exc:
+            errors.append(str(exc) if str(row.get("id")) in str(exc) else f"{name}: {exc}")
+
+    for channel in ("substance", "writing"):
+        for number, row in enumerate(active_rows(ledger, channel), start=1):
+            attempt(row, lambda: assert_author_facing_markdown_safe(
+                detail_block(number, row), f"finding {row.get('id')}",
+            ))
+    for row in active_findings(ledger):
+        attempt(row, lambda: reject_generic_plan_text(row))
+        attempt(row, lambda: combined_action(row["fix"], str(row.get("id"))))
+    return errors
+
+
+def tex_errors(review_dir: Path, renderer: str) -> list[str]:
+    """Report text that the TeX backend would refuse, before it compiles anything."""
+
+    if renderer == "reportlab":
+        return []
+    from generate_pdf_report import _latex_documents, _latex_is_available
+    from latex_pdf_renderer import LatexRenderError, markdown_to_latex, select_healthy_renderer
+
+    if not _latex_is_available(renderer):
+        return []
+
+    def refusal(markdown: str, role: str) -> str | None:
+        try:
+            markdown_to_latex(markdown, role=role)
+        except LatexRenderError as exc:
+            return str(exc)
+        return None
+
+    errors: list[str] = []
+    for document in _latex_documents(review_dir):
+        whole = refusal(document.markdown, document.role)
+        if whole is None:
+            continue
+        located = []
+        for section in re.split(r"(?=^#{2,3} )", document.markdown, flags=re.MULTILINE):
+            if (reason := refusal(section, document.role)) is None:
+                continue
+            finding = re.search(r"<!-- finding_id: (\S+) -->", section)
+            place = finding.group(1) if finding else section.partition("\n")[0].strip("# ")
+            located.append(f"{document.source_name}, {place}: {reason}")
+        errors.extend(located or [f"{document.source_name}: {whole}"])
+    if errors and renderer == "auto" and select_healthy_renderer()[0] is None:
+        return []  # ReportLab will write the PDF, and it accepts this text.
+    return errors
+
+
+def generate_for_preflight(
+    staged: Path, run: dict[str, Any], ledger: dict[str, Any], renderer: str,
+) -> tuple[list[str], set[str]]:
+    """Write every generated file but the PDF; return the errors and unwritten files."""
+
+    errors: list[str] = []
+    unwritten: set[str] = set()
+    for script, command in generator_commands(staged, run, check=False, renderer=renderer):
+        if script.name not in GENERATED_FILES:
+            continue
+        result = subprocess.run(
+            command, capture_output=True, encoding="utf-8", errors="replace",
+        )
+        if not result.returncode:
+            continue
+        unwritten.update(GENERATED_FILES[script.name])
+        detail = result.stderr.strip() or result.stdout.strip()
+        if "Traceback (most recent call last)" in detail:
+            detail = detail.splitlines()[-1]
+        if script.name == "round_reconciliation.py":
+            # It lists its problems one to a line, as the validator does. The
+            # reports only need its file to exist.
+            errors.extend(line.removeprefix("- ") for line in detail.splitlines()[1:] or [detail])
+            atomic_write_text(staged, "evidence/round-reconciliation.md", "unwritten\n")
+        else:
+            errors.append(f"{script.name} failed: {detail}")
+    if unwritten & {"report.md", "fix-plan.md"}:
+        located = comment_errors(ledger)
+        errors = located + [
+            error for error in errors if not any(comment in error for comment in located)
+        ]
+    if not unwritten:
+        try:
+            errors.extend(tex_errors(staged, renderer))
+        except (OSError, UnicodeError, ValueError) as exc:
+            errors.append(f"generate_pdf_report.py failed: {exc}")
+    for relative in unwritten:
+        (staged / relative).unlink(missing_ok=True)
+    return errors, unwritten
+
+
+def only_reports_missing(error: str, relative: str) -> bool:
+    """Say whether an error says no more than that a generated file is absent."""
+
+    if error.startswith((f"cannot read {relative}", f"{relative} is required")):
+        return True
+    return error.endswith(relative) and error.startswith((
+        "missing required file: ",
+        "complete run missing audit artifact: ",
+        "review-manifest.json documents[",
+    ))
+
+
+def completion_preflight(
+    review_dir: Path, *, renderer: str = "auto", finalizing: bool = False,
+) -> list[str]:
+    """Return every reason why finalization would fail, without changing the package.
+
+    The whole finalization except PDF compilation runs on a temporary copy, so
+    problems in the ledgers, in the prose, and in the files that generators
+    write are reported together. Structured errors come first. The receipt is
+    the one file that may be missing.
     """
 
     try:
@@ -372,27 +539,53 @@ def completion_preflight(review_dir: Path) -> list[str]:
         ledger = load_object(review_dir / "findings.json")
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
         return [str(exc)]
-    combined = readiness_errors(review_dir, run, ledger)
-    combined.extend(
-        error
-        for error in validate_review(review_dir, strict_complete=True)
-        if " is not synchronized" not in error
-    )
-    return list(dict.fromkeys(combined))
+    mark_complete(run, ledger)
+    with tempfile.TemporaryDirectory(prefix="econ-review-preflight-") as temporary:
+        staged = Path(temporary).resolve() / "review"
+        shutil.copytree(review_dir, staged, copy_function=copy_or_link)
+        # The receipt and the renderer profile describe an earlier finalization.
+        for relative in ("finalization.json", "evidence/pdf-render-profile.json"):
+            (staged / relative).unlink(missing_ok=True)
+        atomic_write_json(staged, "run.json", run)
+        try:
+            structured = readiness_errors(staged, run, ledger)
+        except Exception as exc:
+            structured = crash_errors(staged, exc)
+        generation, unwritten = [], set()
+        try:
+            generation, unwritten = generate_for_preflight(staged, run, ledger, renderer)
+        except Exception as exc:
+            structured.extend(crash_errors(staged, exc))
+        ledger_errors = validate_review(staged, strict_complete=True)
+        if unusable_file_errors(ledger_errors):
+            errors = ledger_errors  # Everything else follows from the unusable file.
+        else:
+            errors = structured + ledger_errors + generation + validate_review(staged)
+        if finalizing:
+            try:
+                finish_delivery_for_finalizer(staged)
+            except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+                errors.append(str(exc))
+        errors = [error.replace(str(staged), str(review_dir)) for error in errors]
+    receipt_missing = f"missing required file: {review_dir / 'finalization.json'}"
+    return [
+        error for error in dict.fromkeys(errors)
+        if error != receipt_missing
+        and not any(only_reports_missing(error, relative) for relative in unwritten)
+    ]
 
 
 def finalize(review_dir: Path, *, renderer: str = "auto") -> None:
     review_dir = review_dir.expanduser().absolute()
     reject_symlinks(review_dir)
     review_dir = review_dir.resolve(strict=True)
-    run = load_object(review_dir / "run.json")
-    if errors := completion_preflight(review_dir):
+    if errors := completion_preflight(review_dir, renderer=renderer, finalizing=True):
         raise ValueError("completion preflight failed:\n- " + "\n- ".join(errors))
     with tempfile.TemporaryDirectory(prefix="econ-review-finalize-") as temporary:
         staged = Path(temporary) / "review"
         shutil.copytree(review_dir, staged, copy_function=copy_or_link)
         staged_run = load_object(staged / "run.json")
-        staged_run["status"] = "complete"
+        mark_complete(staged_run, load_object(staged / "findings.json"))
         atomic_write_json(staged, "run.json", staged_run)
         finalization_path = staged / "finalization.json"
         if finalization_path.exists():
@@ -474,7 +667,7 @@ def main() -> int:
     parser.add_argument(
         "--preflight",
         action="store_true",
-        help="Apply strict completion checks without changing status or generating reports",
+        help="Show everything that would stop finalization, without changing the package",
     )
     parser.add_argument(
         "--renderer",
@@ -506,7 +699,9 @@ def main() -> int:
         elif args.preflight:
             if args.delivery_dir is not None:
                 raise ValueError("--delivery-dir cannot be combined with --preflight")
-            errors = completion_preflight(args.review_dir.expanduser().absolute())
+            errors = completion_preflight(
+                args.review_dir.expanduser().absolute(), renderer=args.renderer,
+            )
             if errors:
                 raise ValueError("\n- ".join(errors))
         else:

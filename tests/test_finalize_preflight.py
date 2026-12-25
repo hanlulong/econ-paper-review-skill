@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Preflight shows everything that would stop finalization, and nothing else does."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "econ-review" / "scripts"
+FIXTURE = ROOT / "tests" / "fixtures" / "valid-review"
+sys.path[:0] = [str(SCRIPTS), str(ROOT / "tests")]
+import finalize_review as FINALIZER  # noqa: E402
+import review_timing  # noqa: E402
+import test_round_reconciliation as ROUND  # noqa: E402
+import validate_review as VALIDATOR  # noqa: E402
+
+GENERATED = (
+    "README.md", "report.md", "fix-plan.md", "editing-comments.md", "review-manifest.json",
+    "paper-review.pdf", "finalization.json", "evidence/pdf-render-profile.json",
+    "evidence/sources.md", "evidence/verification.md", "evidence/coverage.md",
+)
+
+
+def read(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def contents(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*") if path.is_file()
+    }
+
+
+def add_prior_round(target: Path) -> None:
+    folder = target / "evidence" / "prior-round"
+    folder.mkdir()
+    shutil.copy2(target / "findings.json", folder / "prior-findings.json")
+    fingerprint = ROUND.digest(folder / "prior-findings.json")
+    run = read(target / "run.json")
+    review_id = run["review_id"]
+    note = "Keep the correction narrow."
+    write(folder / "review-actions.json", {
+        "schema_version": "0.4",
+        "kind": "econ-review-actions",
+        "source_review_id": review_id,
+        "source_review_fingerprint": fingerprint,
+        "source_manuscripts": [{"path": "synthetic-paper.md", "sha256": None}],
+        "exported_at": "2026-07-13T11:00:00Z",
+        "entries": [
+            ROUND.action_entry("LOGIC-01", "ready_for_recheck", note, "P0", 1),
+            ROUND.action_entry("WRT-01", "ready_for_recheck", note, "P2", 2),
+        ],
+    })
+    tasks = {
+        "schema_version": "0.1",
+        "kind": "econ-review-revision-tasks",
+        "plan_id": "00000000-0000-4000-8000-000000000000",
+        "source_review_id": review_id,
+        "source_review_fingerprint": fingerprint,
+        "generated_at": "2026-07-13T10:05:00Z",
+        "all_comments_reviewed": True,
+        "handoff_ready": True,
+        "tasks": [
+            ROUND.plan_task("LOGIC-01", "ready_for_recheck", note, "P0"),
+            ROUND.plan_task("WRT-01", "ready_for_recheck", note, "P2"),
+        ],
+        "excluded": [],
+    }
+    tasks["plan_id"] = ROUND.HANDOFF.expected_plan_id(tasks)
+    write(folder / "revision-tasks.json", tasks)
+    write(target / "evidence" / "round-reconciliation.json", {
+        "schema_version": "0.1",
+        "review_id": review_id,
+        "prior_review_id": review_id,
+        "prior_findings_sha256": fingerprint,
+        "review_actions_sha256": ROUND.digest(folder / "review-actions.json"),
+        "revision_tasks_sha256": ROUND.digest(folder / "revision-tasks.json"),
+        "agent_response_sha256": None,
+        "plan_id": tasks["plan_id"],
+        "records": [
+            {
+                "prior_finding_id": finding_id,
+                "adjudicated_by": "reviewer",
+                "outcome": "unchanged",
+                "successor_finding_ids": [finding_id],
+                "rationale": "The revised text leaves the point as it was.",
+                "checks": [ROUND.check("failed")],
+            }
+            for finding_id in ("LOGIC-01", "WRT-01")
+        ],
+        "successor_consolidations": [],
+        "new_finding_ids": [],
+    })
+    run["prior_round"] = {
+        "prior_findings_path": "evidence/prior-round/prior-findings.json",
+        "review_actions_path": "evidence/prior-round/review-actions.json",
+        "revision_tasks_path": "evidence/prior-round/revision-tasks.json",
+        "agent_response_path": None,
+    }
+    write(target / "run.json", run)
+
+
+class PreflightTestCase(unittest.TestCase):
+    def draft(self) -> Path:
+        """Return the fixture as its reviewer leaves it: ledgers, no generated file."""
+        temporary = Path(tempfile.mkdtemp(prefix="econ-review-preflight-test-"))
+        self.addCleanup(shutil.rmtree, temporary, ignore_errors=True)
+        target = temporary / "package"
+        shutil.copytree(FIXTURE, target)
+        for relative in GENERATED:
+            (target / relative).unlink()
+        run = read(target / "run.json")
+        run["status"] = "draft"
+        run["stage_status"]["delivery"] = "pending"
+        run["verification_passed"] = False
+        write(target / "run.json", run)
+        return target
+
+    def edit(self, target: Path, relative: str, change) -> None:
+        value = read(target / relative)
+        change(value)
+        write(target / relative, value)
+
+    def preflight(self, target: Path) -> list[str]:
+        return FINALIZER.completion_preflight(target, renderer="reportlab")
+
+
+class FreshPackageTests(PreflightTestCase):
+    def finalize(self, target: Path) -> None:
+        self.assertEqual(self.preflight(target), [])
+        FINALIZER.finalize(target, renderer="reportlab")
+        self.assertEqual(FINALIZER.check(target), [])
+
+    def test_full_review_without_any_generated_file_finalizes(self) -> None:
+        target = self.draft()
+        before = contents(target)
+        self.assertEqual(self.preflight(target), [])
+        self.assertEqual(contents(target), before)
+        self.finalize(target)
+        run = read(target / "run.json")
+        self.assertEqual(run["status"], "complete")
+        self.assertEqual(run["stage_status"]["delivery"], "passed")
+        self.assertIs(run["verification_passed"], True)
+
+    def test_second_round_without_any_generated_file_finalizes(self) -> None:
+        target = self.draft()
+        add_prior_round(target)
+        self.finalize(target)
+        self.assertTrue((target / "evidence" / "round-reconciliation.md").is_file())
+
+    def test_second_round_reports_a_reconciliation_problem_once(self) -> None:
+        target = self.draft()
+        add_prior_round(target)
+        self.edit(target, "evidence/round-reconciliation.json", lambda value: value["records"].pop())
+        errors = self.preflight(target)
+        self.assertTrue(any("WRT-01" in error for error in errors), errors)
+        self.assertFalse(any("round-reconciliation.md" in error for error in errors), errors)
+
+    def test_unfinished_verification_is_not_marked_as_passed(self) -> None:
+        target = self.draft()
+        self.edit(target, "run.json", lambda run: run["stage_status"].update(verification="in_progress"))
+        errors = self.preflight(target)
+        self.assertIn("run.json.verification_passed must be true before finalization", errors)
+        self.assertIn("complete full run requires stage 'verification' to be passed", errors)
+
+    def test_an_unverified_finding_keeps_verification_open(self) -> None:
+        target = self.draft()
+        self.edit(
+            target, "findings.json",
+            lambda ledger: ledger["findings"][0].update(verification="pending"),
+        )
+        errors = self.preflight(target)
+        self.assertIn("run.json.verification_passed must be true before finalization", errors)
+        self.assertIn("complete run requires passed verification for LOGIC-01", errors)
+
+    def test_preflight_leaves_a_running_delivery_timer_alone(self) -> None:
+        target = self.draft()
+        review_timing.start(target, "delivery")
+        before = contents(target)
+        self.assertEqual(
+            FINALIZER.completion_preflight(target, renderer="reportlab", finalizing=True), [],
+        )
+        self.assertEqual(contents(target), before)
+
+    def test_active_timer_is_reported_before_the_pdf_is_compiled(self) -> None:
+        target = self.draft()
+        review_timing.start(target, "audit")
+        self.assertEqual(self.preflight(target), [])
+        with mock.patch.object(FINALIZER, "run_generators") as generators:
+            with self.assertRaisesRegex(ValueError, "active stages: audit"):
+                FINALIZER.finalize(target, renderer="reportlab")
+        generators.assert_not_called()
+
+
+class FailingStateTests(PreflightTestCase):
+    """Each state passed the 0.3.3 preflight and then failed, or hid its finding."""
+
+    @staticmethod
+    def second_finding(ledger: dict) -> dict:
+        return next(row for row in ledger["findings"] if row["id"] == "WRT-01")
+
+    def test_each_failing_state_names_its_finding(self) -> None:
+        def field(finding_id: str, change):
+            def edit(ledger: dict) -> None:
+                change(next(row for row in ledger["findings"] if row["id"] == finding_id))
+            return edit
+
+        def share_publishability(ledger: dict) -> None:
+            for row in ledger["findings"]:
+                row["fix"]["publishability"] = "The result can be read without a caveat."
+
+        states = {
+            "meta opening": (
+                field("LOGIC-01", lambda row: row.update(
+                    why_it_matters="The concern is that the ranking fails at equality.")),
+                ("LOGIC-01", "the concern is"),
+            ),
+            "boilerplate": (
+                field("LOGIC-01", lambda row: row.update(
+                    why_it_matters="As written, the ranking fails at equality.")),
+                ("LOGIC-01", "As written,"),
+            ),
+            "shared payoff": (share_publishability, ("LOGIC-01", "WRT-01", "duplicate payoff")),
+            "line break in title": (
+                field("WRT-01", lambda row: row.update(title="One\n\n**Two**: words")),
+                ("WRT-01", "fields must appear"),
+            ),
+            "blank repair": (
+                field("WRT-01", lambda row: (
+                    row.update(minimum_repair=" "), row["fix"].update(what=" ", how=" "))),
+                ("WRT-01", "what or how"),
+            ),
+            "internal ID in prose": (
+                field("LOGIC-01", lambda row: row.update(
+                    why_it_matters="The step at ANC-102 fails at equality.")),
+                ("LOGIC-01", "'ANC-102'"),
+            ),
+            "generic completion text": (
+                field("LOGIC-01", lambda row: row["fix"].update(
+                    resolved_when="The paper implements this repair.")),
+                ("LOGIC-01", "generic completion boilerplate"),
+            ),
+        }
+        for label, (edit, expected) in states.items():
+            with self.subTest(state=label):
+                target = self.draft()
+                self.edit(target, "findings.json", edit)
+                errors = self.preflight(target)
+                self.assertTrue(
+                    any(all(text in error for text in expected) for error in errors), errors
+                )
+
+    def test_problems_of_every_kind_are_reported_together(self) -> None:
+        target = self.draft()
+
+        def edit(ledger: dict) -> None:
+            ledger["findings"][0]["why_it_matters"] = "The step at ANC-102 fails at equality."
+            ledger["findings"][1]["fix"]["resolved_when"] = "The paper implements this repair."
+
+        self.edit(target, "findings.json", edit)
+        self.edit(target, "run.json", lambda run: run["stage_status"].update(audit="pending"))
+        errors = self.preflight(target)
+        position = {
+            name: next(index for index, error in enumerate(errors) if text in error)
+            for name, text in {
+                "structured": "requires stage 'audit' to be passed",
+                "report": "finding LOGIC-01 exposes an internal source",
+                "plan": "WRT-01 fix.resolved_when uses generic completion boilerplate",
+            }.items()
+        }
+        self.assertLess(position["structured"], min(position["report"], position["plan"]))
+        # Nothing about the files that could not be written, or their contents.
+        for text in ("missing", "is not referenced", "does not exist"):
+            self.assertFalse(any(text in error for error in errors), errors)
+
+    def test_text_that_tex_refuses_is_reported_only_when_tex_writes_the_pdf(self) -> None:
+        import generate_pdf_report
+        import latex_pdf_renderer
+
+        target = self.draft()
+        self.edit(target, "findings.json", lambda ledger: ledger["findings"][0].update(
+            why_it_matters="The ranking $u(a) \\not\\geq u(b)$ holds at equality."))
+        healthy = ("lualatex", ())
+        with mock.patch.object(generate_pdf_report, "_latex_is_available", return_value=True):
+            with mock.patch.object(latex_pdf_renderer, "select_healthy_renderer", return_value=healthy):
+                errors = FINALIZER.completion_preflight(target)
+            self.assertTrue(any(
+                "report.md, LOGIC-01: unsafe TeX command \\not" in error for error in errors
+            ), errors)
+            with mock.patch.object(latex_pdf_renderer, "select_healthy_renderer", return_value=(None, ())):
+                self.assertEqual(FINALIZER.completion_preflight(target), [])
+        self.assertEqual(self.preflight(target), [])
+
+
+class BrokenLedgerTests(PreflightTestCase):
+    def test_a_null_array_never_crashes_and_names_its_field(self) -> None:
+        def arrays(value: object, path: tuple = ()):
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    yield from arrays(child, path + (key,))
+            elif isinstance(value, list):
+                yield path
+                if value:
+                    yield from arrays(value[0], path + (0,))
+
+        target = self.draft()
+        checked = 0
+        for relative in VALIDATOR.PACKAGE_SCHEMAS:
+            path = target / relative
+            if not path.is_file():
+                continue
+            original = path.read_text(encoding="utf-8")
+            for location in arrays(json.loads(original)):
+                value = json.loads(original)
+                parent = value
+                for key in location[:-1]:
+                    parent = parent[key]
+                parent[location[-1]] = None
+                path.write_text(json.dumps(value), encoding="utf-8")
+                errors = VALIDATOR.validate_review(target, strict_complete=True)
+                name = ".".join(map(str, location))
+                self.assertTrue(any(name in error for error in errors), (relative, name, errors))
+                self.assertFalse(any("internal error" in error for error in errors), errors)
+                checked += 1
+            path.write_text(original, encoding="utf-8")
+        self.assertGreater(checked, 150)
+
+    def test_preflight_reports_a_null_array_in_every_ledger_it_reads_itself(self) -> None:
+        for relative, key in (
+            ("findings.json", "findings"), ("run.json", "activated_burdens"),
+            ("evidence/source-manifest.json", "sources"), ("evidence/claims.json", "claim_families"),
+        ):
+            with self.subTest(relative=relative):
+                target = self.draft()
+                self.edit(target, relative, lambda value: value.update({key: None}))
+                errors = self.preflight(target)
+                self.assertTrue(any(
+                    error.startswith(f"schema violation at {relative}.{key}") for error in errors
+                ), errors)
+                self.assertFalse(any("Traceback" in error for error in errors), errors)
+
+    def test_a_crash_without_a_schema_error_is_called_internal(self) -> None:
+        target = self.draft()
+        with mock.patch.object(
+            VALIDATOR, "validate_quick_exhibit_boundaries", side_effect=KeyError("gone"),
+        ):
+            errors = VALIDATOR.validate_review(target)
+        self.assertTrue(any(
+            error.startswith("internal error: cross-file checks stopped at")
+            and "KeyError" in error for error in errors
+        ), errors)
+
+    def test_an_unusable_file_hides_the_errors_that_follow_from_it(self) -> None:
+        for relative in ("evidence/source-manifest.json", "evidence/coverage.json"):
+            for broken in (True, False):
+                with self.subTest(relative=relative, broken=broken):
+                    target = self.draft()
+                    if broken:
+                        (target / relative).write_text("{,}\n", encoding="utf-8")
+                    else:
+                        (target / relative).unlink()
+                    errors = self.preflight(target)
+                    self.assertTrue(all(relative in error for error in errors), errors)
+                    self.assertEqual(len(errors), 1, errors)
+
+    def test_a_renamed_coverage_unit_is_reported_once_with_the_known_names(self) -> None:
+        target = self.draft()
+        self.edit(
+            target, "evidence/coverage.json",
+            lambda value: value["units"][0].update(id="whole-paper"),
+        )
+        errors = [error for error in self.preflight(target) if "source inventory" in error]
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("unknown coverage unit paper in", errors[0])
+        self.assertIn("known units: whole-paper", errors[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

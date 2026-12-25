@@ -286,6 +286,7 @@
     "tests/test_external_sources_semantics_v04.py",
     "tests/test_figures_schema.py",
     "tests/test_finalize_optimization.py",
+    "tests/test_finalize_preflight.py",
     "tests/test_generate_coverage.py",
     "tests/test_generate_fix_plan.py",
     "tests/test_generate_pdf_report.py",

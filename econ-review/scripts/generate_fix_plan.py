@@ -221,6 +221,14 @@ def reject_generic_plan_text(row: dict[str, Any]) -> None:
         )
 
 
+def sharing_ids(rows: list[dict[str, Any]], texts: list[str], repeated: list[str]) -> str:
+    """Name the findings that share each repeated sentence."""
+    return "; ".join(
+        " and ".join(str(row.get("id")) for row, value in zip(rows, texts) if value == text)
+        for text in repeated
+    )
+
+
 def review_navigation(review_dir: Path) -> str:
     """Return compact links among the author-facing review artifacts."""
     links = [
@@ -254,7 +262,8 @@ def feasibility_text(fix: dict[str, Any]) -> str:
 
 def render(review_dir: Path) -> str:
     run = load(review_dir / "run.json")
-    rows = active_findings(load(review_dir / "findings.json"))
+    ledger = load(review_dir / "findings.json")
+    rows = active_findings(ledger)
     for row in rows:
         if row.get("severity") == "critical" and not (
             row.get("decision_role") == "potentially_dispositive"
@@ -271,14 +280,20 @@ def render(review_dir: Path) -> str:
     ]
     repeated = [text for text, count in Counter(closures).items() if text and count > 1]
     if repeated:
-        raise ValueError("resolved_when text must be paper-specific; duplicate closure detected")
+        raise ValueError(
+            "resolved_when text must be paper-specific; duplicate closure detected in "
+            + sharing_ids(rows, closures, repeated)
+        )
     payoffs = [
         re.sub(r"\s+", " ", str(row.get("fix", {}).get("publishability", ""))).strip().lower()
         for row in rows
     ]
     repeated_payoffs = [text for text, count in Counter(payoffs).items() if text and count > 1]
     if repeated_payoffs:
-        raise ValueError("publishability text must be finding-specific; duplicate payoff detected")
+        raise ValueError(
+            "publishability text must be finding-specific; duplicate payoff detected in "
+            + sharing_ids(rows, payoffs, repeated_payoffs)
+        )
 
     target = run.get("target") if isinstance(run.get("target"), dict) else {}
     venue = target_label(target)

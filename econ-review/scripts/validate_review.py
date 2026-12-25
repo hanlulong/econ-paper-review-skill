@@ -8,6 +8,7 @@ import io
 import json
 import re
 import sys
+import traceback
 import unicodedata
 from collections import Counter
 from pathlib import Path
@@ -1026,6 +1027,7 @@ def validate_source_inventory_closure(
         "pdf_figure": "figure",
         "pdf_equation": "equation",
     }
+    rows_by_unknown_unit: dict[str, list[str]] = {}
     for key, row in inventory_by_key.items():
         canonical = expected.get(key)
         if not isinstance(canonical, dict):
@@ -1059,9 +1061,7 @@ def validate_source_inventory_closure(
         for unit_id in coverage_ids:
             unit = unit_by_id.get(unit_id)
             if not isinstance(unit, dict):
-                errors.append(
-                    f"source inventory {row.get('id')} references unknown coverage unit {unit_id}"
-                )
+                rows_by_unknown_unit.setdefault(str(unit_id), []).append(str(row.get("id")))
                 continue
             linked_units.append(unit)
             if unit.get("source_id") != source_id:
@@ -1088,7 +1088,7 @@ def validate_source_inventory_closure(
                 errors.append(
                     f"source inventory {row.get('id')} cannot use whole-source scope anchor {anchor_id}"
                 )
-            if anchor_id not in permitted_anchors:
+            if anchor_id not in permitted_anchors and len(linked_units) == len(coverage_ids):
                 errors.append(
                     f"source inventory {row.get('id')} anchor {anchor_id} is outside its coverage units"
                 )
@@ -1148,6 +1148,14 @@ def validate_source_inventory_closure(
                 errors.append(
                     f"source inventory {row.get('id')} may not form a duplicate chain"
                 )
+
+    for unit_id, row_ids in rows_by_unknown_unit.items():
+        shown = ", ".join(row_ids[:3]) + (", ..." if len(row_ids) > 3 else "")
+        errors.append(
+            f"source inventory references unknown coverage unit {unit_id} in "
+            f"{len(row_ids)} row{'s' if len(row_ids) != 1 else ''} ({shown}); known units: "
+            + (", ".join(sorted(unit_by_id)) or "none")
+        )
 
     # Reverse closure: a rendered audit may not point outside the authenticated
     # ingestion or exist without the inventory row pointing back to it.
@@ -2691,6 +2699,7 @@ def validate_comment_section_v3(
     errors: list[str],
 ) -> set[str]:
     """Validate the v0.3 issue-first, status-last detailed-comment contract."""
+    first_new_error = len(errors)
     detail_match = re.search(rf"^## {re.escape(section_title)} \((\d+)\)\s*$", text, re.MULTILINE)
     if not detail_match:
         errors.append(f"{file_label} is missing '## {section_title} (N)'")
@@ -2898,6 +2907,14 @@ def validate_comment_section_v3(
             errors.append(
                 "detailed comments repeat a nontechnical sentence across "
                 f"{len(owners)} findings ({', '.join(sorted(owners))}): {sentence}"
+            )
+    # The number is only in the generated report. Name the finding as well.
+    for index in range(first_new_error, len(errors)):
+        match = re.match(r"detailed comment (\d+) (?!\()", errors[index])
+        if match and int(match.group(1)) <= len(detail_ids):
+            errors[index] = (
+                f"{match.group(0)}({detail_ids[int(match.group(1)) - 1]}) "
+                + errors[index][match.end():]
             )
     return set(detail_ids)
 
@@ -3143,13 +3160,91 @@ def validate_canonical_text_artifacts(
             )
 
 
-def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[str]:
+PACKAGE_SCHEMAS = {
+    "run.json": "run.schema.json",
+    "findings.json": "findings.schema.json",
+    "synthesis.json": "synthesis.schema.json",
+    **{
+        f"evidence/{name}.json": f"{name}.schema.json"
+        for name in (
+            "analytical-audit", "candidates", "claims", "computations", "coverage",
+            "external-sources", "figures", "round-reconciliation", "source-manifest",
+            "tables", "verification", "writing",
+        )
+    },
+}
+
+
+def crash_errors(review_dir: Path, exc: Exception) -> list[str]:
+    """Turn a crash in the cross-file checks into errors the reviewer can act on.
+
+    A null or wrong-type field usually breaks a schema as well, so check every
+    package file against its schema and name the place where the checks stopped.
+    """
+
     errors: list[str] = []
+    for relative, schema_name in PACKAGE_SCHEMAS.items():
+        path = review_dir / relative
+        if path.is_file() and (value := load_json(path, errors)) is not None:
+            validate_schema(value, schema_name, relative, errors)
+    frames = [
+        frame for frame in traceback.extract_tb(exc.__traceback__)
+        if Path(frame.filename).parent == Path(__file__).resolve().parent
+    ]
+    where = f"{frames[-1].name}:{frames[-1].lineno}" if frames else "an unknown place"
+    if errors:
+        errors.append(
+            f"cross-file checks stopped at {where}; fix the errors above first, "
+            "then run them again"
+        )
+    else:
+        errors.append(
+            f"internal error: cross-file checks stopped at {where} "
+            f"({type(exc).__name__}: {exc}); the review files match their schemas, "
+            "so this is a bug in Econ Review"
+        )
+    return errors
+
+
+def unusable_file_errors(errors: list[str]) -> list[str]:
+    """Return the errors about JSON files that are missing or cannot be parsed."""
+
+    return [
+        error for error in errors
+        if error.startswith(("invalid JSON in ", "cannot read JSON file "))
+        or (
+            error.startswith(("missing required file: ", "complete run missing audit artifact: "))
+            and error.endswith(".json")
+            # No other ledger refers to these two, so nothing follows from their absence.
+            and not error.endswith(("finalization.json", "round-reconciliation.json"))
+        )
+    ]
+
+
+def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[str]:
+    """Return every problem in a review package, without repeats."""
+
+    errors: list[str] = []
+    try:
+        _collect_review_errors(review_dir, errors, strict_complete=strict_complete)
+    except Exception as exc:  # A crash must not discard the errors already found.
+        errors.extend(crash_errors(review_dir, exc))
+    errors = list(dict.fromkeys(errors))
+    # A missing or unparseable JSON file makes the rows that refer to it look
+    # wrong. Report the file itself, and what can be judged without it.
+    if unusable := unusable_file_errors(errors):
+        return unusable + [error for error in errors if error.startswith("schema violation at ")]
+    return errors
+
+
+def _collect_review_errors(
+    review_dir: Path, errors: list[str], *, strict_complete: bool,
+) -> None:
     run = load_json(review_dir / "run.json", errors)
     ledger = load_json(review_dir / "findings.json", errors)
 
     if not isinstance(run, dict) or not isinstance(ledger, dict):
-        return errors
+        return
 
     validate_schema(run, "run.schema.json", "run.json", errors)
     validate_schema(ledger, "findings.schema.json", "findings.json", errors)
@@ -8523,8 +8618,6 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                                     errors.append(
                                         "editing-comments.md is not synchronized with evidence/writing.json, findings.json, and run.json"
                                     )
-
-    return errors
 
 
 def main() -> int:

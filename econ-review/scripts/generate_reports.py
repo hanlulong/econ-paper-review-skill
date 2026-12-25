@@ -600,10 +600,12 @@ def reader_facing_locator(
 def assert_author_facing_markdown_safe(markdown: str, context: str) -> None:
     """Fail closed if visible report copy contains ingestion provenance."""
     visible = HTML_COMMENT.sub("", markdown)
-    if VISIBLE_AUDIT_PROVENANCE.search(visible):
+    match = VISIBLE_AUDIT_PROVENANCE.search(visible)
+    if match:
+        nearby = " ".join(visible[max(0, match.start() - 60):match.end() + 60].split())
         raise ValueError(
             f"{context} exposes an internal source, anchor, block, bounding-box, "
-            "or audit locator in visible prose"
+            f"or audit locator in visible prose: {match.group(0)!r} in \"...{nearby}...\""
         )
 
 
