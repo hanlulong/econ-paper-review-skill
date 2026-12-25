@@ -61,6 +61,19 @@ Use this for formal theory, structural models, estimators, indices, welfare form
    - `inconclusive_from_text`.
 6. Identify which assumption is load-bearing and whether the interpretation respects it.
 
+Reproducing a result step by step tends to repeat the paper's own mistake, so also try to break the steps where proofs most often fail:
+
+- a limit, or a sequence assumed to converge;
+- a local result used as a global one;
+- existence, including whether the maximum or fixed point is attained;
+- uniqueness;
+- a list of cases that must be exhaustive;
+- an exchange of limit, expectation, derivative, or maximum;
+- a first-order condition used as if it were sufficient;
+- “without loss of generality.”
+
+For each such step on the path to a headline result, ask why it follows, then look for an example that satisfies every stated assumption and violates the conclusion. Try corners, ties, zeros, equality cases, and extreme parameter values first. A computer algebra package such as SymPy can help but is not required. In the matching `assumption-implementation` entry, name the challenge in `checks` and begin its `result` with the outcome: `counterexample_found`, `none_found`, or `not_attempted` with the reason. `none_found` does not prove the step. Before you state that a step is wrong, meet the standard for proof errors in section 1 of [verification-protocol.md](verification-protocol.md).
+
 In a single-agent run, call this a separated assumption-first derivation, not a fresh-context independent proof. Verify sign conventions, domains, boundary conditions, equilibrium selection, approximation order, and units before alleging an error.
 
 ## 3. Methods map

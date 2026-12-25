@@ -63,6 +63,14 @@ No free-standing `pass` value can override a failed or missing evidence link.
 
 For a derivation-based finding, preserve enough source and reviewer work for another economist to audit the step: the rendered equation or exact source span plus either a reproducible derivation/computation artifact or a concise corrected derivative or algebraic step. If extraction damage or missing assumptions prevent that check, mark the finding bounded rather than presenting a confirmed error.
 
+State that a proof, derivation, or equation is wrong only when the finding contains one of these:
+
+- an exact counterexample that satisfies every stated assumption and violates the conclusion;
+- the step that fails: its premise, the conclusion the paper draws, and the rule that does not allow it;
+- the theorem the paper invokes and the specific hypothesis that is not met.
+
+If the objection is a missing condition, quote the line where the paper uses that condition. If no line uses it, drop the finding. A numerical example must satisfy all stated assumptions and test the disputed step, preferably at the paper's own calibration; run it and keep the script and output. A floating-point result near equality supports only a candidate, so confirm it with exact numbers or algebra. If the finding contradicts a headline result, derive the result a second time by a different route. Use an independent reviewer for that when delegation is available; otherwise do it as a separate pass and say so. When none of this is available, ask the authors a question about the step instead of calling it an error, and grade the finding accordingly.
+
 For every data-related candidate, record whether it is avoidable handling, an inherent limit paired with claim overreach, an inherent and properly bounded limit, or unclear. Remove the third category from active findings. For unavoidable limits paired with overclaim, verify that the requested remedy narrows or clarifies the claim rather than demands unavailable data.
 
 ## 2. Verify negative claims
