@@ -10,11 +10,11 @@
   "diagnostics": [],
   "document_count": 3,
   "engine": "LuaLaTeX",
-  "latex_sha256": "a88107d9c3a5e839b55b814c7556a1091c3f8e90923e1f0f7e4e5f0b49262d52",
-  "page_count": 10,
+  "latex_sha256": "818b0d4f5f349192ff4e493f5b6b62da3b2b94dde5149c19bb2dcf7550fccac0",
+  "page_count": 9,
   "page_size": "letter",
-  "pdf_sha256": "ab87da9c7f72894ccd5ad568158c757639b7540d234dca19f5a60fa333806a70",
+  "pdf_sha256": "46f0b4b8a36983bc0eb577ac7683e067c959f77ce1fa8146c604b52ade148bd6",
   "renderer": "latexmk-lualatex",
   "source_date_epoch": 1783944000,
-  "template_sha256": "066fa14e5435a6378ba2488fa896893c658a29ee40b6b951f46e1f91d6aee925"
+  "template_sha256": "96c58831c0fa2a146d1bd82e5bc62314ffa0750b3f978dbc2a310eeae6820cae"
 }
