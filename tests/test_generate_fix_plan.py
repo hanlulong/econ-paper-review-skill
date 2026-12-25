@@ -289,24 +289,45 @@ class GenerateFixPlanTests(unittest.TestCase):
                 (target / "findings.json").write_text(json.dumps(ledger), encoding="utf-8")
                 self.assertEqual(warning in MODULE.render(target), printed)
 
-    def test_plan_gives_the_narrower_claim_and_what_the_full_repair_needs(self) -> None:
-        narrower = "- **Narrower claim:** Describe the joint effect.\n"
-        data, design = "The full repair needs new data.", "The present design cannot support the full repair."
-        for alternative, supported, new_data, feasibility in (
-            ("Describe the joint effect.", True, False, None),
-            (None, True, False, None),
-            ("Describe the joint effect.", False, True, data),
-            (None, False, True, f"{data} Without them, narrow the claim."),
-            ("Describe the joint effect.", False, False, design),
-            (None, False, False, f"{design} Change the design or narrow the claim."),
+    def test_plan_prints_the_narrower_claim_only_where_it_is_the_repair(self) -> None:
+        claim = "Describe the joint effect."
+        patch = {"before": "The rule lowers debt.", "after": "In short, describe the joint effect."}
+        for repairability, strategy, change, printed in (
+            ("claim_narrowing", "clarify_or_disclose", {}, True),
+            ("within_current_design", "narrow_claim", {}, True),
+            # Beside another repair, the sentence describes results that may still change.
+            ("within_current_design", "correct_error", {}, False),
+            ("additional_analysis", "add_analysis", {}, False),
+            # The item gives it already.
+            ("claim_narrowing", "narrow_claim", {"patch": patch}, False),
+            ("claim_narrowing", "narrow_claim", {"what": claim}, False),
         ):
-            with self.subTest(alternative=alternative, supported=supported, new_data=new_data):
-                item, top = self.plan_item("LOGIC-01", lambda row: row["fix"].update(
-                    claim_narrowing_alternative=alternative, requires_new_data=new_data,
-                    current_design_can_support_primary_fix=supported,
+            def update(row: dict) -> None:
+                row.update(repairability=repairability)
+                row.update({"minimum_repair": change["what"]} if "what" in change else {})
+                row["fix"].update(strategy=strategy, claim_narrowing_alternative=claim, **change)
+
+            with self.subTest(repairability=repairability, strategy=strategy, change=change):
+                item, top = self.plan_item("LOGIC-01", update)
+                self.assertIs(f"- **Narrower claim:** {claim}\n" in item, printed)
+                self.assertIs("**Narrower claim** line" in top, printed)
+
+    def test_plan_says_what_the_full_repair_needs(self) -> None:
+        data, design = "The full repair needs new data.", "The present design cannot support the full repair."
+        for repairability, supported, new_data, feasibility in (
+            ("additional_analysis", True, False, None),
+            ("claim_narrowing", False, True, data),
+            ("new_evidence", False, True, f"{data} Without them, narrow the claim."),
+            ("claim_narrowing", False, False, design),
+            ("redesign", False, False, f"{design} Change the design or narrow the claim."),
+        ):
+            with self.subTest(repairability=repairability, supported=supported, new_data=new_data):
+                item, top = self.plan_item("LOGIC-01", lambda row: (
+                    row.update(repairability=repairability), row["fix"].update(
+                        claim_narrowing_alternative="Describe the joint effect.", requires_new_data=new_data,
+                        current_design_can_support_primary_fix=supported,
+                    ),
                 ))
-                self.assertIs(narrower in item, alternative is not None)
-                self.assertIs("**Narrower claim** line" in top, alternative is not None)
                 self.assertIs("Unless an item says otherwise" in top, feasibility is not None)
                 if feasibility:
                     self.assertIn(f"- **Feasibility:** {feasibility}\n", item)

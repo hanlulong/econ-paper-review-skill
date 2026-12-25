@@ -272,15 +272,34 @@ def review_navigation(review_dir: Path) -> str:
     ])
 
 
-def feasibility_text(fix: dict[str, Any]) -> str:
+def narrows_the_claim(row: dict[str, Any]) -> bool:
+    """Say whether the repair itself is to narrow the claim."""
+    return row.get("repairability") == "claim_narrowing" or row["fix"].get("strategy") == "narrow_claim"
+
+
+def narrower_claim(row: dict[str, Any], given: str) -> str:
+    """Give the narrower claim where it is the repair, unless the text *given* above it has it.
+
+    Beside another repair, the sentence would describe results that this repair
+    or another comment may still change, so it stays in findings.json.
+    """
+    def plain(text: str) -> str:
+        return " ".join(re.findall(r"\w+", text.casefold()))
+
+    claim = " ".join(str(row["fix"].get("claim_narrowing_alternative") or "").split())
+    return claim if narrows_the_claim(row) and plain(claim) not in plain(given) else ""
+
+
+def feasibility_text(row: dict[str, Any]) -> str:
     """Say what the full repair needs, if the present design cannot support it."""
+    fix = row["fix"]
     if fix.get("current_design_can_support_primary_fix") is True:
         return ""
-    alternative = str(fix.get("claim_narrowing_alternative") or "").strip()  # Printed on its own line.
+    narrows = narrows_the_claim(row)  # The action has said so already.
     if fix.get("requires_new_data") is True:
-        return "The full repair needs new data." + ("" if alternative else " Without them, narrow the claim.")
+        return "The full repair needs new data." + ("" if narrows else " Without them, narrow the claim.")
     return "The present design cannot support the full repair." + (
-        "" if alternative else " Change the design or narrow the claim."
+        "" if narrows else " Change the design or narrow the claim."
     )
 
 
@@ -377,6 +396,7 @@ def render(review_dir: Path) -> str:
     listed_copyedits = inventoried_copyedits(review_dir)
     actions: dict[str, str] = {}
     replacements: dict[str, str] = {}
+    narrower_claims: dict[str, str] = {}
     for row in rows:
         finding_id, fix = str(row.get("id")), row.get("fix", {})
         actions[finding_id] = without_self_reference(
@@ -384,6 +404,9 @@ def render(review_dir: Path) -> str:
         )
         if finding_id not in listed_copyedits:
             replacements[finding_id] = replacement_text(fix, actions[finding_id])
+        narrower_claims[finding_id] = narrower_claim(
+            row, f"{actions[finding_id]} {replacements.get(finding_id, '')}",
+        )
 
     target = run.get("target") if isinstance(run.get("target"), dict) else {}
     venue = target_label(target)
@@ -407,15 +430,14 @@ def render(review_dir: Path) -> str:
         "The plan gives the main repair and the test for when it is done; the comment gives the evidence, "
         "the reasons, and every step.",
     ]
-    fixes = [row.get("fix", {}) for row in rows]
-    if any(feasibility_text(fix) for fix in fixes):
+    if any(feasibility_text(row) for row in rows):
         reading.append("Unless an item says otherwise, the present design can support the repair.")
     if any(replacements.values()):
         reading.append(
             "A **Replace** line gives wording for the present text; use it only if it is still right once the "
             "action is done."
         )
-    if any(fix.get("claim_narrowing_alternative") for fix in fixes):
+    if any(narrower_claims.values()):
         reading.append("A **Narrower claim** line says what the paper could claim instead.")
     lines = [
         "# Revision Plan",
@@ -458,10 +480,10 @@ def render(review_dir: Path) -> str:
                 ("Where", where_text(row)),
                 ("Action", actions[finding_id]),
                 ("Replace", replacements.get(finding_id)),
-                ("Narrower claim", " ".join(str(fix.get("claim_narrowing_alternative") or "").split())),
+                ("Narrower claim", narrower_claims[finding_id]),
                 ("Payoff", without_self_reference(fix.get("publishability"), finding_id)),
                 ("Done when", without_self_reference(fix.get("resolved_when"), finding_id)),
-                ("Feasibility", feasibility_text(fix)),
+                ("Feasibility", feasibility_text(row)),
                 ("Effort", str(fix.get("effort") or "").replace("-", " ")),
                 ("Dependencies", ", ".join(labels_by_id[str(item)] for item in fix.get("dependencies") or [])),
             ]
