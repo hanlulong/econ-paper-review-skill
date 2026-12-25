@@ -793,6 +793,9 @@ class ExternalSourcesSemanticsV04Tests(unittest.TestCase):
         self.assertEqual(report.count("A Second Study"), 1)
         self.assertNotIn("Please", report)
         self.assertEqual(report.count(note), 1)
+        # Without an abstract, the note would be untrue.
+        audit["candidate_screening"][-1]["screening_scope"] = "metadata_only"
+        self.assertNotIn(note, "\n".join(REPORTS.contribution_comparison_lines(payload)))
 
     def test_bounded_search_is_disclosed_beside_the_comparators(self) -> None:
         payload = valid_semantic_payload()
