@@ -57,8 +57,9 @@ PDF_PAGE_LOCATOR = re.compile(
 # These tokens are useful to validators and later review rounds, but are not
 # meaningful author-facing locations.
 # "Household block: equations" and "block = 4 quarters" are ordinary economics, so
-# a bare "block:" counts only before a value that looks like an ingestion ID.
-_BLOCK_ID_VALUE = r"(?-i:[A-Z]{2,}[A-Z0-9-]*[0-9])"
+# a bare "block:" counts only before a value that looks like an ingestion ID. In
+# "exogenous block: AR1 processes", AR1 does not.
+_BLOCK_ID_VALUE = r"(?-i:[A-Z]{2,}[A-Z0-9-]*[0-9]{3})"
 AUDIT_LOCATOR_TOKEN = re.compile(
     r"(?:"
     r"\b(?:SRC-[0-9]{2,}(?:-PDF-B[0-9]{4,})?|ANC-[0-9]{2,}|PDF-B[0-9]{4,})\b"
@@ -1887,10 +1888,12 @@ MECHANICS_LABELS = {
     "cross_reference": "Cross-references",
     "other": "Further corrections",
 }
-# A note about how the reviewer checked a passage tells the author nothing.
+# A note about how the reviewer checked a passage, such as "Confirmed on the page
+# image", tells the author nothing. A note that also says what to do is kept.
 _PROCESS_NOTE = re.compile(
-    r"\b(?:page image|render(?:ed|ing)?|text layer|extract(?:ed|ion)|transcription)\b"
-    r"|^(?:Confirmed|Verified|Checked)\b",
+    r"^(?:confirmed|verified|checked)(?: (?:on|in|against|from) the [\w -]{1,40})?[.!]?$"
+    r"|\b(?:confirmed|verified|checked|visible|seen)\b[^,;:]*"
+    r"\b(?:page image|text layer|(?:rendered|extracted) \w+)[.!]?$",
     re.IGNORECASE,
 )
 
@@ -2122,6 +2125,9 @@ def render_current_writing_report(
             group.extend([f"**Why it matters:** {consequence}", ""])
         if notes and not bounded:
             group.extend([notes, ""])
+    # "Further corrections" follow the named kinds.
+    if (further := printed.pop(MECHANICS_LABELS["other"], None)) is not None:
+        printed[MECHANICS_LABELS["other"] if printed else "Corrections"] = further
     for number, (label, group) in enumerate(printed.items(), start=1):
         lines.extend([f"### {number}. {label}", *group])
     if not printed:

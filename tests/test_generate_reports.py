@@ -996,7 +996,8 @@ class GenerateReportsTests(unittest.TestCase):
             {"kind": "other", "notes": "Confirmed on the page image. Use the singular throughout."},
             clean, bounded, {"kind": "other", "finding_ids": [], "notes": "Checked in the source."},
         )
-        self.assertEqual(re.findall(r"^### .+$", text, re.MULTILINE), ["### 1. Further corrections", "### 2. Hyphenation"])
+        self.assertEqual(re.findall(r"^### .+$", text, re.MULTILINE), ["### 1. Hyphenation", "### 2. Further corrections"])
+        self.assertTrue(inventory({"kind": "other"}).startswith("### 1. Corrections\n"))
         self.assertIn("This category could not be fully checked. The scan blurs the hyphens on p. 4.", text)
         self.assertNotIn("Punctuation", text)
         self.assertNotIn("No correction is needed in this category", text)
@@ -1005,6 +1006,12 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertNotIn("page image", text)
         self.assertNotIn("Checked in the source", text)
         self.assertIn("Use the singular throughout.", text)
+        for advice in (
+            "The word extraction is misspelled twice; correct both.",
+            "Checked against Table 2, the number should be 0.34.",
+            "The rendering of the minus sign needs math mode.",
+        ):
+            self.assertIn(advice, inventory({"notes": advice}))
         # Only a correction without its own comment is explained here.
         self.assertEqual(text.count("**Why it matters:**"), 1)
         # A bounded kind says so even when some corrections were found.
@@ -1114,6 +1121,7 @@ class GenerateReportsTests(unittest.TestCase):
             "The main specification uses Method=OLS results.",
             "The wage-setting block: equations (3) to (5) inherits the tie.",
             "The moving-block bootstrap uses block = 4 quarters.",
+            "The exogenous block: AR1 processes for productivity and spending.",
             "Treatment was randomized within block: schools in one block share a tie.",
             "> Household block: an equilibrium action is unique for any b.",
         ):
