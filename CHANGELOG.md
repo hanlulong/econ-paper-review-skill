@@ -146,10 +146,10 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - The tools that build Review Desk are updated, which removes a critical Vite
   problem. It could affect only a developer who exposes the development server to
   a network, not the installed Review Desk.
-- Developing Review Desk now needs only Vite. The unused hosting setup (Vinext,
-  Next.js, and Cloudflare) is gone, and with it about 350 packages. `npm start`
-  no longer answers other computers on the network. The commands keep their
-  names, and the installed Review Desk does not change.
+- The development version of Review Desk now runs on Vite alone. The unused
+  hosting setup (Vinext, Next.js, and Cloudflare) is gone, and with it about 350
+  packages. `npm start` no longer answers other computers on the network. The
+  commands keep their names, and the installed Review Desk does not change.
 
 ### Setup
 

@@ -19,6 +19,7 @@ import {
   verifyReviewFinalization,
 } from "../lib/review-finalization.ts";
 import { validateReviewRegistry } from "../lib/review-registry.ts";
+import { stopOnReviewCopies } from "./preserve-review-bundle.mjs";
 import { validateReviewPackageWithPython } from "./validate-review-package.mjs";
 
 const arguments_ = process.argv.slice(2);
@@ -256,6 +257,8 @@ async function verifyStagedBundle(bundle, manifest, exhibitPaths, receipt) {
 }
 
 await mkdir(publicParent, { recursive: true });
+// A test run checks this itself before it sets a review aside and builds.
+if (process.env.REVIEW_DESK_TEST_RUN !== "1") await stopOnReviewCopies(dirname(publicParent));
 await Promise.all([
   rm(stageRoot, { recursive: true, force: true }),
   rm(backupRoot, { recursive: true, force: true }),
