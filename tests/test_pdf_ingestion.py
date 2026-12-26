@@ -559,6 +559,7 @@ class PdfCandidateClassificationTests(unittest.TestCase):
         self.assertEqual(self.classify(text, y0=700, y1=740)[0], "paragraph")
         self.assertTrue(MODULE.prose_block({"raw_text": text[:50], "bbox": [72, 100, 540, 130]}, 612))
         self.assertFalse(MODULE.prose_block({"raw_text": text[:20], "bbox": [72, 100, 540, 130]}, 612))
+        self.assertFalse(MODULE.prose_block({"raw_text": text[:33], "bbox": [200, 100, 530, 112]}, 612), "a long cell")
         blocks = [{"id": "B1", "kind": "paragraph", "raw_text": "データの々とβ", "page": 1, "bbox": [72, 100, 540, 130]}]
         self.assertEqual([row["symbol"] for row in MODULE.symbol_inventory(blocks)], ["β"])
         # The number stands at the right edge of the left column of two.
@@ -568,6 +569,22 @@ class PdfCandidateClassificationTests(unittest.TestCase):
         )]
         joined, _ = MODULE.numbered_equations(rows)
         self.assertEqual([group["number"]["raw_text"] for group in joined], ["（1）"])
+
+    def test_lines_of_chinese_text_are_not_taken_for_the_table(self) -> None:
+        def block(name: str, x0: float, y0: float, x1: float, text: str, kind: str = "paragraph") -> dict[str, Any]:
+            return {
+                "id": name, "kind": kind, "raw_text": text, "bbox": [x0, y0, x1, y0 + 11], "page_width": 595,
+                "page_height": 842,
+            }
+
+        line = "本文利用上市企业的面板数据考察数字金融对融资约束的影响并在此基础上检验其作用机制"
+        above = [block(f"A{index}", 71, 80 + 27 * index, 524, line) for index in range(18)]
+        caption = block("C", 260, 580, 340, "表1 描述性统计", "caption_table")
+        cells = [block(f"T{x}{y}", x, y, x + 30, "0.33") for y in (610, 630, 650) for x in (230, 290, 340)]
+        below = [block(f"B{y}", 71, y, 524, line) for y in (690, 717)]
+        _, top, _, bottom = MODULE.region_from_caption(caption, "table", [*above, caption, *cells, *below])
+        self.assertGreater(top, 570)
+        self.assertTrue(660 < bottom < 690, bottom)
 
     def test_east_asian_notes_belong_to_their_exhibit(self) -> None:
         for text in (

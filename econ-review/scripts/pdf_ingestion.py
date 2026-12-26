@@ -1768,8 +1768,11 @@ def object_note(block: dict[str, Any]) -> bool:
 def prose_block(block: dict[str, Any], page_width: float) -> bool:
     """Identify body prose without treating dense table cells or chart labels as prose."""
     text = block.get("raw_text", "")
-    alpha_words = len(re.findall(r"\b[A-Za-z]{3,}\b", text)) + east_asian_letters(text) // 2
+    letters = east_asian_letters(text)
+    alpha_words = len(re.findall(r"\b[A-Za-z]{3,}\b", text)) + letters // 2
     x0, _, x1, _ = block["bbox"]
+    if letters >= 30 and x1 - x0 >= page_width * 0.6:
+        return True  # One line of about 40 characters; Poppler often returns each line as a block.
     return columns(text) >= 90 and alpha_words >= 15 and x1 - x0 >= page_width * 0.45
 
 
