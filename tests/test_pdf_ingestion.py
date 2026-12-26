@@ -998,6 +998,22 @@ class ColumnOrderTests(unittest.TestCase):
         pages = [self.two_columns(), self.two_columns(), names + self.column(316, "right", 740, 30)]
         self.assertEqual(self.read(pages)[0][2], self.as_poppler_reads(pages)[2])
 
+    def test_whole_paragraphs_of_two_columns_are_put_in_order(self) -> None:
+        def boxes(*runs: tuple[int, int, int]) -> list[list[float]]:
+            """Lines of prose in the order in which they are read: left edge, first row, number of rows."""
+            return [[x, 100 + 12 * row, x + 230, 110 + 12 * row] for x, first, count in runs for row in range(first, first + count)]
+
+        for runs, expected in (
+            # Back to the left column, above the end of what was read in the right one.
+            (((60, 0, 12), (316, 0, 28), (60, 12, 15), (316, 28, 16)), True),
+            # One column after the other, and the same again below a wide figure.
+            (((60, 0, 30), (316, 0, 30)), False), (((60, 0, 10), (316, 0, 10), (60, 25, 10), (316, 25, 10)), False),
+            # The names of two authors, and the cells of a table with long texts.
+            (((60, 0, 1), (316, 0, 2), (60, 1, 1), (316, 2, 1)), False), (((60, 0, 4), (316, 0, 5), (60, 5, 4), (316, 5, 3)), False),
+        ):
+            with self.subTest(runs=runs):
+                self.assertEqual(MODULE.paragraphs_alternate(boxes(*runs), 306), expected)
+
     def test_the_few_lines_beside_a_figure_are_read_by_column(self) -> None:
         for count in (2, 4, 8):
             pages = [self.two_columns(), self.two_columns(), self.two_columns(), self.two_columns(count=count)]

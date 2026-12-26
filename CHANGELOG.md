@@ -5,6 +5,38 @@ All notable changes to Econ Review are recorded here. Versions follow
 `econ-review--vX.Y.Z`. The version is declared in both
 `econ-review/.claude-plugin/plugin.json` and `econ-review/.codex-plugin/plugin.json`.
 
+## 0.5.2 — 2026-12-26
+
+### Reports made without LaTeX
+
+- Simple formulas print as formulas: `$\beta_1 \le 0.5$` is now β₁ ≤ 0.5. A
+  formula with a fraction, a sum or a matrix still shows its LaTeX code.
+- Quotations are upright, as in the report made with LaTeX. Before, English
+  letters were slanted beside upright Chinese, Japanese or Korean ones.
+- The comma stands on the left of its space in simplified Chinese and Japanese.
+- In both kinds of report, letters such as 𝒳 and X stay different.
+
+### Reading PDFs
+
+- Two-column papers in any language: paragraphs of the two columns, and the
+  lines beside a table or figure, are now read one column after the other. A
+  note or source line ends a table that spans both columns.
+- A table with rules between its columns but none at its sides keeps its first
+  and last column.
+- Papers in Chinese, Japanese and Korean: titles that stand apart from the
+  number of their table or section are found, section numbers such as ３－２
+  are recognized, and a caption printed in two languages counts once.
+- An invisible mark of InDesign no longer counts as a lost symbol.
+
+### Checks
+
+- Half-width kana (ﾃﾞｰﾀ) match ordinary ones, ranges such as 第2页至第4页 are
+  read as ranges, and `$−1万` is an amount of money, not a formula.
+- A search finds a full-width number or word that is divided at a line end. A
+  search in English only is refused for a Chinese, Japanese or Korean paper,
+  also when the paper has a long list of English references.
+- "Figure 1" no longer passes as the label of Table 1.
+
 ## 0.5.1 — 2026-12-26
 
 - Comment headings now write `PDF p. 23` instead of `p. 23`. The number has

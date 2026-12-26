@@ -28,6 +28,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
+from itertools import groupby
 from pathlib import Path, PurePath
 from typing import Any, Iterable
 
@@ -1086,6 +1087,20 @@ def printed_order(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [block for row in rows for block in sorted(row, key=lambda block: block["bbox"][0])]
 
 
+def paragraphs_alternate(boxes: list[list[float]], gutter: float) -> bool:
+    """Whether Poppler goes back to the left column at a line above the end of what it read in the right one.
+
+    Below a wide figure, it goes back to a line below that end. One or two lines
+    are the names of authors, or the cells of a table.
+    """
+    runs = [list(run) for _, run in groupby(boxes, lambda box: box[0] >= gutter - 5)]
+    return any(
+        before[0][0] >= gutter - 5 and min(len(before), len(after)) >= 3
+        and after[0][1] < max(box[3] for box in before) - (before[-1][3] - before[-1][1])
+        for before, after in zip(runs, runs[1:])
+    )
+
+
 def read_by_column(
     blocks: list[dict[str, Any]], lines: dict[int, list[list[dict[str, Any]]]], gutter: float,
 ) -> tuple[list[dict[str, Any]], bool]:
@@ -1137,12 +1152,13 @@ def read_by_column(
         # For each line of prose in Poppler's order: its column, and whether it fills it.
         text = [(box[0] >= gutter - 5, box[2] - box[0] >= 0.8 * width) for box in prose if between(box)]
         jumps = sum(1 for before, after in zip(text, text[1:]) if before[0] != after[0])
+        paragraphs = paragraphs_alternate([box for box in prose if between(box)], gutter)
         # Of a few lines beside a table or figure, a third is enough.
-        if jumps < min(6, max(2, 0.3 * len(text))):
+        if not paragraphs and jumps < min(6, max(2, 0.3 * len(text))):
             continue
         filled = [[full for right, full in text if right == side] for side in (False, True)]
         if (
-            above or (below and not east_asian) or jumps < 0.3 * len(text)
+            above or (below and not east_asian) or (jumps < 0.3 * len(text) and not paragraphs)
             or any(sum(column) < max(min(4, len(column) - 1), 0.6 * len(column) - 1) for column in filled)
         ):
             unclear = True

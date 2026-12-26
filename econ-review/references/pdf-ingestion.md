@@ -139,8 +139,8 @@ Poppler can emit XML 1.0-forbidden control characters in its bounding-box XHTML 
 
 The canonical page transcription keeps Poppler's block order. It does not
 impose a global top-to-bottom/left-to-right sort, because that interleaves
-lines from two-column papers. Poppler itself interleaves them when the lines
-are widely spaced; the ingester then puts the left column before the right one.
+lines from two-column papers. Poppler itself sometimes interleaves their lines
+or paragraphs; the ingester then puts the left column before the right one.
 It moves nothing in a one-column paper, or directly above or below the caption
 of a table that spans both columns, where two columns of text can be the cells
 of a table. A note or source line, or one such as `* p < .1`, ends the table,
