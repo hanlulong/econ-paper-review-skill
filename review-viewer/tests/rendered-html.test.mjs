@@ -1,33 +1,157 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { get } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { createServer, preview } from "vite";
 
-async function render() {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-  let { default: worker } = await import(workerUrl.href);
-  if (typeof worker?.fetch !== "function") {
-    const localWorkerUrl = new URL("../dist/server/local-worker.js", import.meta.url);
-    localWorkerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-    ({ default: worker } = await import(localWorkerUrl.href));
+const inViewer = (path) => fileURLToPath(new URL(`../${path}`, import.meta.url));
+const configFile = inViewer("vite.config.ts");
+// Only the port differs from the npm commands, so the default host is tested.
+const anyPort = { port: 0, open: false };
+
+const launcher = await readFile(inViewer("scripts/launch_review_desk.py"), "utf8");
+const installedHeaders = [...(launcher.match(/SECURITY_HEADERS = \{([\s\S]*?)\n\}/)?.[1] ?? "").matchAll(/^\s+"([^"]+)": "([^"]+)",$/gm)]
+  .map(([, name, value]) => [name, value]);
+
+async function withServer(server, check) {
+  try {
+    const { address, port } = server.httpServer.address();
+    assert.match(address, /^(?:127\.0\.0\.1|::1)$/, "the server must not answer other computers");
+    await check(new URL(`http://${address === "::1" ? "[::1]" : address}:${port}/`));
+  } finally {
+    await server.close();
   }
-
-  return worker.fetch(
-    new Request("http://localhost/", { headers: { accept: "text/html" } }),
-    { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
-    { waitUntil() {}, passThroughOnException() {} },
-  );
 }
 
-test("server-renders the Review Desk shell without starter metadata", async () => {
-  const response = await render();
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
+const withDevServer = async (options, check) => {
+  const server = await createServer({ configFile, logLevel: "silent", server: anyPort, ...options });
+  await server.listen();
+  await withServer(server, (origin) => check(origin, server));
+};
 
-  const html = await response.text();
+function assertInstalledHeaders(response, { development = false } = {}) {
+  assert.equal(installedHeaders.length, 5);
+  for (const [name, value] of installedHeaders) {
+    const expected = development && name === "Content-Security-Policy"
+      ? `${value.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")}; worker-src 'self' blob:`
+      : value;
+    assert.equal(response.headers.get(name), expected, `${name} on ${response.url}`);
+  }
+}
+
+// fetch() sets some of these headers itself, so send them with node:http.
+const answer = (url, headers) => new Promise((resolve, reject) => {
+  get(url, { headers }, (response) => {
+    response.resume();
+    resolve({ status: response.statusCode, cors: response.headers["access-control-allow-origin"] });
+  }).on("error", reject);
+});
+
+async function assertOtherPagesAreRefused(origin) {
+  const review = new URL("/reviews/index.json", origin);
+  for (const site of ["cross-site", "same-site"]) {
+    for (const mode of ["no-cors", "cors", "navigate"]) {
+      assert.deepEqual(await answer(review, { "sec-fetch-site": site, "sec-fetch-mode": mode }), { status: 403, cors: undefined });
+    }
+  }
+  const allowed = { status: 200, cors: undefined };
+  assert.deepEqual(await answer(review, { "sec-fetch-site": "same-origin" }), allowed);
+  assert.deepEqual(await answer(new URL("/?review=a", origin), { accept: "text/html", "sec-fetch-site": "cross-site" }), allowed);
+  // Older browsers send no Sec-Fetch-Site; without this header they cannot read the answer either.
+  assert.deepEqual(await answer(review, { origin: "http://localhost:9999" }), allowed);
+}
+
+async function assertPageAndReviewFiles(origin, options) {
+  await assertOtherPagesAreRefused(origin);
+  const page = await fetch(origin, { headers: { accept: "text/html" } });
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-type") ?? "", /^text\/html\b/i);
+  const html = await page.text();
   assert.match(html, /<title>Review Desk<\/title>/i);
-  assert.match(html, /Opening the review/);
-  assert.doesNotMatch(html, /codex-preview|Your site is taking shape|react-loading-skeleton/i);
+  assert.match(html, /<div id="root"><\/div>/);
+
+  const registry = await fetch(new URL("/reviews/index.json", origin));
+  assert.equal(registry.status, 200);
+  assert.ok((await registry.json()).default_review);
+  assert.equal((await fetch(new URL("/favicon.svg", origin))).status, 200);
+  // The loader must see a missing file, not a second copy of the page.
+  const missing = await fetch(new URL("/reviews/not-there.json", origin));
+  assert.equal(missing.status, 404);
+  for (const response of [page, registry, missing]) assertInstalledHeaders(response, options);
+  return html;
+}
+
+test("npm start serves the built Review Desk to this computer only", async () => {
+  const server = await preview({ configFile, logLevel: "silent", preview: anyPort });
+  await withServer(server, async (origin) => {
+    const html = await assertPageAndReviewFiles(origin);
+    const entry = html.match(/<script type="module"[^>]* src="([^"]+)"/)?.[1];
+    assert.ok(entry, "the built page must load its script");
+    const script = await fetch(new URL(entry, origin));
+    assert.equal(script.status, 200);
+    assert.match(script.headers.get("content-type") ?? "", /javascript/);
+  });
+});
+
+test("npm start stops when nothing is built", async () => {
+  const outDir = await mkdtemp(join(tmpdir(), "review-desk-unbuilt-"));
+  try {
+    await assert.rejects(preview({ configFile, logLevel: "silent", preview: anyPort, build: { outDir } }), /Run npm run build first/);
+  } finally {
+    await rm(outDir, { recursive: true, force: true });
+  }
+});
+
+test("npm run dev:bundled serves the page, its source modules, and the first view", async () => {
+  await withDevServer({}, async (origin, server) => {
+    await assertPageAndReviewFiles(origin, { development: true });
+    const entry = await fetch(new URL("/src/main.tsx", origin));
+    assert.equal(entry.status, 200);
+    const source = await entry.text();
+    assert.match(source, /createRoot\(root\)\.render\([\s\S]*ReviewWorkspace/);
+    // The app lives outside static/, so the server must be allowed to read it.
+    const workspacePath = source.match(/from "([^"]*review-workspace\.tsx[^"]*)"/)?.[1];
+    assert.ok(workspacePath, "the entry module must import the workspace");
+    assert.equal((await fetch(new URL(workspacePath, origin))).status, 200);
+
+    const { ReviewWorkspace } = await server.ssrLoadModule(inViewer("app/review-workspace.tsx"));
+    assert.match(renderToString(createElement(ReviewWorkspace)), /Opening the review/);
+  });
+});
+
+test("npm run dev answers 404 for the review list that it has just cleared", async () => {
+  const publicDir = await mkdtemp(join(tmpdir(), "review-desk-public-"));
+  try {
+    await withDevServer({ publicDir }, async (origin) => {
+      assert.equal((await fetch(origin, { headers: { accept: "text/html" } })).status, 200);
+      assert.equal((await fetch(new URL("/reviews/index.json", origin))).status, 404);
+    });
+  } finally {
+    await rm(publicDir, { recursive: true, force: true });
+  }
+});
+
+test("the development server does not hand out a review that a test run has set aside", async () => {
+  const backup = await mkdtemp(inViewer(".review-test-backup-"));
+  try {
+    const path = join(backup, "reviews/findings.json");
+    await mkdir(join(backup, "reviews"));
+    await writeFile(path, '{"private": true}');
+    await withDevServer({}, async (origin) => {
+      for (const query of ["", "?raw", "?url", "?import"]) {
+        const response = await fetch(new URL(`/@fs/${path.replaceAll("\\", "/").replace(/^\//, "")}${query}`, origin));
+        assert.doesNotMatch(await response.text(), /"private"|private\\?"/, `served with "${query}"`);
+        assert.equal(response.ok, false, `answered with "${query}"`);
+      }
+    });
+  } finally {
+    await rm(backup, { recursive: true, force: true });
+  }
 });
 
 test("ships the evidence-first interaction model", async () => {
@@ -379,14 +503,6 @@ test("ships the evidence-first interaction model", async () => {
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
   assert.match(packageJson, /remark-math/);
   assert.match(packageJson, /rehype-katex/);
-});
-
-test("serves baseline local-only security headers", async () => {
-  const response = await render();
-  assert.match(response.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
-  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
-  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
-  assert.match(response.headers.get("permissions-policy") ?? "", /camera=\(\)/);
 });
 
 test("the authorized bundled fixture is synthetic and internally consistent", async () => {

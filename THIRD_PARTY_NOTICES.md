@@ -79,9 +79,9 @@ notice text. The bundle includes `app/THIRD_PARTY_NOTICES.txt`, a canonical
 and notice files. KaTeX's emitted fonts carry their separate SIL Open Font
 License 1.1 copyright and Reserved Font Name notice. These files are covered by
 the bundle's own per-file hash manifest and are enforced by the bundle builder,
-installer release tests, and public-release scanner. Vite, Vinext, Cloudflare,
-and other development tools are not listed in that runtime inventory unless
-their modules actually enter the static client artifact.
+installer release tests, and public-release scanner. Vite and other
+development tools are not listed in that runtime inventory unless their modules
+actually enter the static client artifact.
 
 The full development lockfile includes packages that do not enter the static
 artifact and therefore can have a broader license mix than the embedded

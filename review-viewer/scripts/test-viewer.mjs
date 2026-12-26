@@ -2,7 +2,7 @@ import { readdir } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { withPreservedReviewBundle } from "./preserve-review-bundle.mjs";
+import { stopOnReviewCopies, withPreservedReviewBundle } from "./preserve-review-bundle.mjs";
 
 const viewerRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const reviewsRoot = resolve(viewerRoot, "public/reviews");
@@ -32,10 +32,12 @@ function run(command, args, extraEnv = {}) {
   });
 }
 
+await stopOnReviewCopies(viewerRoot);
+
 await withPreservedReviewBundle(reviewsRoot, async () => {
   try {
     const [npmCommand, npmArguments] = npmInvocation(["run", "build"]);
-    await run(npmCommand, npmArguments, { ALLOW_PUBLISH: "1" });
+    await run(npmCommand, npmArguments, { ALLOW_PUBLISH: "1", REVIEW_DESK_TEST_RUN: "1" });
     const tests = (await readdir(resolve(viewerRoot, "tests")))
       .filter((name) => name.endsWith(".test.mjs"))
       .sort()
@@ -46,6 +48,6 @@ await withPreservedReviewBundle(reviewsRoot, async () => {
   } finally {
     // Remove the synthetic build copy before the outer helper restores any
     // pre-test public bundle. This holds even when build or tests fail.
-    await run(process.execPath, ["scripts/clear-review-bundles.mjs"]);
+    await run(process.execPath, ["scripts/clear-review-bundles.mjs", "--in-test"]);
   }
 });
