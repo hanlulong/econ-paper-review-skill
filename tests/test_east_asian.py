@@ -11,8 +11,8 @@ sys.path.insert(0, str(REPO_ROOT / "econ-review" / "scripts"))
 
 import east_asian  # noqa: E402
 from east_asian import (  # noqa: E402
-    columns, join_lines, join_sentences, main_script, may_break, one_width, place_in_english, rare, running_text,
-    script_of, title_problem, with_full_stop, word_count,
+    columns, join_lines, join_sentences, main_script, may_break, missing_characters, one_width, place_in_english,
+    printable_form, rare, running_text, script_of, title_problem, with_full_stop, word_count,
 )
 
 
@@ -111,6 +111,25 @@ class TypesettingTests(unittest.TestCase):
         for before, after in ("业。", "（企", "ータ"[::-1], "——", "ab", "。”"):
             self.assertFalse(may_break(before, after), before + after)
 
+    def test_characters_of_a_pdf_text_layer_become_printable(self) -> None:
+        for text, printed in {
+            unicodedata.normalize("NFD", "한국 경제"): "한국 경제", "か\u3099": "が", "⼯資": "工資", "⻓期⻛险": "长期风险", "葛\U000e0100城": "葛城",
+            "Cle\u0301ment": "Cle\u0301ment", "Trade": "Trade",
+        }.items():
+            self.assertEqual(printable_form(text), printed)
+
+    def test_a_missing_letter_is_an_error_and_a_missing_sign_a_note(self) -> None:
+        self.assertEqual(missing_characters("report.md, EMP-01", ""), ("", ""))
+        error, note = missing_characters("report.md, EMP-01", "ก㊙ก")
+        self.assertEqual(error, (
+            "report.md, EMP-01: the PDF cannot show ก (U+0E01); "
+            "quote a passage without it, and in your own sentences write it in Latin letters"
+        ))
+        self.assertEqual(note, "report.md, EMP-01: the PDF cannot show ㊙ (U+3299); write this in words")
+        self.assertIn("ฃ (U+0E03), ค (U+0E04), ฅ (U+0E05), and 1 more;", missing_characters("", "กขฃคฅฆ")[0])
+        for letter in "صש":
+            self.assertIn("Arabic and Hebrew are not supported", missing_characters("", letter)[0])
+
     def test_language_of_a_run(self) -> None:
         for run, language in {
             "显示": "hans", "数据": "", "產業": "hant", "這們": "", "国際貿易": "ja", "データ": "ja", "환율": "ko", "人口": "", "Trade": "",
@@ -122,6 +141,14 @@ class TypesettingTests(unittest.TestCase):
         self.assertEqual(main_script(["人口", "企業データの分析"]), "ja")
         self.assertEqual(main_script(["人口"]), "hans")
         self.assertEqual(main_script(["企業"]), "hant")
+
+    def test_space_between_two_characters(self) -> None:
+        for space, pairs in {
+            0.16: ("用D", "3年", "系x", "デA"), -0.35: ("》（", "，《", "）。", "』」", "（《"),
+            0.0: ("创新", "ab", "한D", "用，", "（企", "企）", "。“", "——"),
+        }.items():
+            for before, after in pairs:
+                self.assertEqual(east_asian.space_between(before, after), space, before + after)
 
     def test_rare_characters(self) -> None:
         self.assertTrue(rare("镕", "hans"))
