@@ -113,11 +113,14 @@ class PassageTests(unittest.TestCase):
         self.assertEqual(len(one_width(text)), len(text))
         self.assertEqual(whole_letters(one_width("ﾊﾟﾈﾙ｡")), "パネル。")
 
-    def test_a_long_run_of_spaces_takes_no_time(self) -> None:
+    def test_long_runs_of_one_kind_take_no_time(self) -> None:
         start = time.process_time()
         for text in ("数" + " " * 50_000 + "1", "a" + " " * 50_000 + "b"):
             self.assertEqual(one_line(text), " ".join(text.split()))
             place_in_english(text)
+        for text in ("一、" * 5_000, "数" + "1" * 10_000, "数" + "1." * 5_000):
+            place_in_english(text)
+        self.assertEqual(with_full_stop("a" + "“" * 100_000)[-1], ".")
         self.assertLess(time.process_time() - start, 2)
 
 

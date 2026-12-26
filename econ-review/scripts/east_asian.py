@@ -222,7 +222,7 @@ def with_full_stop(text: str) -> str:
     if not text or re.search(r"[.?!。！？｡][”’\"')」』）]*$", text):
         return text
     # An English sentence may end with a long Chinese quotation or title.
-    own_words = re.sub("“[^”]*”|\"[^\"]*\"|「[^」]*」|『[^』]*』|《[^》]*》", "", text) or text
+    own_words = re.sub("“[^“”]*”|\"[^\"]*\"|「[^「」]*」|『[^『』]*』|《[^《》]*》", "", text) or text
     return text + ("。" if mostly_unspaced(own_words) else ".")
 
 
@@ -235,10 +235,10 @@ _FORMAL_NUMERALS = str.maketrans("壹貳贰參叁肆伍陸陆柒捌玖拾", "一
 FORMAL_NUMBER_WORD = f"[{''.join(map(chr, _FORMAL_NUMERALS))}]{{1,3}}"
 # "Ⅳ" is one character, and common in Korean and Japanese papers.
 _ROMAN_NUMERALS = {code: unicodedata.normalize("NFKC", chr(code)) for code in range(0x2160, 0x2180)}
-_PLACE_NUMBER = rf"(?:[A-Za-z]?\.?\d+(?:\.\d+)*[a-z]?|[IVX]+(?![A-Za-z])|{NUMBER_WORD})"
+_PLACE_NUMBER = rf"(?:[A-Za-z]?\.?(?<!\d)\d+(?:\.\d+){{0,9}}[a-z]?|[IVX]+(?![A-Za-z])|{NUMBER_WORD})"
 # "3至5" and "3、4". Not a comma: "p. 1, 第3节" is a page and a section.
 _PLACE_NUMBERS = (
-    rf"{_PLACE_NUMBER}(?:\s*(?:[-–—~〜、と和与及및]|(?:至|到|から)第?)\s*{_PLACE_NUMBER})*"
+    rf"{_PLACE_NUMBER}(?:\s*(?:[-–—~〜、と和与及및]|(?:至|到|から)第?)\s*{_PLACE_NUMBER}){{0,40}}"
 )
 EXHIBIT_NUMBER = rf"(?:[A-Za-z]{{0,4}}[.-]?\d+(?:[.-]\d+)*[a-z]?|[IVX]+(?![A-Za-z])|{NUMBER_WORD})"
 _EXHIBIT = rf"(?:[表图圖図]|표|그림)\s*{EXHIBIT_NUMBER}"

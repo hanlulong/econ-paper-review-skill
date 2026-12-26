@@ -1617,7 +1617,7 @@ EAST_ASIAN_HEADING_NAME = re.compile(
 
 def east_asian_heading(text: str) -> bool:
     """Whether a short block is a numbered or an ordinary section title in Chinese, Japanese, or Korean."""
-    if east_asian_letters(text) < 2:
+    if len(text) > 200 or east_asian_letters(text) < 2:
         return False
     title = join_lines(one_width(text))
     name = place_in_english(re.sub(r"[\s:]", "", title))
