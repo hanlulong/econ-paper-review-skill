@@ -36,8 +36,6 @@ EAST_ASIAN = UNSPACED + HANGUL
 RIGHT_TO_LEFT = "\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc"
 # A letter or digit of a script that marks the limits of its words with spaces.
 WORD_CHARACTER = rf"[^\W{EAST_ASIAN}]"
-# The end of a sentence that needs no space after it.
-UNSPACED_SENTENCE_END = "[。！？｡][”’」』）]*"
 
 _EAST_ASIAN = re.compile(f"[{EAST_ASIAN}]")
 _EAST_ASIAN_LETTER = re.compile(f"[{UNSPACED_LETTERS}{HANGUL}]")
@@ -95,10 +93,6 @@ def is_east_asian(character: str) -> bool:
 def is_unspaced_letter(character: str) -> bool:
     """Whether a character is a Chinese character or kana."""
     return _UNSPACED_LETTER.match(character) is not None
-
-
-def is_hangul(character: str) -> bool:
-    return _HANGUL.match(character) is not None
 
 
 def is_right_to_left(character: str) -> bool:
@@ -212,27 +206,13 @@ def title_problem(title: str) -> bool:
 # --- Writing sentences -------------------------------------------------------
 
 
-def ends_sentence(text: str) -> bool:
-    """Whether *text* ends with a full stop, question mark, or exclamation mark of any script."""
-    return re.search(r"[.?!。！？｡][”’\"')」』）]*$", text) is not None
-
-
 def with_full_stop(text: str) -> str:
-    """End a sentence with the full stop of its script, unless it has one."""
-    if not text or ends_sentence(text):
+    """End a sentence with the full stop of its script, unless a mark of any script ends it."""
+    if not text or re.search(r"[.?!。！？｡][”’\"')」』）]*$", text):
         return text
     # An English sentence may end with a long Chinese quotation or title.
     own_words = re.sub("“[^”]*”|\"[^\"]*\"|「[^」]*」|『[^』]*』|《[^》]*》", "", text) or text
     return text + ("。" if mostly_unspaced(own_words) else ".")
-
-
-def join_sentences(parts: Iterable[str]) -> str:
-    """Join sentences with a space, but two Chinese or Japanese sentences without one."""
-    joined = ""
-    for part in parts:
-        touching = re.search(rf"[{WIDE_MARKS}][”’]?$", joined) and re.match(rf"[“‘]?[{UNSPACED}]", part)
-        joined += ("" if not joined or touching else " ") + part
-    return joined
 
 
 # --- Places in a paper -------------------------------------------------------
@@ -391,11 +371,6 @@ def _in_standard(character: str, codec: str) -> bool:
 _STANDARDS = {"hans": "gb2312", "hant": "big5", "ja": "shift_jis", "ko": "euc_kr"}
 
 
-def rare(character: str, language: str) -> bool:
-    """Whether a font for *language* may lack this Chinese character."""
-    return _HAN.match(character) is not None and not _in_standard(character, _STANDARDS[language])
-
-
 def _fitting(run: str) -> list[str]:
     """The languages whose character set lacks the fewest characters of a run."""
     if _KANA.search(run):
@@ -403,7 +378,10 @@ def _fitting(run: str) -> list[str]:
     if _HANGUL.search(run):
         return ["ko"]
     han = _HAN.findall(run)
-    lacking = {language: sum(rare(character, language) for character in han) for language in ("hans", "hant", "ja")}
+    lacking = {
+        language: sum(not _in_standard(character, _STANDARDS[language]) for character in han)
+        for language in ("hans", "hant", "ja")
+    }
     return [language for language, count in lacking.items() if han and count == min(lacking.values())]
 
 

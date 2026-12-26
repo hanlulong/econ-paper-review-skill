@@ -11,9 +11,9 @@ sys.path.insert(0, str(REPO_ROOT / "econ-review" / "scripts"))
 
 import east_asian  # noqa: E402
 from east_asian import (  # noqa: E402
-    columns, east_asian_letters, is_unspaced, join_lines, join_sentences, main_script, may_break,
-    missing_characters, mostly_east_asian, mostly_right_to_left, one_line, one_width, place_in_english,
-    printable_form, rare, running_text, script_of, title_problem, whole_phrase, with_full_stop, word_count,
+    columns, east_asian_letters, is_unspaced, join_lines, main_script, may_break, missing_characters,
+    mostly_east_asian, mostly_right_to_left, one_line, one_width, place_in_english, printable_form,
+    running_text, script_of, title_problem, whole_phrase, with_full_stop, word_count,
 )
 
 
@@ -137,10 +137,6 @@ class SentenceTests(unittest.TestCase):
         for text in ("结果稳健。", "结果稳健吗？", "他说：“稳健。”", "Robust.", ""):
             self.assertEqual(with_full_stop(text), text)
 
-    def test_only_two_chinese_sentences_touch(self) -> None:
-        self.assertEqual(join_sentences(["增加变量。", "报告标准误。"]), "增加变量。报告标准误。")
-        self.assertEqual(join_sentences(["增加变量。", "See Table 1.", "说明。"]), "增加变量。 See Table 1. 说明。")
-
 
 class PlaceTests(unittest.TestCase):
     def test_places_in_english(self) -> None:
@@ -206,11 +202,6 @@ class TypesettingTests(unittest.TestCase):
         }.items():
             for before, after in pairs:
                 self.assertEqual(east_asian.space_between(before, after), space, before + after)
-
-    def test_rare_characters(self) -> None:
-        self.assertTrue(rare("镕", "hans"))
-        self.assertFalse(rare("企", "hans"))
-        self.assertFalse(rare("。", "hans"))
 
 
 if __name__ == "__main__":
