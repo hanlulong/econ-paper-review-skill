@@ -411,6 +411,7 @@ class EastAsianTextTests(unittest.TestCase):
             '称"数字金融"是': "称“数字金融”是",
             "系数β_1的": "系数$β_1$的",
             "见https://example.org/x。": r"见\href{https://example.org/x}{https://example.org/x}。",
+            r"约$14万元，系数$\beta$、$14万元，系数$β$为正，共$14万元$。": r"约\$14万元，系数$\beta$、\$14万元，系数$β$为正，共$14{\text{万元}}$。",
             # The math font has no such letters.
             "$产出_{it}+x_工$": r"${\text{产出}}_{it}+x_{\text{工}}$",
         }.items():

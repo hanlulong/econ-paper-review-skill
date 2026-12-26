@@ -453,6 +453,12 @@ def _math_span(text: str, index: int) -> tuple[str, int] | None:
     if closer == "$" and text[after:after + 1].isdigit() and AMOUNT.fullmatch(content):
         # ``$20,000-$30,000`` is money, but ``$-$0.8`` and ``$<$0.05`` are math.
         return None
+    if (
+        closer == "$" and has_east_asian(content) and AMOUNT.fullmatch(content)
+        and re.match(rf"\\|{WORD_CHARACTER}", text[after:])
+    ):
+        # Money and a formula, with no space between: ``$14万元，系数$\beta$``.
+        return None
     if closer == "$" and (content[0].isspace() or content[-1].isspace() or content[-1] in "([“"):
         return None
     return content, after
