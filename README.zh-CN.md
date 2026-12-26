@@ -66,7 +66,7 @@ commands. Report completion or the one genuine blocker.
 
 安装需要 `git`（Mac 上如果没有，先运行 `xcode-select --install`）、约 90 MB 磁盘空间、网络连接，以及本机已有的 Python 3.10+（`venv` 与 pip 引导可用）。安装过程会写入项目以外的目录，因此在沙箱中运行的智能体（例如 Codex）会先请你批准；请予以批准，否则安装无法完成。macOS 自带的 `python3` 是 3.9；请先从 [python.org](https://www.python.org/downloads/macos/) 安装 Python 3.13 或 3.14（3.15 也可以），或运行 `brew install python@3.12` 或 `uv python install 3.12`，再粘贴上面的提示词。
 
-评审 PDF 稿件还需要 `PATH` 中有 [Poppler](https://poppler.freedesktop.org/)，上面的提示词不会安装它。请运行 `brew install poppler`（Homebrew）或 `conda install -c conda-forge poppler`（Conda，适用于各系统），也可以让智能体代为安装。如果论文是扫描件，还需要 [Tesseract](https://tesseract-ocr.github.io/) 以及论文所用语言的识别数据。不需要 TeX、Pandoc、Node.js，也不需要管理员权限。
+评审 PDF 稿件还需要 `PATH` 中有 [Poppler](https://poppler.freedesktop.org/)，上面的提示词不会安装它。请运行 `brew install poppler`（Homebrew）或 `conda install -c conda-forge poppler`（Conda，适用于各系统），也可以让智能体代为安装。如果论文是扫描件，还需要 [Tesseract](https://tesseract-ocr.github.io/) 以及与论文语言对应的语言包。不需要 TeX、Pandoc、Node.js，也不需要管理员权限。
 
 <details>
 <summary>从代码检出直接安装独立技能</summary>
