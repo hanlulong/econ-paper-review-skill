@@ -984,6 +984,15 @@ class ColumnOrderTests(unittest.TestCase):
         pages = [self.two_columns(), self.two_columns(), names + self.column(316, "right", 740, 30)]
         self.assertEqual(self.read(pages)[0][2], self.as_poppler_reads(pages)[2])
 
+    def test_the_few_lines_beside_a_figure_are_read_by_column(self) -> None:
+        for count in (2, 4, 8):
+            pages = [self.two_columns(), self.two_columns(), self.two_columns(), self.two_columns(count=count)]
+            with self.subTest(count=count):
+                self.assertNotEqual(self.as_poppler_reads(pages)[3], self.LEFT[:count] + self.RIGHT[:count])
+                order, records = self.read(pages)
+                self.assertEqual(order[3], self.LEFT[:count] + self.RIGHT[:count])
+                self.assertEqual(records[3]["layout_warnings"], [])
+
     @staticmethod
     def words(*items: tuple[str, float, float]) -> list[dict[str, Any]]:
         return [{"text": text, "bbox": [x0, 100, x1, 110]} for text, x0, x1 in items]
@@ -1011,14 +1020,22 @@ class ColumnOrderTests(unittest.TestCase):
 
     def test_widely_spaced_columns_in_chinese_are_read_one_after_the_other(self) -> None:
         text = "本文利用城市层面的指数与企业数据，考察融资约束"
-        lines = [(x, 740 - 24 * index, f"{name}{index:02d}{text}", 9) for index in range(28)
-                 for x, name in ((60, "左"), (316, "右"))]
+
+        def lines(count: int) -> list[tuple[Any, ...]]:
+            return [(x, 740 - 24 * index, f"{name}{index:02d}{text}", 9) for index in range(count)
+                    for x, name in ((60, "左"), (316, "右"))]
+
+        # The title of a Chinese table stands above it, so the lines above the title are text.
+        table = [(230, 340, "表 1 主要变量的描述性统计", 9), (230, 320, "变量", 9), (400, 320, "均值", 9)]
         with tempfile.TemporaryDirectory() as tmp:
             pdf = Path(tmp) / "chinese.pdf"
-            make_unicode_pdf(pdf, [lines])
+            make_unicode_pdf(pdf, [lines(28), [*lines(16), *table]])
             _, blocks, _ = MODULE.parse_bbox_layout(pdf, Path(tmp), "SRC-01")
-        found = re.findall(r"[左右]\d\d", "".join(block["raw_text"].replace(" ", "") for block in blocks))
-        self.assertEqual(found, [f"{name}{index:02d}" for name in "左右" for index in range(28)])
+        for page, count in ((1, 28), (2, 16)):
+            found = re.findall(
+                r"[左右]\d\d", "".join(block["raw_text"].replace(" ", "") for block in blocks if block["page"] == page),
+            )
+            self.assertEqual(found, [f"{name}{index:02d}" for name in "左右" for index in range(count)])
 
 
 class ManuscriptGuardTests(unittest.TestCase):

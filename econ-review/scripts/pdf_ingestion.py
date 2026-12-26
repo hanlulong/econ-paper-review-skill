@@ -81,6 +81,7 @@ from east_asian import (  # noqa: E402
     is_unspaced,
     is_unspaced_letter,
     join_lines,
+    mostly_east_asian,
     mostly_right_to_left,
     one_width,
     place_in_english,
@@ -1094,7 +1095,8 @@ def read_by_column(
     them the blocks move only if Poppler jumps between the columns and full
     lines of prose stand in both. What stands above or below the caption of a
     table across both columns stays as it is, because the rows of a table
-    belong together. A note ends the table.
+    belong together. A note ends the table. In an East Asian paper the caption
+    stands above the table, so the lines above it are text.
     """
     prose = [box for block in blocks for line in lines[id(block)] for box in prose_boxes(line)]
     margin = min(box[0] for box in prose)
@@ -1125,6 +1127,7 @@ def read_by_column(
         (top, bottom, kind == "table") for (_, _, before), (top, bottom, kind) in zip([(0.0, 0.0, ""), *wide], wide)
         if kind != "note" or before == "table"
     ]
+    east_asian = mostly_east_asian("".join(word["text"] for line in printed for word in line))
     unclear = False
     ordered = list(blocks)
     for (_, top, above), (bottom, _, below) in zip([(0.0, 0.0, False), *limits], [*limits, (math.inf, 0.0, False)]):
@@ -1134,12 +1137,13 @@ def read_by_column(
         # For each line of prose in Poppler's order: its column, and whether it fills it.
         text = [(box[0] >= gutter - 5, box[2] - box[0] >= 0.8 * width) for box in prose if between(box)]
         jumps = sum(1 for before, after in zip(text, text[1:]) if before[0] != after[0])
-        if jumps < 6:
+        # Of a few lines beside a table or figure, a third is enough.
+        if jumps < min(6, max(2, 0.3 * len(text))):
             continue
         filled = [[full for right, full in text if right == side] for side in (False, True)]
         if (
-            above or below or jumps < 0.3 * len(text)
-            or any(sum(column) < max(4, 0.6 * len(column)) for column in filled)
+            above or (below and not east_asian) or jumps < 0.3 * len(text)
+            or any(sum(column) < max(min(4, len(column) - 1), 0.6 * len(column) - 1) for column in filled)
         ):
             unclear = True
             continue
@@ -1198,7 +1202,11 @@ def two_column_order(
     if 2 * sum(gutter is not None for gutter in gutters) < max(1, sum(len(boxes) >= 12 for boxes in prose)):
         return layout, unclear
     ordered = list(layout)
+    known = [page for page, gutter in enumerate(gutters) if gutter is not None]
     for page, gutter in enumerate(gutters):
+        if gutter is None and prose[page]:
+            # A page with little text has its columns where the other left or right pages have them.
+            gutter = gutters[min(known, key=lambda other: ((other - page) % 2, abs(other - page)))]
         if gutter is not None:
             ordered[page], unclear[page] = read_by_column(layout[page], pages[page], gutter)
     return ordered, unclear
