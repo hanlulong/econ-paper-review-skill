@@ -1136,6 +1136,7 @@ DETACHED_LABEL = re.compile(
     rf"(?:[1-9]\d?(?:\.\d{{1,2}})*|[IVX]{{1,4}}|[Ⅰ-Ⅻ]|{NUMBER_WORD}|{FORMAL_NUMBER_WORD}|\({NUMBER_WORD}\)"
     r"|[第제]\s*\d+\s*[章节節장절])[.、]?"
     rf"|[<\[]?\s*(?:[表图圖図]|표|그림)\s*{EXHIBIT_NUMBER}\s*[>\]]?[.:]?"
+    rf"|(?i:[<\[]\s*(?:table|figure)\s*{EXHIBIT_NUMBER}\s*[>\]])"
 )
 
 
@@ -1144,7 +1145,11 @@ def join_labels(blocks: list[dict[str, Any]], skip: set[int]) -> list[dict[str, 
 
     Poppler returns the two as separate blocks when the gap between them is
     wide. The first cells of a table row, which has more cells, are left alone.
+    Korean journals print "<Table 1>" at the left margin and center the title,
+    often an English one, in the line or in the rest of it.
     """
+    margin = max((block["bbox"][2] for block in blocks), default=0.0)
+
     def text(block: dict[str, Any]) -> str:
         return one_width("".join(
             normalize_line(joined_pieces([word for word in line if id(word) not in skip])) for line in block["lines"]
@@ -1163,10 +1168,15 @@ def join_labels(blocks: list[dict[str, Any]], skip: set[int]) -> list[dict[str, 
         if len(label["lines"]) != 1 or not DETACHED_LABEL.fullmatch(text(label)):
             continue
         title, *others = right_of(label) or [label]
-        words, (_, y0, x1, y1) = text(title), label["bbox"]
+        words, (x0, y0, x1, y1) = text(title), label["bbox"]
+        bracketed = text(label)[0] in "<["
+        centered = bracketed and any(
+            abs(title["bbox"][0] + title["bbox"][2] - left - margin) <= 2 * (y1 - y0) for left in (x0, x1)
+        )
         if (
-            east_asian_letters(words) >= 2 and columns(words) <= 80 and "。" not in words and len(title["lines"]) <= 2
-            and abs(title["bbox"][1] - y0) < y1 - y0 and title["bbox"][0] - x1 <= 3 * (y1 - y0)
+            (bracketed or east_asian_letters(words) >= 2) and columns(words) <= 80 and "。" not in words
+            and len(title["lines"]) <= 2 and abs(title["bbox"][1] - y0) < y1 - y0
+            and (centered or title["bbox"][0] - x1 <= 3 * (y1 - y0))
             and all(columns(text(other)) >= 20 for other in others)
         ):
             titles[id(label)] = title
@@ -1422,7 +1432,7 @@ def caption_candidate_kind(text: str) -> str | None:
 # These patterns read lines whose full-width digits and signs are ordinary ones.
 EAST_ASIAN_CAPTION = re.compile(
     r"(?P<open>[<〈《\[【〔(])?\s*(?:[续續続]|附录?|附錄|付録?|부록?)?\s*"
-    r"(?P<kind>[图圖図]表|[表图圖図]|도표|표|그림)\s*"
+    r"(?P<kind>[图圖図]表|[表图圖図]|도표|표|그림|(?i:table|figure))\s*"
     rf"(?:[IVXⅠ-Ⅻ]+[.-])?(?P<number>{EXHIBIT_NUMBER}|[Ⅰ-Ⅻ])"
     r"(?:\s*(?P<close>[>〉》\]】〕)]))?(?P<tail>.*)"
 )
@@ -1431,7 +1441,8 @@ EAST_ASIAN_CAPTION = re.compile(
 EAST_ASIAN_SENTENCE = re.compile(
     r"\s*(?:[,。;)」』]|所[示列]|可[以知见見]|中[的,可第列报報给給显顯各]|的(?!士)"
     r"|(?:[和与與及或至到、~と]|および|및)\s*[<〈\[(]?\s*(?:附?[表图圖図표]|그림|第|\d)"
-    rf"|(?:第|(?=\())(?:[\s\d()、~和与至到-]|{NUMBER_WORD})+[列行栏欄]"
+    rf"|(?:第|(?=\())(?:[\s\d()、~和与至到-]|{NUMBER_WORD})+[列行栏欄열행]"
+    r"|(?:패널|(?i:panel))\s*[A-Z][가-힣]|참조[,.)]"
     rf"|[{HAN}]{{1,5}}了(?!解)"
     r"|は(?!じめ)|を|が(?!ん)|に|の(?!れん)|で|と(?!うも)|も|から|より)"
     r"|(?:\s*(?:은|는|을|를|에서|에서는)|이|가|에|에는|의|과|와|로|으로|부터|까지|도)(?=[\s,.)]|$)"
@@ -1445,7 +1456,7 @@ EAST_ASIAN_VERB = re.compile(
 
 
 def east_asian_caption_kind(line: str) -> str | None:
-    """Recognize a caption in Chinese, Japanese, or Korean.
+    """Recognize a caption in Chinese, Japanese, or Korean, or an English one in brackets, as in "<Table 1>".
 
     A sentence taken for a caption costs one row that the reviewer marks as a
     false positive, and a missed caption hides an exhibit, so doubt keeps the
@@ -1458,16 +1469,21 @@ def east_asian_caption_kind(line: str) -> str | None:
     match = EAST_ASIAN_CAPTION.match(line)
     if not match or (match["close"] and not match["open"]):
         return None
-    tail = match["tail"]
+    tail, kind = match["tail"], match["kind"].casefold()
+    if kind.isascii() and (
+        not match["close"] or match["open"] in "【〔(" or (match["open"] == "[" and not tail.strip())
+        or re.match(r"\s*[a-z,;]", tail)
+    ):
+        return None  # "(Table 1)" and "[Table 1]" also name a place in English text.
     if re.fullmatch(NUMBER_WORD, match["number"]) and tail[:1] not in {"", " ", ":", ".", "、"}:
         return None
-    tail = re.sub(r"^\s*\([a-z]\)", "", tail)
+    tail = re.sub(r"^\s*-?\s*\([a-z]\)", "", tail)
     if not tail.lstrip().startswith(":"):
         if EAST_ASIAN_SENTENCE.match(tail):
             return None
         if EAST_ASIAN_VERB.match(tail) and (not tail[0].isspace() or re.search("[,。].", tail)):
             return None
-    return "caption_table" if match["kind"] in {"表", "표"} else "caption_figure"
+    return "caption_table" if kind in {"表", "표", "table"} else "caption_figure"
 
 
 def narrative_exhibit_reference(text: str) -> bool:

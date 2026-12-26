@@ -506,11 +506,12 @@ class PdfCandidateClassificationTests(unittest.TestCase):
         tables = (
             "表1 描述性统计", "表 2：基准回归", "表１　変数の定義", "第1表 記述統計", "表A1 稳健性检验", "附表1 变量定义", "续表2",
             "表5 是否上市", "表 6 汇报质量与融资约束", "表7 机制检验。", "<표 1> 기초통계량", "표 3. 회귀분석 결과", "表二 描述統計",
-            "表Ⅱ 基准回归", "表IV 主要结果", "续表", "（續表）", "表‐2 記述統計",
+            "表Ⅱ 基准回归", "表IV 主要结果", "续表", "（續表）", "表‐2 記述統計", "<Table 1> List of Firms", "〈Table 3.1〉 기초통계량",
+            "<Table A-1> Estimates by Region", "<Table 7>",
         )
         figures = (
             "图1 平行趋势检验", "圖 2：動態效果", "図3 推定結果", "第2図 雇用の推移", "[그림 1] 동태적 효과", "图5 为什么数字金融重要",
-            "图 6 展示效应", "图 3.1: 并排放置图片的示意。", "図−1 推計結果", "図1 はじめての雇用",
+            "图 6 展示效应", "图 3.1: 并排放置图片的示意。", "図−1 推計結果", "図1 はじめての雇用", "[Figure 2] Trends of Wages",
         )
         for kind, texts in (("caption_table", tables), ("caption_figure", figures)):
             for text in texts:
@@ -521,7 +522,9 @@ class PdfCandidateClassificationTests(unittest.TestCase):
         for text in (
             "表1报告了主要变量的描述性统计。", "表 2 汇报了基准回归，被解释变量为投资。", "表3中第（1）列加入了控制变量", "图1和图2显示",
             "表4的结果表明", "表1は記述統計を示している。", "第2図は雇用の推移である", "표 1은 기초통계량을 보여준다.", "그림 2에서 보듯이",
-            "代表3个地区的企业", "表面2层结构",
+            "代表3个地区的企业", "表面2层结构", "그림 4-(b)는 고용률의 추이이다", "<표 3> (4)열에서는 임금을 통제하였다", "(표 2 참조). 임금은 올랐다",
+            "<Figure 2> 패널 B는 자영업자를 나타낸다", "<Table 1>은 기초통계량을 보여 준다", "<Table 2> shows the estimates",
+            "(Table 2) and the text", "[Table 2]",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.classify(text)[0], "paragraph")
@@ -651,6 +654,18 @@ class EastAsianLineTests(unittest.TestCase):
             self.joined((200, 225, 100, "表 1"), (72, 80, 300, "0.5"), (240, 330, 100, "描述性统计")),
             ["表 1 描述性统计", "0.5"],
         )
+
+    def test_the_title_of_a_caption_may_be_centered_far_from_its_label(self) -> None:
+        text = (72, 432, 60, "본문은 여기에서 시작한다")
+        for x0, x1 in ((225, 325), (202, 302)):  # In the rest of the line, or in the whole line.
+            self.assertEqual(self.joined(text, (72, 118, 100, "<Table 1>"), (x0, x1, 100, "Summary Statistics"))[1:],
+                             ["<Table 1> Summary Statistics"])
+        for row in (
+            # The text of the other column, and the cells of a table.
+            [text, (100, 146, 100, "<표 1>"), (260, 432, 100, "본 연구는 다음과 같이 구성된다")],
+            [text, (72, 118, 100, "<표 1>"), (225, 260, 100, "평균"), (300, 325, 100, "편차")],
+        ):
+            self.assertEqual(self.joined(*row), [item[3] for item in row])
 
     def test_other_text_beside_a_number_stays_where_it_is(self) -> None:
         for row in (
