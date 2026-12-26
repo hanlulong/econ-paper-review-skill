@@ -31,6 +31,13 @@ import trust_spine as TRUST  # noqa: E402
 
 
 class TrustSpineTests(unittest.TestCase):
+    def test_a_chinese_excerpt_is_compared_without_its_line_ends(self) -> None:
+        captured, reading = "企业增长，\nGDP上升促进\n创新。", "企业增长，GDP上升促进创新。"
+        mode = "unicode_nfkc_whitespace"
+        self.assertEqual(TRUST._normalized(captured, mode), TRUST._normalized(reading, mode))
+        self.assertNotEqual(TRUST._normalized(captured, mode), TRUST._normalized(reading.replace("促进", "抑制"), mode))
+        self.assertEqual(TRUST._normalized("the ﬁrst\nresult", mode), "the first result")
+
     def copy_fixture(self, temporary: str) -> Path:
         target = Path(temporary) / "review"
         shutil.copytree(FIXTURE, target)

@@ -15,6 +15,15 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import (  # noqa: E402
+    EAST_ASIAN,
+    HANGUL,
+    is_east_asian,
+    place_in_english,
+    running_text,
+    whole_phrase,
+    word_count,
+)
 from safe_io import (  # noqa: E402
     canonical_portable_path,
     require_valid_pdf_bytes,
@@ -2389,15 +2398,16 @@ def near_duplicate_sentence_pair(value: str) -> tuple[int, int] | None:
 
 
 def normalize_quote(value: str) -> str:
-    value = unicodedata.normalize("NFKC", drop_pdf_markers(value)).translate(_QUOTE_FOLD)
+    value = running_text(drop_pdf_markers(value))  # Before NFKC, which turns "，" into ",".
+    value = unicodedata.normalize("NFKC", value).translate(_QUOTE_FOLD)
     return " ".join(value.lower().split())
 
 
 def normalize_source_transcription(value: str) -> str:
     """Normalize source prose without compatibility-folding mathematical glyphs."""
 
-    value = unicodedata.normalize("NFC", drop_pdf_markers(value)).translate(_QUOTE_FOLD)
-    return " ".join(value.split())
+    value = running_text(drop_pdf_markers(value))
+    return " ".join(unicodedata.normalize("NFC", value).translate(_QUOTE_FOLD).split())
 
 
 def same_transcription(content: str, canonical: str) -> bool:
@@ -2412,15 +2422,19 @@ def same_transcription(content: str, canonical: str) -> bool:
 def term_occurs(term: str, content: str) -> bool:
     """Whether a term or symbol occurs in a passage of the source.
 
-    A term may start a sentence or be split at the end of a line. Symbols and
-    abbreviations keep their case.
+    A term may start a sentence or be split at the end of a line, in Korean
+    without a hyphen. Symbols and abbreviations keep their case.
     """
     wanted = normalize_source_transcription(term)
     plain = drop_pdf_markers(content)
     split_word = r"(?<=[^\W\d_])([-\u00ad\u2010])[ \t]*\n\s*(?=[^\W\d_])"
+    split_korean = rf"(?<=[{HANGUL}])[ \t]*\n\s*(?=[{HANGUL}])"
     readings = [
         normalize_source_transcription(text)
-        for text in (plain, re.sub(split_word, r"\1", plain), re.sub(split_word, "", plain))
+        for text in (
+            plain, re.sub(split_word, r"\1", plain), re.sub(split_word, "", plain),
+            re.sub(split_korean, "", plain),
+        )
     ]
     if re.search(r"[^\W\d_]{4}", wanted):
         wanted, readings = wanted.casefold(), [text.casefold() for text in readings]

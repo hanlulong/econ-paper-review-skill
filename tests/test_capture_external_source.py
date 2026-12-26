@@ -226,6 +226,18 @@ class CaptureExternalSourceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "word for word"):
                 MODULE.build_fragment(review, spec)
 
+    def test_a_chinese_abstract_has_no_space_at_a_line_end(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            review = Path(temporary)
+            initialize_review(review)
+            spec = capture_spec()
+            capture = spec["captures"][0]
+            capture["support_record"]["access_scope"] = "abstract"
+            del capture["support_record"]["proposition"]
+            capture["excerpt"] = "采用 DID 模型，\nGDP上升促进了\n企业创新。"
+            source = MODULE.build_fragment(review, spec)["sources"][0]
+            self.assertEqual(source["support_records"][0]["proposition"], "采用 DID 模型，GDP上升促进了企业创新。")
+
     def test_month_precision_is_bound_to_the_metadata_projection(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             review = Path(temporary)

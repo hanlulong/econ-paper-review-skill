@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 from pdf_ingestion import verify_package
 from round_reconciliation import set_aside_comments
+from east_asian import place_in_english, running_text
 from source_text import matches_source_text, same_passage
 from safe_io import (
     canonical_portable_path,
@@ -1834,7 +1835,8 @@ def _normalized(value: str, mode: str) -> str:
     if mode == "unicode_nfc":
         return unicodedata.normalize("NFC", value)
     if mode == "unicode_nfkc_whitespace":
-        return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", value)).strip()
+        # The line ends go first, because NFKC turns "，" into ",".
+        return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", running_text(value))).strip()
     return value
 
 

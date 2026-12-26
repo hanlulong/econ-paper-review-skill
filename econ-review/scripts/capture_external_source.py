@@ -14,6 +14,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import one_line  # noqa: E402
 from safe_io import (  # noqa: E402
     atomic_write_bytes,
     canonical_portable_path,
@@ -141,7 +142,7 @@ def _prepare(
         record = _support_record(capture.get("support_record"), f"{label}.support_record")
         # An abstract supports only its own words, so the excerpt is the proposition.
         if record.get("access_scope") == "abstract" and "proposition" not in record:
-            record["proposition"] = " ".join(excerpt.split())
+            record["proposition"] = one_line(excerpt)
         records.append(record)
         excerpts.append(excerpt)
 
