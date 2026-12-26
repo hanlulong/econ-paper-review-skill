@@ -60,6 +60,11 @@ SAME_GLYPH = {
     for code in range(first, last + 1)
     if len(folded := unicodedata.normalize("NFKC", chr(code))) == 1 and folded != chr(code)
 }
+# Unicode gives these radicals no equal, but fonts draw each pair with one shape.
+SAME_GLYPH.update(zip(
+    map(ord, "⺎⺒⺓⺠⻁⻄⻅⻆⻉⻋⻑⻓⻔⻘⻙⻚⻛⻜⻝⻢⻣⻤⻥⻦⻨⻩⻪⻫⻬⻭⻮⻯⻰⻲"),
+    "兀巳幺民虎西见角贝车長长门青韦页风飞食马骨鬼鱼鸟麦黄黾斉齐歯齿竜龙亀",
+))
 _SAME_WIDTH = {0x3000: " ", **{code: chr(code - 0xFEE0) for code in range(0xFF01, 0xFF5F)}}
 
 

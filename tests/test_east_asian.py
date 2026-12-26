@@ -113,7 +113,7 @@ class TypesettingTests(unittest.TestCase):
 
     def test_characters_of_a_pdf_text_layer_become_printable(self) -> None:
         for text, printed in {
-            unicodedata.normalize("NFD", "한국 경제"): "한국 경제", "か\u3099": "が", "⼯資": "工資", "葛\U000e0100城": "葛城",
+            unicodedata.normalize("NFD", "한국 경제"): "한국 경제", "か\u3099": "が", "⼯資": "工資", "⻓期⻛险": "长期风险", "葛\U000e0100城": "葛城",
             "Cle\u0301ment": "Cle\u0301ment", "Trade": "Trade",
         }.items():
             self.assertEqual(printable_form(text), printed)
