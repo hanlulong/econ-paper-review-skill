@@ -1816,6 +1816,18 @@ class PdfIngestionTests(unittest.TestCase):
             self.assertGreater(manifest["tables"][0]["bbox"][3], 290, "the note belongs to the table")
             self.assertEqual(manifest["quality"]["status"], "ready_for_review")
 
+    def test_a_symbol_drawn_as_a_picture_is_mentioned(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "pictures.pdf"
+            text = [(110, 740 - 20 * index, line, 10) for index, line in enumerate(self.CHINESE)]
+            missing = [(110, 600, "本文用企业的投资缺口(  )衡量投资不足的程度，并用滞后一期的数值检验。", 10)]
+            meant = [(110, 600, "注：()内为聚类到企业的标准误，计算时调用了函数f()。", 10)]
+            make_unicode_pdf(pdf, [text + missing, text + meant])
+            pages = self.manifest(self.ingest(pdf, root / "review"))["pages"]
+            self.assertTrue(any("1 pair(s) of brackets are empty" in row for row in pages[0]["warnings"]))
+            self.assertFalse(any("brackets" in row for row in pages[1]["warnings"]))
+
     def test_line_numbers_beside_chinese_text_are_left_out(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

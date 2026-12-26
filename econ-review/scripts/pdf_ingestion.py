@@ -1383,6 +1383,11 @@ def parse_bbox_layout(
     return pages, blocks, repairs
 
 
+# Brackets in a sentence with nothing in them. A table note such as "()内为标准误"
+# means the brackets themselves, and "f()" is the name of a function.
+EMPTY_BRACKETS = re.compile(r"(?<![A-Za-z_])[(（]\s*[)）](?!\s*[内內中、])")
+
+
 def only_large_brackets(row: dict[str, Any]) -> bool:
     return all(glyph["likely"] == LARGE_BRACKET for glyph in row["glyphs"])
 
@@ -3244,6 +3249,12 @@ def ingest(args: argparse.Namespace) -> Path:
                     "no equation was found beside the equation number(s) "
                     + ", ".join(row["raw_text"].strip() for row in alone)
                     + "; read the equation from the page render"
+                )
+            empty = sum(len(EMPTY_BRACKETS.findall(row["raw_text"])) for row in by_page.get(page["page"], []))
+            if empty:
+                page["layout_warnings"].append(
+                    f"{empty} pair(s) of brackets are empty in the text layer; the symbols in them are probably drawn as "
+                    "pictures, and other symbols of this page may be missing too, so read them from the page render"
                 )
         page_text: dict[int, tuple[str, str]] = {}
         page_records: list[dict[str, Any]] = []
