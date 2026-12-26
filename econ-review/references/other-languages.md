@@ -20,7 +20,7 @@ Write the report in English. Quote the paper in its own language. In the Issue o
 - The scripts cannot read `.caj`, `.nh`, and `.kdh` files from CNKI, or `.hwp` files. Ask for a PDF.
 - For a scan, pass `--ocr-language chi_sim+eng`, `chi_tra+eng`, `jpn+eng`, or `kor+eng`; `tesseract --list-langs` shows which data are installed. If the data are missing, say what is needed and ask before you install anything. Never review text that the English setting read from such a page.
 - Compare the list of tables and figures with the pages. A caption that reads like a sentence can be missed.
-- Read numbers in the paper's units: 万 (萬, 만) is 10,000 and 亿 (億, 억) is 100 million; 12.4% and 12.4个百分点 differ; 同比 compares with the same period a year earlier and 环比 with the period before; a Japanese 年度 usually starts in April. For `stat_recompute.py`, leave out 万, 亿, and %, and give all numbers in one unit.
+- Read numbers in the paper's units: 万 (萬, 만) is 10,000 and 亿 (億, 억) is 100 million; 12.4% and 12.4个百分点 differ; 同比 compares with the same period a year earlier and 环比 with the period before; a Japanese 年度 usually starts in April. For `stat_recompute.py`, leave out 万, 亿, and %, and give all numbers in the largest unit among them: 3400万 beside 1.2亿 is `"0.3400"`. If 1.2亿 becomes `"12000"`, the script takes it as exact to the last digit and can call a correct sum a mismatch.
 
 ## 3. Names of methods
 
@@ -28,19 +28,19 @@ Load a gate for the design, whatever the language of its name. The entries are s
 
 | Method (gate) | Chinese | Japanese | Korean |
 |---|---|---|---|
-| Difference-in-differences (`did`) | 双重差分, 倍差法, 多期 or 交错 DID, 事件研究, 平行趋势, 共同趋势 | 差の差, 差分の差分, イベントスタディ, 平行トレンド | 이중차분, 평행추세 |
-| Instrumental variables (`iv`) | 工具变量, 两阶段最小二乘, 排他性, 弱工具变量 | 操作変数, 二段階最小二乗, 除外制約, 弱操作変数 | 도구변수, 2단계 최소자승, 약한 도구변수 |
-| Regression discontinuity (`rdd`) | 断点回归, 配置变量, 驱动变量, 带宽 | 回帰不連続, 不連続回帰, ランニング変数, バンド幅 | 회귀불연속, 회귀단절, 밴드폭 |
-| Experiments (`rct`) | 随机对照试验, 随机实地实验, 田野实验, 调查实验 | ランダム化比較試験, フィールド実験 | 무작위통제, 무작위대조 |
-| Shift-share (`shift-share`) | 移动份额, Bartik 工具变量 | シフトシェア, バーティク | 변이할당, 바틱 |
-| Synthetic control (`synthetic-control`) | 合成控制 | 合成コントロール, 合成対照 | 통제집단합성 |
-| Local projections, VARs (`lp-svar`) | 局部投影, 结构向量自回归, 脉冲响应 | 構造VAR, インパルス応答 | 국소투영, 국지투영, 구조 VAR, 충격반응 |
-| Panel fixed effects | 固定效应, 双向固定效应 | 固定効果 | 고정효과 |
+| Difference-in-differences (`did`) | 双重差分, 倍差法, 多期 (多时点, 交错) 双重差分, 事件研究, 平行趋势, 共同趋势 | 差の差, 差分の差分, イベントスタディ, 平行トレンド, 並行トレンド, 共通トレンド | 이중 차분, 평행 추세, 사건 연구 |
+| Instrumental variables (`iv`) | 工具变量, 两阶段最小二乘, 排他性, 弱工具变量 | 操作変数, 二段階最小二乗, 2段階最小二乗, 除外制約, 弱操作変数 | 도구 변수, 2단계 최소 자승, 2단계 최소 제곱, 배제 제약, 약한 도구 변수 |
+| Regression discontinuity (`rdd`) | 断点回归, 配置变量, 驱动变量, 带宽 | 回帰不連続, 不連続回帰, ランニング変数, バンド幅 | 회귀 불연속, 회귀 단절, 밴드폭 |
+| Experiments (`rct`) | 随机对照试验, 随机实地实验, 田野实验, 调查实验 | ランダム化比較試験, フィールド実験 | 무작위 통제, 무작위 대조 |
+| Shift-share (`shift-share`) | 移动份额, 份额移动, Bartik 工具变量 | シフトシェア, バーティク | 변이 할당, 바틱 |
+| Synthetic control (`synthetic-control`) | 合成控制 | 合成コントロール, 合成対照 | 통제 집단 합성, 합성 통제 |
+| Local projections, VARs (`lp-svar`) | 局部投影, 结构向量自回归, 脉冲响应 | 構造VAR, インパルス応答 | 국소 투영, 국지 투영, 구조 VAR, 충격 반응 |
+| Panel fixed effects | 固定效应, 双向固定效应 | 固定効果 | 고정 효과 |
 | Endogeneity | 内生性 | 内生性 | 내생성 |
-| Clustered standard errors | 聚类标准误, 聚类稳健标准误 | クラスター標準誤差, クラスター頑健 | 군집 강건 표준오차, 클러스터 표준오차 |
-| Robustness and placebo | 稳健性检验, 安慰剂 | 頑健性, プラセボ | 강건성, 위약 |
+| Clustered standard errors | 聚类标准误, 聚类稳健标准误 | クラスター標準誤差, クラスター頑健, クラスターロバスト | 군집 강건, 군집 표준 오차, 클러스터 표준 오차 |
+| Robustness and placebo | 稳健性检验, 安慰剂 | 頑健性, プラセボ | 강건성, 위약, 플라시보 |
 
-Papers from Taiwan write 差異中的差異 or 雙重差分, 工具變數, 斷點迴歸, 固定效果, 內生性, and 安慰劑.
+Papers from Taiwan write 差異中之差異, 差異中的差異, or 雙重差分, 工具變數, 斷點迴歸, 固定效果, 內生性, and 安慰劑.
 
 Some names mislead:
 
@@ -51,7 +51,7 @@ Some names mislead:
 
 ## 4. Searching for an omission
 
-Give `absence` the paper's own word, a synonym, and the English name or abbreviation: 平行趋势, 共同趋势, `parallel trend`; 聚类, `cluster`; 安慰剂, `placebo`. A search with Latin letters only is refused for such a paper. Short terms work, but they also match inside longer words, as 聚类 does in 聚类分析 (cluster analysis), so read each place. The search does not match simplified with traditional characters: use the form that the paper prints.
+Give `absence` the paper's own word, a synonym, and the English name or abbreviation: 平行趋势, 共同趋势, `parallel trend`; 聚类, `cluster`; 安慰剂, `placebo`. A search with Latin letters only is refused for such a paper. Short terms work, but they also match inside longer words, as 聚类 does in 聚类分析 (cluster analysis), so read each place. Type a Korean name with all its spaces, as in the table: 평행 추세 also finds 평행추세, but not the reverse. The search does not match simplified with traditional characters or 二段階 with 2段階: use the form that the paper prints.
 
 ## 5. The writing pass
 
