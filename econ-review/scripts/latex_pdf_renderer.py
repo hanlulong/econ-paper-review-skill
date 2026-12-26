@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time as datetime_time, timezone
 from pathlib import Path
@@ -188,6 +189,9 @@ SAFE_MATH_ENVIRONMENTS = frozenset(
     {"aligned", "alignedat", "cases", "matrix", "pmatrix", "bmatrix", "smallmatrix", "split", "gathered"}
 )
 MISSING_CHARACTER = re.compile(r"Missing character: There is no ([^\x00-\x7f]+)(?: \(U\+[0-9A-F]+\))? in font(.*)")
+# Letters such as an italic beta, which PDF files use in formulas. The double-struck
+# ones, such as 𝔼, are left out, because the bundled fonts have them.
+MATH_LETTER = re.compile("[\U0001d400-\U0001d537\U0001d56c-\U0001d7d7\U0001d7e2-\U0001d7ff]")
 # A formula in the TeX source, or a comment line that names a place in the messages.
 NOT_TEXT = re.compile(
     r"(^%[^\n]*|(?<!\\)\$.*?(?<!\\)\$|\\\(.*?\\\)|\\\[\n.*?\n\\\])", re.MULTILINE | re.DOTALL,
@@ -1411,14 +1415,22 @@ def _add_fonts(source: str, texts: Iterable[str]) -> str:
     return source.replace(r"\begin{document}", setup + r"\begin{document}", 1)
 
 
+def ordinary_letters(value: str) -> str:
+    """Write the letters of a formula as ordinary ones, for fonts that lack them."""
+    return MATH_LETTER.sub(lambda letter: unicodedata.normalize("NFKC", letter.group(0)), value)
+
+
 def _mark_signs(source: str, in_text: str, in_formulas: str) -> str:
     """Let the bundled fonts print the characters that the text fonts or the math font lack.
 
     The font for code lacks β, for example, which a formula must keep as it is.
     """
+    def mark(sign: re.Match[str]) -> str:
+        return rf"\Rchar{{{ordinary_letters(sign.group(0))}}}"
+
     pieces = NOT_TEXT.split(source)
     if in_text:
-        pieces[::2] = [re.sub(f"[{in_text}]", r"\\Rchar{\g<0>}", piece) for piece in pieces[::2]]
+        pieces[::2] = [re.sub(f"[{in_text}]", mark, piece) for piece in pieces[::2]]
     if in_formulas:
         pieces[1::2] = [
             piece if piece.startswith("%") else re.sub(f"[{in_formulas}]", r"{\\text{\\Rchar{\g<0>}}}", piece)

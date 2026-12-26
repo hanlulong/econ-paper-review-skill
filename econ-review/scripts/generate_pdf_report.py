@@ -12,7 +12,6 @@ import re
 import shutil
 import sys
 import tempfile
-import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from itertools import groupby
@@ -40,6 +39,7 @@ from latex_pdf_renderer import (  # noqa: E402
     comment_opening,
     document_sections,
     inline_tokens,
+    ordinary_letters,
     render_review_pdf,
     select_healthy_renderer,
 )
@@ -105,8 +105,6 @@ RENDERED_TRANSCRIPTION_PREFIX = re.compile(
     re.IGNORECASE,
 )
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-# Letters such as an italic beta, which PDF files use in formulas.
-MATH_LETTER = re.compile("[\U0001d400-\U0001d7ff]")
 # The address of a link is not printed. ``[0.01, 0.05](see Table 3)`` has none.
 LINK_ADDRESS = re.compile(r"\]\(<?https?://[^)\s]*\)")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]\s+|(\d+)[.)]\s+)(.+)$")
@@ -573,11 +571,7 @@ def _clean_text(value: str) -> str:
     for character in "\u2011\u2012\u2013\u2014\u2212":
         if not _prints(FONT_STATE.body, character):
             value = value.replace(character, "-")
-    value = MATH_LETTER.sub(
-        lambda letter: letter.group(0) if _font_of(letter.group(0), FONT_STATE.body)
-        else unicodedata.normalize("NFKC", letter.group(0)), printable_form(value),
-    )
-    return value.replace("\u00a0", " ")
+    return ordinary_letters(printable_form(value)).replace("\u00a0", " ")
 
 
 def inline_markup(

@@ -469,6 +469,11 @@ class EastAsianTextTests(unittest.TestCase):
         log = "".join(f"Missing character: There is no {sign} (U+{ord(sign):04X}) in font {font}\n" for sign, font in fonts.items())
         self.assertEqual(MODULE._lacking(log), ("β\u2009", "☆ñ"))
 
+    def test_a_letter_of_a_formula_in_the_text_prints_as_an_ordinary_one(self) -> None:
+        # The text layer of a PDF writes a formula with these letters.
+        source = self.source("# R\n\n## Case\n\n> where 𝛽 is 𝔼[𝑦] and $𝛽$\n", lacking=("𝛽𝔼𝑦", ""))
+        self.assertIn(r"where \Rchar{β} is \Rchar{𝔼}[\Rchar{y}] and $𝛽$", source)
+
     def test_a_hebrew_letter_is_refused_although_the_latin_fonts_have_it(self) -> None:
         source = self.source("# R\n\n## Data\n\nThe paper says ש.\n")
         (problem,) = MODULE._log_diagnostics("clean", material_overfull_pt=3.0, source=source)
