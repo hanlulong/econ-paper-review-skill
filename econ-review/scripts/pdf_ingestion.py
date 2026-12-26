@@ -2305,6 +2305,56 @@ def detector_warning(detector: str, scope: str, exc: BaseException) -> str:
     return f"{detector} failed for {scope} ({type(exc).__name__}){suffix}"
 
 
+TABLE_SETTINGS = {
+    "vertical_strategy": "lines", "horizontal_strategy": "lines",
+    "snap_tolerance": 3, "join_tolerance": 3, "intersection_tolerance": 4,
+}
+
+
+def with_open_sides(page: Any, found: list[Any]) -> list[Any]:
+    """Add the first and last column to tables with rules between their columns, but none at their sides.
+
+    Chinese journals print such tables. The horizontal rules show how wide the
+    table is. A panel title across all columns divides the grid, and the parts
+    are put together again.
+    """
+    rules = [edge for edge in page.edges if edge["orientation"] == "h"]
+    regions: list[tuple[list[float], list[Any]]] = []
+    for table in sorted(found, key=lambda table: table.bbox[1]):
+        x0, y0, x1, y1 = table.bbox
+        width = 0.0
+        while x1 - x0 > width:
+            width = x1 - x0
+            touching = [
+                rule for rule in rules
+                if y0 - 4 <= rule["top"] <= y1 + 4 and rule["x0"] <= x1 + 4 and rule["x1"] >= x0 - 4
+            ]
+            x0, x1 = min([x0, *(rule["x0"] for rule in touching)]), max([x1, *(rule["x1"] for rule in touching)])
+        if width <= table.bbox[2] - table.bbox[0] + 10:
+            regions.append(([], [table]))
+            continue
+        above = regions[-1][0] if regions else []
+        if (
+            above and abs(above[0] - x0) <= 3 and abs(above[2] - x1) <= 3 and 0 < y0 - above[3] <= 25
+            and caption_candidate_kind(page.crop((x0, above[3], x1, y0)).extract_text() or "") is None
+        ):
+            above[3] = y1
+            regions[-1][1].append(table)
+        else:
+            regions.append(([x0, y0, x1, y1], [table]))
+    whole: list[Any] = []
+    for box, tables in regions:
+        if box:
+            left, top, right, bottom = page.bbox
+            inside = page.crop((
+                max(left, box[0] - 1), max(top, box[1] - 4), min(right, box[2] + 1), min(bottom, box[3] + 4),
+            ))
+            wide = inside.find_tables(table_settings={**TABLE_SETTINGS, "explicit_vertical_lines": [box[0], box[2]]})
+            tables = wide if len(wide) == 1 else tables
+        whole.extend(tables)
+    return whole
+
+
 def table_candidates(pdf: Path) -> tuple[dict[int, list[dict[str, Any]]], list[str]]:
     warnings: list[str] = []
     try:
@@ -2316,17 +2366,14 @@ def table_candidates(pdf: Path) -> tuple[dict[int, list[dict[str, Any]]], list[s
         with pdfplumber.open(pdf) as document:
             for page_number, page in enumerate(document.pages, 1):
                 try:
-                    found = page.find_tables(table_settings={
-                        "vertical_strategy": "lines", "horizontal_strategy": "lines",
-                        "snap_tolerance": 3, "join_tolerance": 3, "intersection_tolerance": 4,
-                    })
+                    found = with_open_sides(page, page.find_tables(table_settings=TABLE_SETTINGS))
                 except Exception as exc:
                     warnings.append(
                         detector_warning("table-grid detector", f"PDF page {page_number}", exc)
                     )
                     continue
                 for table in found:
-                    grid = table.extract() or []
+                    grid = [[cell and typeset_signs(cell) for cell in row] for row in table.extract() or []]
                     if len(grid) < 2 or max((len(row) for row in grid), default=0) < 2:
                         continue
                     bbox = [round(float(value), 3) for value in table.bbox]

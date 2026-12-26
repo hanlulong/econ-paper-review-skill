@@ -1844,6 +1844,30 @@ class PdfIngestionTests(unittest.TestCase):
             self.assertEqual(manifest["equations"], [])
             self.assertTrue(any("equation number(s) (7)" in row for row in manifest["pages"][0]["warnings"]))
 
+    def test_a_table_without_rules_at_its_sides_keeps_its_first_and_last_column(self) -> None:
+        def table(top: int) -> tuple[list[tuple[Any, ...]], str]:
+            """A header, a panel title across the table, and two rows, with rules only between the columns."""
+            cells = [
+                (x, top - y, text) for y, row in (
+                    (14, ("name", "(1)", "(2)", "(3)")), (54, ("wage", "0.1", "0.2", "0.3")), (74, ("size", "0.4", "0.5", "0.6")),
+                ) for x, text in zip((80, 200, 320, 440), row)
+            ]
+            rules = [f"72 {top - y} m 520 {top - y} l" for y in (0, 20, 40, 60, 80)]
+            rules += [f"{x} {top - y} m {x} {top - y - length} l" for x in (180, 300, 420) for y, length in ((0, 20), (40, 40))]
+            return [*cells, (80, top - 34, "Panel A")], " ".join(rules) + " S"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / "open.pdf"
+            (first, rules), (second, more) = table(700), table(600)
+            make_text_pdf(pdf, [([*first, (80, 606, "Table 2: Firms"), *second], f"{rules} {more}")])
+            candidates, warnings = MODULE.table_candidates(pdf)
+        self.assertEqual(warnings, [])
+        self.assertEqual([[round(x) for x in row["bbox"][::2]] for row in candidates[1]], [[72, 520]] * 2)
+        for row in candidates[1]:
+            self.assertEqual(row["grid"], [
+                ["name", "(1)", "(2)", "(3)"], ["Panel A", None, None, None], ["wage", "0.1", "0.2", "0.3"], ["size", "0.4", "0.5", "0.6"],
+            ])
+
     def test_plot_grid_is_not_listed_as_a_table(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
