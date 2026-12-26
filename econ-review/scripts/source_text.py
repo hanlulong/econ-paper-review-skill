@@ -35,7 +35,7 @@ _RUNNING_TEXT = re.compile(
 # punctuation mark comes first.
 _OPEN_LINE_END = re.compile(
     r"(?<=\w)(?P<dash>[-\u00ad\u2010\u2013\u2014/])[ \t]*\n\s*(?=\w)"
-    rf"|(?<=[^\s.,;:?!])[ \t]*\n\s*(?=[{HANGUL}])|(?<=[{HANGUL}])[ \t]*\n\s*(?=[\w(])"
+    rf"|(?<=[^\s.,;:?!])[ \t]*\n\s*(?=[{HANGUL}])|(?<=[{HANGUL}])[ \t]*\n\s*(?=\S)"
 )
 
 

@@ -267,6 +267,10 @@ class QuerySourceTests(unittest.TestCase):
             root = self.make_text_review(temporary, {"paper.txt": ("manuscript", lines)})
             groups, _unsearched = MODULE.SourceQuery(root).absence_hits(["聚类", "省份"])
             self.assertEqual(groups[0]["examples"], ["标准误聚类到省份。采用双重差分"])
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_text_review(temporary, {"paper.txt": ("manuscript", "The reform of the\n户口 system\nin China.")})
+            groups, _unsearched = MODULE.SourceQuery(root).absence_hits(["system"])
+            self.assertEqual(groups[0]["examples"], ["The reform of the 户口 system in China."])
 
     def test_search_returns_the_characters_of_the_source(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

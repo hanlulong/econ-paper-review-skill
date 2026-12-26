@@ -47,9 +47,22 @@ _KANA = re.compile(f"[{KANA}]")
 _HANGUL = re.compile(f"[{HANGUL}]")
 _LATIN_LETTER = re.compile("[A-Za-z\u00c0-\u024f\u0370-\u052f]")
 # Curly quotation marks also belong to Latin text, so they count only around these characters.
-_SPACE_BESIDE_UNSPACED = re.compile(f" (?=[“‘]?[{UNSPACED}])|(?<=[{UNSPACED}]) |(?<=[{UNSPACED}][”’]) ")
+_AFTER_UNSPACED = f"(?:(?<=[{UNSPACED}])|(?<=[{UNSPACED}][”’]))"
+_BEFORE_UNSPACED = f"(?=[“‘]?[{UNSPACED}])"
 _LINE_END = r"[ \t]*(?<!\n)\n(?!\n)[ \t]*"
-_LINE_END_BESIDE_UNSPACED = re.compile(f"(?<=[{UNSPACED}]){_LINE_END}|{_LINE_END}(?=[{UNSPACED}])")
+_LINE_END_BETWEEN_UNSPACED = re.compile(_AFTER_UNSPACED + _LINE_END + _BEFORE_UNSPACED)
+
+
+def _made_by_layout(gap: str) -> re.Pattern[str]:
+    """Find each *gap* that says nothing: beside a Chinese character, and in "2011—2020" or "3~5"."""
+    return re.compile(
+        f"{_AFTER_UNSPACED}{gap}|{gap}{_BEFORE_UNSPACED}"
+        rf"|(?<=[\d%]){gap}(?=[—~]\d)|(?<=[\d%][—~]){gap}(?=\d)"
+    )
+
+
+_SPACE_FROM_LAYOUT = _made_by_layout(" ")
+_LINE_END_FROM_LAYOUT = _made_by_layout(_LINE_END)
 
 # Characters that a reader cannot tell apart, such as the radicals and the
 # compatibility forms in the text layer of some PDFs. Each becomes one other
@@ -109,7 +122,7 @@ def running_text(value: str) -> str:
     For comparing two passages. A space beside such a character comes from the
     layout, so it says nothing about the words.
     """
-    return _SPACE_BESIDE_UNSPACED.sub("", " ".join(value.split()))
+    return _SPACE_FROM_LAYOUT.sub("", " ".join(value.split()))
 
 
 def whole_phrase(phrase: str) -> str:
@@ -126,8 +139,12 @@ def whole_phrase(phrase: str) -> str:
 
 
 def join_lines(value: str) -> str:
-    """Undo the line breaks of a printed passage; a blank line still ends a paragraph."""
-    return re.sub(_LINE_END, " ", _LINE_END_BESIDE_UNSPACED.sub("", value))
+    """Undo the line breaks of a printed passage; a blank line still ends a paragraph.
+
+    An English passage keeps the space beside a Chinese word: "the 户口 system".
+    """
+    nothing = _LINE_END_FROM_LAYOUT if mostly_east_asian(value) else _LINE_END_BETWEEN_UNSPACED
+    return re.sub(_LINE_END, " ", nothing.sub("", value))
 
 
 def one_line(value: str) -> str:

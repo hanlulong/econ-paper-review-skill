@@ -317,6 +317,7 @@ class EastAsianSourceTextTests(unittest.TestCase):
             (full.replace("12.5", "125"), False),
             (full.replace("GMM estimator", "GMMestimator"), False),
         ))
+        self.check(printed("基于2011", "—2020年数据"), (("基于2011—2020年数据", True), ("基于20112020年数据", False)))
         # A hyphen at the end of a line divides no Chinese word.
         self.check(printed("比较供给-", "需求"), (("比较供给-需求", True), ("比较供给需求", False)))
         # Some PDFs store a radical in place of the character that looks the same.
@@ -336,6 +337,7 @@ class EastAsianSourceTextTests(unittest.TestCase):
             (full.replace("고용은", "고 용은"), False),
             (full.replace("중요한", "주요한"), False),
         ))
+        self.check(printed("가계부채(DSR 기준", ")가 소비에"), (("가계부채(DSR 기준)가 소비에", True),))
         self.check(printed("고용은 감소하였다.", "그러나 연구개발", "(R&D)은 늘었다."), (
             ("고용은 감소하였다. 그러나 연구개발(R&D)은 늘었다.", True), ("고용은 감소하였다.그러나 연구개발(R&D)은 늘었다.", False),
         ))

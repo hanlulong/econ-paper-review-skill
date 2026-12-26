@@ -78,7 +78,22 @@ class PassageTests(unittest.TestCase):
         self.assertEqual(join_lines("数字金融对企业\n创新的影响"), "数字金融对企业创新的影响")
         self.assertEqual(join_lines("한국 경제\n성장"), "한국 경제 성장")
         self.assertEqual(join_lines("第一段。\n\n第二段。"), "第一段。\n\n第二段。")
+        self.assertEqual(join_lines("采用 DID\n“营改增”"), "采用 DID“营改增”")
         self.assertEqual(one_line("增加约 12.5%，对企\r\n业创新"), "增加约 12.5%，对企业创新")
+
+    def test_an_english_passage_keeps_the_space_beside_a_chinese_word(self) -> None:
+        self.assertEqual(join_lines("the reform of the\n户口 system"), "the reform of the 户口 system")
+        self.assertEqual(join_lines("the product 〈x, y〉\nis zero"), "the product 〈x, y〉 is zero")
+        self.assertEqual(
+            join_lines("The title of the paper, “数字金融与\n企业创新”,\nis too long"), "The title of the paper, “数字金融与企业创新”, is too long",
+        )
+
+    def test_a_range_may_be_divided_at_its_dash(self) -> None:
+        for lines in ("基于2011—\n2020年", "基于2011\n—2020年", "2011~\n2020년 자료", "5%\n~10% 상승"):
+            whole = lines.replace("\n", "")
+            self.assertEqual(join_lines(lines), whole)
+            self.assertEqual(running_text(lines), whole)
+        self.assertEqual(join_lines("系数 — 0.5"), "系数 — 0.5")
 
     def test_width_changes_no_position(self) -> None:
         text = "表１，（３）列　⼯业"

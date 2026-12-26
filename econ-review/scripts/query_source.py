@@ -18,8 +18,8 @@ from east_asian import (  # noqa: E402
     UNSPACED,
     has_east_asian,
     mostly_east_asian,
+    one_line,
     one_width,
-    running_text,
 )
 from safe_io import (  # noqa: E402
     canonical_portable_path,
@@ -140,7 +140,7 @@ def absence_term_pattern(term: str) -> re.Pattern[str]:
 def _excerpt(text: str, start: int, end: int, width: int = 60) -> str:
     """Return a match with a little context and without ingestion comments."""
     def clean(value: str) -> str:
-        return running_text(re.sub(_INGESTION_MARKER, " ", value))
+        return one_line(re.sub(rf"\s*{_INGESTION_MARKER}\s*", "\n", value))
 
     before = clean(text[max(0, start - 500):start]).rsplit("-->", 1)[-1]
     after = clean(text[end:end + 500]).split("<!--", 1)[0]
@@ -148,9 +148,9 @@ def _excerpt(text: str, start: int, end: int, width: int = 60) -> str:
         before = before[-width:].split(" ", 1)[-1]
     if len(after) > width:
         after = after[:width].rsplit(" ", 1)[0]
-    gap_before = " " if text[start - 1:start].isspace() else ""
-    gap_after = " " if text[end:end + 1].isspace() else ""
-    return running_text(f"{before}{gap_before}{clean(text[start:end])}{gap_after}{after}")
+    gap_before = "\n" if text[start - 1:start].isspace() else ""
+    gap_after = "\n" if text[end:end + 1].isspace() else ""
+    return one_line(f"{before}{gap_before}{clean(text[start:end])}{gap_after}{after}")
 
 
 # Chinese, Japanese, and Korean authors often leave out the space after "##".
@@ -923,7 +923,7 @@ class SourceQuery:
             })
             if term in group["terms"]:
                 return
-            found = running_text(text[start:end])
+            found = one_line(text[start:end])
             if len(group["examples"]) < 3 and not any(
                 found in example for example in group["examples"]
             ):
