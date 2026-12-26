@@ -836,6 +836,35 @@ def original_word_texts(raw: bytes) -> dict[int, str]:
     }
 
 
+def whole_lines(lines: list[list[dict[str, Any]]]) -> list[list[dict[str, Any]]]:
+    """Put the parts of a Chinese or Japanese line together again.
+
+    The boxes of narrow full-width digits overlap. Poppler ends its line there,
+    and may return the second part before the first.
+    """
+    def follows(before: dict[str, Any], after: dict[str, Any]) -> bool:
+        if not (before["text"] and after["text"] and before["bbox"] and after["bbox"]):
+            return False
+        height = before["bbox"][3] - before["bbox"][1]
+        return (
+            is_unspaced(before["text"][-1]) and is_unspaced(after["text"][0])
+            and abs(after["bbox"][1] - before["bbox"][1]) < 0.3 * height
+            and -height < after["bbox"][0] - before["bbox"][2] < 0.3 * height
+        )
+
+    whole: list[list[dict[str, Any]]] = []
+    first: list[int] = []
+    for index, line in sorted(enumerate(lines), key=lambda row: row[1][0]["bbox"][0] if row[1] and row[1][0]["bbox"] else 0):
+        start = next((row for row, words in enumerate(whole) if line and words and follows(words[-1], line[0])), None)
+        if start is None:
+            whole.append(list(line))
+            first.append(index)
+        else:
+            whole[start].extend(line)
+            first[start] = min(first[start], index)
+    return [line for _, line in sorted(zip(first, whole), key=lambda row: row[0])]
+
+
 def read_page_layout(page: ET.Element, ordinals: dict[int, int], originals: dict[int, str]) -> list[dict[str, Any]]:
     """Read Poppler's blocks, lines and words, keeping each word's position."""
     blocks: list[dict[str, Any]] = []
@@ -860,7 +889,7 @@ def read_page_layout(page: ET.Element, ordinals: dict[int, int], originals: dict
             lines.append(words)
         blocks.append({
             "bbox": [float_attr(element, name) for name in ("xMin", "yMin", "xMax", "yMax")],
-            "lines": lines,
+            "lines": whole_lines(lines),
         })
     return blocks
 

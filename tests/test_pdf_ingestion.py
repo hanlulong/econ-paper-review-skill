@@ -671,6 +671,17 @@ class EastAsianLineTests(unittest.TestCase):
         self.assertEqual(self.read([[(72, 100, 300, 112, "«effet» a￣b 数")]])[0][0]["raw_text"], "«effet» a￣b 数")
         self.assertEqual(MODULE.likely_glyph("\ue012", "ABCDEF+O3-PK748602"), "*")
 
+    def test_a_line_divided_between_its_digits_is_put_together(self) -> None:
+        rows, _ = self.read([
+            [(126, 100, 300, 110, "２１年的样本企业")], [(72, 100, 131, 110, "本文选取２０")], [(72, 118, 300, 128, "并剔除金融企业")],
+        ])
+        self.assertEqual(rows[0]["raw_text"], "本文选取２０２１年的样本企业\n并剔除金融企业")
+        # Two cells of a table, and lines that touch without full-width text, stay as they are.
+        rows, _ = self.read([[(140, 100, 180, 110, "均值")], [(72, 100, 120, 110, "变量")]])
+        self.assertEqual(rows[0]["raw_text"], "均值\n变量")
+        rows, _ = self.read([[(115, 100, 160, 110, "2021")], [(72, 100, 120, 110, "in 20")]])
+        self.assertEqual(rows[0]["raw_text"], "2021\nin 20")
+
     def joined(self, *items: tuple[float, float, float, str]) -> list[str]:
         """The text of each block after its label was put back; an item is (left, right, top, text)."""
         blocks = [
