@@ -1086,28 +1086,40 @@ def read_by_column(
     them the blocks move only if Poppler jumps between the columns and full
     lines of prose stand in both. What stands above or below the caption of a
     table across both columns stays as it is, because the rows of a table
-    belong together.
+    belong together. A note ends the table.
     """
     prose = [box for block in blocks for line in lines[id(block)] for box in prose_boxes(line)]
     margin = min(box[0] for box in prose)
     width = gutter - margin
     printed = [line for block in blocks for line in lines[id(block)]]
     boxes = [word_box(line) for line in printed]
-    wide: list[tuple[float, float, bool]] = []
+    wide: list[tuple[float, float, str]] = []
     for line, (x0, y0, x1, y1) in zip(printed, boxes):
-        table = caption_candidate_kind(normalize_line(joined_pieces(line))) == "caption_table"
+        words = normalize_line(joined_pieces(line))
         across = halves(line, gutter) is None
-        if table and not across:
-            # A caption at the left margin belongs to a wide table when nothing stands to its right.
+        kind = ""
+        if caption_candidate_kind(words) == "caption_table":
+            kind = "table"
+        elif not across and (object_note({"raw_text": words}) or re.match(r"\*+\s*p\s*<", one_width(words))):
+            kind = "note"
+        if kind and not across:
+            # At the left margin, both belong to a wide table when nothing stands to their right.
+            # The rows of the table can start close below its caption, and end closer above its note.
+            reach = (y1 - y0) / 2 if kind == "table" else 0
             across = x0 < margin + 5 and x1 < gutter and not any(
-                box[2] > gutter + 5 and box[1] < 2 * y1 - y0 and box[3] > 2 * y0 - y1 for box in boxes
+                box[2] > gutter + 5 and box[1] < y1 + reach and box[3] > y0 - reach for box in boxes
             )
-        if across and (table or (x0 < gutter - 30 and x1 > gutter + 30)):
-            wide.append((y0, y1, table))
+        if across and (kind or (x0 < gutter - 30 and x1 > gutter + 30)):
+            wide.append((y0, y1, kind))
     wide.sort()
+    # Without the caption of a wide table above it, a short note belongs to its column.
+    limits = [
+        (top, bottom, kind == "table") for (_, _, before), (top, bottom, kind) in zip([(0.0, 0.0, ""), *wide], wide)
+        if kind != "note" or before == "table"
+    ]
     unclear = False
     ordered = list(blocks)
-    for (_, top, above), (bottom, _, below) in zip([(0.0, 0.0, False), *wide], [*wide, (math.inf, 0.0, False)]):
+    for (_, top, above), (bottom, _, below) in zip([(0.0, 0.0, False), *limits], [*limits, (math.inf, 0.0, False)]):
         def between(box: list[float], top: float = top, bottom: float = bottom) -> bool:
             return top <= (box[1] + box[3]) / 2 <= bottom
 

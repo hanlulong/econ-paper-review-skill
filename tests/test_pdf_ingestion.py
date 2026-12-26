@@ -894,6 +894,27 @@ class ColumnOrderTests(unittest.TestCase):
                 self.assertEqual(order[0], self.as_poppler_reads(pages)[0])
                 self.assertTrue(any("out of order" in warning for warning in records[0]["layout_warnings"]))
 
+    def test_a_short_note_ends_a_wide_table(self) -> None:
+        cells = [(x, 730 - 14 * row, f"{name}{row}") for row in range(6) for x, name in ((80, "row"), (250, "a"), (400, "b"))]
+        for note in ("* p < .1, ** p < .05, *** p < .01", "Source: Census of firms."):
+            table = [(60, 750, "Table 1: Means"), *cells, (60, 640, note)]
+            pages = [[*table, *self.two_columns(top=600, count=25)], self.two_columns()]
+            with self.subTest(note=note):
+                self.assertNotEqual(self.as_poppler_reads(pages)[0][-50:], self.LEFT[:25] + self.RIGHT[:25])
+                order, records = self.read(pages)
+                self.assertEqual(order[0][-50:], self.LEFT[:25] + self.RIGHT[:25])
+                self.assertEqual(records[0]["layout_warnings"], [])
+        # Without a note, nothing says where the table ends.
+        pages[0].remove((60, 640, note))
+        order, records = self.read(pages)
+        self.assertEqual(order[0], self.as_poppler_reads(pages)[0])
+        self.assertTrue(any("out of order" in warning for warning in records[0]["layout_warnings"]))
+        # Without a table above it, such a line is a part of its column.
+        left = [*self.column(60, "left", 740, 14), (60, 410, "Source: Census of firms."), *self.column(60, "left", 380, 14)]
+        right = [line for line in self.column(316, "right", 740, 30) if not 360 < line[1] < 460]
+        order, _ = self.read([left + right, self.two_columns()])
+        self.assertEqual(order[0][:29], [*self.LEFT[:14], "Source:", *self.LEFT[:14]])
+
     def test_a_caption_beside_the_other_column_belongs_to_a_narrow_table(self) -> None:
         left = [(60, 740, "Table 2: Sample", 9.5), *self.column(60, "left", 718, 29)]
         pages = [left + self.column(316, "right", 740, 30), self.two_columns()]
