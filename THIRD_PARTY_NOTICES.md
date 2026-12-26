@@ -19,6 +19,8 @@ unchanged.
 | `pypdf` | BSD-3-Clause | PDF structural and safety inspection | Python dependency; not vendored |
 | `reportlab` | BSD-3-Clause | Maintained PDF-report fallback when no supported TeX renderer is available | Python dependency; not vendored |
 | Bitstream Vera fonts (distributed by `reportlab`) | Bitstream Vera font license | Fixed fonts for the ReportLab fallback | Loaded from the separately installed ReportLab package; glyph subsets may be embedded in generated reports |
+| [DejaVu Sans 2.37](https://github.com/dejavu-fonts/dejavu-fonts/releases/tag/version_2_37) (regular, bold, oblique) | Bitstream Vera and Arev font licenses; DejaVu changes are in the public domain | Greek, Cyrillic, and other characters that the main report fonts lack | Bundled unmodified in `econ-review/assets/fonts` with its license; subsets may be embedded in generated reports |
+| [Droid Sans Fallback 2.55b](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-4.4.4_r2.0.1/data/fonts/DroidSansFallback.ttf) | Apache-2.0 | Chinese, Japanese, and Korean text in the PDF report | Bundled unmodified in `econ-review/assets/fonts` with its license; subsets may be embedded in generated reports |
 | Pillow | HPND | Image inspection and deterministic crops | Python dependency; not vendored |
 | PyYAML | MIT | Agent-skill package validation | Python dependency; not vendored |
 | `packaging` | Apache-2.0 or BSD-2-Clause | Offline PEP 440/508 checks against bundled requirement manifests | Python dependency; not vendored |

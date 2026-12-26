@@ -44,8 +44,10 @@ def document(
 
 
 def printed(source: str) -> str:
-    """Return the TeX source without its notes and its marks for a possible line break."""
+    """Return the TeX source without its notes, its fonts, and its marks for a possible line break."""
     source = re.sub(r"(?m)^% review .*\n", "", source)
+    source = re.sub(r"(?:\\nobreak)?\\Rspace\{[^{}]*\}|\\Rchar\{(.)\}", r"\1", source)
+    source = re.sub(r"\\ReviewText\{\w*\}\{([^{}]*)\}", r"\1", source)
     return source.replace(MODULE.SOFT_BREAK, "")
 
 
@@ -207,7 +209,7 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
             MODULE.render_inline("**Table 2** reports *one* 0.12** and **bold *italic***."),
             r"\textbf{Table 2} reports \emph{one} 0.12** and \textbf{bold \emph{italic}}.",
         )
-        self.assertEqual(MODULE.render_inline("结果**显著**为0.03***"), r"结果\textbf{显著}为0.03***")
+        self.assertEqual(printed(MODULE.render_inline("结果**显著**为0.03***")), r"结果\textbf{显著}为0.03***")
         self.assertEqual(
             MODULE.render_inline("**Column 3** shows β** for men and γ** for women."),
             r"\textbf{Column 3} shows β** for men and γ** for women.",
@@ -215,6 +217,12 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         # A quotation keeps the author's marks when their meaning is unclear.
         note = "**p<0.05; the estimate is 0.03** (0.01)"
         self.assertEqual(MODULE.render_inline(note, quoted=True), note)
+
+    def test_a_product_in_a_chinese_quotation_keeps_its_stars(self) -> None:
+        for quotation in ("地区*年份*行业固定效应", "省份*年份"):
+            tokens = MODULE.inline_tokens(quotation, quoted=True)
+            self.assertEqual([(token.kind, token.text) for token in tokens], [("text", quotation)])
+        self.assertEqual([token.kind for token in MODULE.inline_tokens("这是*重点*内容")], ["text", "emphasis", "text"])
 
     def test_emphasis_never_crosses_a_quotation_mark(self) -> None:
         for text in (
@@ -366,6 +374,121 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         self.assertEqual(
             MODULE._split_table_row(r"| Norm $\\|b\\|$ | next |"), [r"Norm $\|b\|$", "next"]
         )
+
+
+class EastAsianTextTests(unittest.TestCase):
+    def source(self, markdown: str, title: str = PAPER_TITLE, **options: object) -> str:
+        return MODULE.build_latex_source(
+            paper_title=title, assessment_date=ASSESSMENT_DATE, documents=[document(markdown)], **options,
+        )
+
+    def test_each_run_has_its_font_and_the_places_where_a_line_may_end(self) -> None:
+        self.assertEqual(
+            MODULE.render_inline("使用DID（《数据》）"),
+            r"\ReviewText{}{\Rchar{使}\Rspace{0}\Rchar{用}}\Rspace{0.16}DID\Rspace{0}"
+            r"\ReviewText{}{\Rchar{（}\nobreak\Rspace{-0.35}\Rchar{《}\Rchar{数}\Rspace{0}\Rchar{据}\Rchar{》}\nobreak\Rspace{-0.35}\Rchar{）}}",
+        )
+        for language, text in {"hant": "產業", "ja": "データ", "ko": "환율"}.items():
+            self.assertIn(rf"\ReviewText{{{language}}}{{", MODULE.render_inline(text))
+        # A line may end beside a formula, code, or bold text too.
+        self.assertEqual(MODULE.render_inline("（$x$为`y`").count(r"\Rspace{0.16}"), 2)
+
+    def test_no_character_is_left_to_the_latin_fonts(self) -> None:
+        source = self.source(
+            "# 报告\n\n## 数据\n\n### 1. 标题\n<!-- finding_id: EMP-01 -->\n\n**问题**与*斜体*`变量 y`“引用”$产出_t$ ![图片](a.png) "
+            "[链接](https://example.org/数据) <https://example.org/数据>\n\n> 引文\n\n- [ ] 项目\n1. 编号\n\n```\ngen 工资 = 1\n```\n\n"
+            "| 列 | y |\n|---|---|\n| 单元 | 1 |\n\n$$\n\\text{利润}=1\n$$\n", "数字金融",
+        )
+        # Notes, the metadata, and the second form of a heading, for the bookmarks, are plain text.
+        plain = r"(?m)\\Rchar\{.\}|^%.*|pdftitle=.*|(?<=\})\{[^{}]*\}\}$"
+        left = [line for line in re.sub(plain, "", source).split("\n") if re.search("[\u3000-\u9fff]", line)]
+        self.assertEqual(left, [])
+
+    def test_a_long_chinese_opening_takes_the_room_of_its_printed_lines(self) -> None:
+        for length, end in ((700, 4), (800, -1)):
+            self.assertEqual(MODULE.comment_opening(["**Issue**: x", "", "> " + "数" * length, "", "**Concern**: x"], 0), end)
+        source = MODULE.markdown_to_latex(
+            f"## 识别\n\n### 1. 标题\n<!-- finding_id: EMP-01 -->\n\n**Issue**: {'数' * 160}\n\n**Concern**: x\n"
+        )
+        self.assertIn(r"\Needspace{20\baselineskip}", source)
+
+    def test_marks_of_the_text_work_beside_a_chinese_character(self) -> None:
+        for markdown, expected in {
+            '称"数字金融"是': "称“数字金融”是",
+            "系数β_1的": "系数$β_1$的",
+            "见https://example.org/x。": r"见\href{https://example.org/x}{https://example.org/x}。",
+            r"约$14万元，系数$\beta$、$14万元，系数$β$为正，共$14万元$。": r"约\$14万元，系数$\beta$、\$14万元，系数$β$为正，共$14{\text{万元}}$。",
+            # The math font has no such letters.
+            "$产出_{it}+x_工$": r"${\text{产出}}_{it}+x_{\text{工}}$",
+        }.items():
+            self.assertEqual(printed(MODULE.render_inline(markdown)), expected)
+
+    def test_chinese_lines_meet_without_a_space_and_korean_lines_with_one(self) -> None:
+        for lines, joined in {
+            ("数字金融", "对企业"): "数字金融对企业", ("한국 경제", "성장"): "한국 경제 성장", ("of the", "paper"): "of the paper",
+        }.items():
+            for before, start in (("", ""), ("", "> "), ("- 项\n", "")):
+                self.assertIn(joined, printed(MODULE.markdown_to_latex(f"{before}{start}{lines[0]}\n{start}{lines[1]}\n")))
+        # English source stays as it was, with its double spaces.
+        self.assertIn("of the  paper", MODULE.markdown_to_latex("> of the\n>  paper\n"))
+
+    def test_the_running_header_and_the_title_count_a_wide_character_twice(self) -> None:
+        title = "数字金融发展、融资约束与企业创新：来自中国上市公司的证据与机制检验"
+        self.assertEqual(MODULE.running_header_title(title), title[:27] + "…")
+        self.assertEqual(MODULE.running_header_title("数" * 24 + "对DID模型的影响"), "数" * 24 + "对DID…")
+        self.assertEqual(MODULE.running_header_title("数" * 25 + "对Difference"), "数" * 25 + "对…")
+        self.assertEqual(MODULE.running_header_title("数" * 26 + "，" + "据" * 9), "数" * 26 + "…")
+        self.assertEqual(MODULE.running_header_title("x" * 60), "x" * 54 + "…")
+        self.assertEqual(re.findall(r"exhyphenpenalty=10000\\fontsize\{(.*?)\}", self.source("# R\n", title)), ["21.5"])
+
+    def test_shared_characters_take_the_language_of_the_report(self) -> None:
+        for title, language in (("数字金融与人口", "hans"), ("企業データの分析", "ja"), ("數位金融與產業", "hant")):
+            source = self.source("# R\n\n人口。\n", title)
+            self.assertIn(rf"\ReviewText{{{language}}}{{\Rchar{{人}}\Rspace{{0}}\Rchar{{口}}\Rchar{{。}}}}", source)
+            self.assertEqual(re.findall(r"(?m)^\\ReviewFonts\{(\w+)\}", source), [language])
+
+    def test_an_english_report_loads_nothing_new(self) -> None:
+        source = self.source("# R\n\nIt’s “fine”: β ≥ 0 — $x_1$ in `code` at https://example.org.\n")
+        for name in ("Rchar", "Rspace", "ReviewText", "ReviewFonts"):
+            self.assertNotIn(name, source)
+
+    def test_signs_that_the_latin_fonts_lack_are_marked_everywhere_in_the_text(self) -> None:
+        source = self.source("# R\n\n## Case ①\n\nThe list has ①.\n", "Rule ①", lacking=("①", ""))
+        self.assertIn("% review place: Case ①\n", source)
+        self.assertIn("The list has \\Rchar{①}.", source)
+        self.assertEqual(source.count(r"Rule \Rchar{①}"), 2)
+        self.assertIn(r"pdftitle={Rule ①}", source)
+
+    def test_a_formula_keeps_a_sign_that_only_a_text_font_lacks(self) -> None:
+        formulas = "$\\hat β$ and \\(β ☆\\)", "$$β ≥ ☆$$", "$$\nβ\n$$"
+        source = self.source(f"# R\n\n## Case $☆$\n\nIt costs \\$5 with `β` and {formulas[0]}.\n\n{formulas[1]}\n\n{formulas[2]}\n", lacking=("β≥", "☆"))
+        sign = r"{\text{\Rchar{☆}}}"
+        self.assertIn("% review place: Case $☆$\n", source)
+        self.assertIn(rf"\$5 with \texttt{{\Rchar{{β}}}} and $\hat β$ and \(β {sign}\).", source)
+        self.assertIn(f"\\[\nβ ≥ {sign}\n\\]\n\n\\[\nβ\n\\]", source)
+
+    def test_the_log_tells_the_signs_of_the_text_from_those_of_the_formulas(self) -> None:
+        fonts = {
+            "β": "[LibertinusMono-Regular.otf]/OT:script=latn;!", "\u2009": '"name:Libertinus Mono:mode=node;"!',
+            "☆": '"name:Libertinus Math:mode=base;"!', "ñ": "cmmi10!", "𠮷": "",
+        }
+        log = "".join(f"Missing character: There is no {sign} (U+{ord(sign):04X}) in font {font}\n" for sign, font in fonts.items())
+        self.assertEqual(MODULE._lacking(log), ("β\u2009", "☆ñ"))
+
+    def test_a_letter_of_a_formula_in_the_text_prints_as_an_ordinary_one(self) -> None:
+        # The text layer of a PDF writes a formula with these letters.
+        source = self.source("# R\n\n## Case\n\n> where 𝛽 is 𝔼[𝑦] and $𝛽$\n", lacking=("𝛽𝔼𝑦", ""))
+        self.assertIn(r"where \Rchar{β} is \Rchar{𝔼}[\Rchar{y}] and $𝛽$", source)
+
+    def test_a_hebrew_letter_is_refused_although_the_latin_fonts_have_it(self) -> None:
+        source = self.source("# R\n\n## Data\n\nThe paper says ש.\n")
+        (problem,) = MODULE._log_diagnostics("clean", material_overfull_pt=3.0, source=source)
+        self.assertRegex(problem, r"^Referee Report, Data: the PDF cannot show ש .*Hebrew are not supported")
+
+    def test_characters_of_a_pdf_text_layer_are_written_in_the_usual_form(self) -> None:
+        source = self.source("# R\n\nThe paper uses ⼯資.\n", unicodedata.normalize("NFD", "환율"))
+        self.assertIn("The paper uses 工資.", printed(source))
+        self.assertIn("pdftitle={환율}", source)
 
 
 class LatexSourceContractTests(unittest.TestCase):
@@ -634,6 +757,46 @@ class LatexToolchainAndProfileTests(unittest.TestCase):
                     paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE, documents=[report],
                     renderer="latexmk-lualatex",
                 )
+
+    def test_a_missing_font_is_a_problem_of_the_installation(self) -> None:
+        log = (
+            '! Package fontspec Error: \n(fontspec)                The font "TeX Gyre Pagella Math" cannot\n'
+            "(fontspec)                be found; this may be but usually is not a\n"
+        )
+        with mock.patch.object(MODULE.shutil, "which", side_effect=self.which_with_all_tex_tools), \
+                mock.patch.object(MODULE, "_run_toolchain", return_value=(1, log, 9)):
+            with self.assertRaisesRegex(MODULE.LatexInstallError, "has no TeX Gyre Pagella Math; install"):
+                MODULE.render_review_pdf(
+                    paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE, documents=[document()], renderer="auto",
+                )
+
+    def test_a_second_compile_uses_the_bundled_fonts_for_missing_signs(self) -> None:
+        fonts: list[list[str]] = []
+
+        def compile_with(second_log: str):
+            def run(_toolchain: object, *, root: Path, build_dir: Path, **_options: object) -> tuple[int, str, int]:
+                fonts.append(sorted(font.name for font in root.glob("*.ttf")))
+                (build_dir / "review.pdf").write_bytes(one_page_pdf())
+                return 0, second_log if fonts[-1] else "Missing character: There is no ☆ (U+2606) in font X!\n", 9
+            return run
+
+        def render(second_log: str) -> object:
+            fonts.clear()
+            with mock.patch.object(MODULE.shutil, "which", side_effect=self.which_with_all_tex_tools), \
+                    mock.patch.object(MODULE, "_compiler_version", return_value="LuaHBTeX test version"), \
+                    mock.patch.object(MODULE, "_run_toolchain", side_effect=compile_with(second_log)):
+                return MODULE.render_review_pdf(
+                    paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE, documents=[report], renderer="auto",
+                )
+
+        report = MODULE.ReviewDocument("Referee report", "# R\n\n## Marks\n\nA ☆ mark.\n", "referee_report", "report.md")
+        self.assertEqual(render("clean").profile.diagnostics, ())
+        self.assertEqual(fonts, [[], ["DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf", "DejaVuSans.ttf", "DroidSansFallback.ttf"]])
+        # A sign that no font has is a note, because the text can be read without it.
+        result = render("Missing character: There is no ☆ in font\n")
+        note = "report.md, Marks: the PDF cannot show ☆ (U+2606); write this in words"
+        self.assertEqual(result.profile.diagnostics, (note,))
+        self.assertIn(note, result.log_summary)
 
     def test_render_profile_is_repeatable_and_contains_no_timing_fields(self) -> None:
         pdf_bytes = one_page_pdf()
@@ -924,7 +1087,7 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
         report = MODULE.ReviewDocument(
             "Referee report",
             "# Referee report\n\n## Detailed Comments (2)\n\n"
-            "### 1. Section 2: Names\n<!-- finding_id: LOGIC-01 -->\n\n**Issue**: The name 户口 appears.\n\n"
+            "### 1. Section 2: Names\n<!-- finding_id: LOGIC-01 -->\n\n**Issue**: The names กร and שם appear.\n\n"
             "### 2. Section 3: Formula\n<!-- finding_id: LOGIC-02 -->\n\n"
             "**Issue**: " + r"$\mathrm{" + "a" * 90 + "}$ is long.\n",
             "referee_report",
@@ -934,14 +1097,14 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
             self.render(report)
         problems = [line for line in str(caught.exception).splitlines() if line.startswith("- ")]
         self.assertEqual(len(problems), 2, problems)
-        self.assertRegex(problems[0], r"^- report\.md, LOGIC-01: missing glyph: .*户 .*, 口 .*Latin letters")
+        self.assertRegex(problems[0], r"^- report\.md, LOGIC-01: the PDF cannot show ก .*, ร .*, ש .*, ם .*Hebrew are not supported")
         self.assertRegex(problems[1], r"^- report\.md, LOGIC-02: a line runs .* into the margin; shorten or split")
 
     def test_a_character_missing_from_the_cover_is_traced_to_the_title(self) -> None:
-        source = "\\title{The 户口 System}\n% review document: report.md\n\\section{Report}\nText.\n"
-        log = "Missing character: There is no 户 (U+6237) in font X!\n"
+        source = "\\title{The กร System}\n% review document: report.md\n\\section{Report}\nText.\n"
+        log = "Missing character: There is no ก (U+0E01) in font X!\n"
         (problem,) = MODULE._log_diagnostics(log, material_overfull_pt=3.0, source=source)
-        self.assertTrue(problem.startswith("cover page (run.json.paper_title): missing glyph"), problem)
+        self.assertTrue(problem.startswith("cover page (run.json.paper_title): the PDF cannot show ก"), problem)
 
     def test_an_issue_its_quotation_and_the_concern_start_on_one_page(self) -> None:
         comments = "".join(
@@ -1020,6 +1183,54 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
             last_page_containing(priority_sentinel), last_page_containing(action_sentinel)
         )
 
+    def test_a_chinese_report_reads_correctly_in_the_pdf(self) -> None:
+        title = "数字金融与企业创新：①基于DID的证据"
+        sentence = "本文使用双重差分法估计数字金融对企业创新的影响，结果表明影响显著。"
+        result = MODULE.render_review_pdf(
+            paper_title=title, assessment_date=ASSESSMENT_DATE, renderer="lualatex", timeout=90,
+            documents=[document(
+                f"# Referee report\n\n## 总体评价 Overall\n\nThe paper says “{sentence}” with $\\beta_工$, *斜体*, and `变量`.\n\n"
+                f"| Row | Text |\n|---|---|\n| 朱镕基 | {sentence * 9} |\n\n> 引文：**가설**과『引用』\n"
+            )],
+        )
+        self.assertEqual(result.profile.diagnostics, ())
+        reader = PdfReader(io.BytesIO(result.pdf_bytes))
+        text = "".join("".join((page.extract_text() or "").split()) for page in reader.pages)
+        # The title is on the cover and in the running header, and a heading also in the contents.
+        for expected, count in {title: 2, sentence: 10, "总体评价Overall": 2, "朱镕基": 1, "斜体": 1, "가설과『引用』": 1}.items():
+            self.assertEqual(text.count(expected), count, expected)
+        self.assertEqual(reader.metadata.title, title)
+        self.assertEqual([item.title for item in reader.outline[1]], ["总体评价 Overall"])
+
+    def test_a_small_installation_without_a_package_is_named(self) -> None:
+        template = MODULE.DEFAULT_TEMPLATE.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory(prefix="econ-review-template-") as temporary:
+            path = Path(temporary) / "template.tex"
+            path.write_text(template.replace("{titlesec}", "{absent-package}"), encoding="utf-8")
+            with self.assertRaisesRegex(MODULE.LatexInstallError, r"has no absent-package\.sty"):
+                MODULE.render_review_pdf(
+                    paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE, documents=[document()],
+                    renderer="lualatex", template_path=path, timeout=90,
+                )
+
+    @unittest.skipUnless(shutil.which("latexmk"), "latexmk is not installed")
+    def test_a_font_cache_that_another_job_changes_causes_no_failure(self) -> None:
+        # The reference needs two passes, and each pass finds another cache file.
+        source = (
+            "\\documentclass{article}\\begin{document}\\section{A}\\label{a}\\ref{a}\\directlua{"
+            "local cache = io.open('new', 'w') cache:write(os.time() + os.clock()) cache:close() "
+            "os.rename('new', 'font.luc') kpse.record_input_file('font.luc')}\\end{document}\n"
+        )
+        (toolchain,) = MODULE._toolchains("latexmk-lualatex")
+        with tempfile.TemporaryDirectory(prefix="econ-review-cache-") as temporary:
+            root = Path(temporary)
+            (root / "build").mkdir()
+            (root / "review.tex").write_text(source, encoding="utf-8")
+            code, log, _elapsed = MODULE._run_toolchain(
+                toolchain, root=root, build_dir=root / "build", environment=os.environ, timeout=90,
+            )
+        self.assertEqual(code, 0, log[-1500:])
+
     def test_real_compile_is_professional_letter_pdf_and_reproducible(self) -> None:
         comment_sentinel = "Individual concern excluded from contents"
         literature_sentinel = "The closest study estimates a related margin in a different institutional setting."
@@ -1093,6 +1304,63 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
         )
         for forbidden in ("Economic Paper Review", "Full review", "Author revision"):
             self.assertNotIn(forbidden, full_text)
+
+
+@unittest.skipUnless(shutil.which("xelatex"), "XeLaTeX is not installed")
+class RealXeLatexSmokeTests(unittest.TestCase):
+    """Tectonic runs XeTeX.  XeLaTeX stands in for it, because it needs no download."""
+
+    def compile(self, source: str) -> tuple[str, PdfReader]:
+        """Compile one pass and return its log and the PDF."""
+        with tempfile.TemporaryDirectory(prefix="econ-review-xelatex-") as temporary:
+            (Path(temporary) / "review.tex").write_text(source, encoding="utf-8")
+            for font in MODULE.BUNDLED_FONTS.glob("*.ttf"):
+                shutil.copy2(font, temporary)
+            completed = subprocess.run(
+                ["xelatex", "--no-shell-escape", "--interaction=nonstopmode", "--halt-on-error", "review.tex"],
+                cwd=temporary, env={**os.environ, "max_print_line": "10000"}, capture_output=True, timeout=90, check=False,
+            )
+            log = (Path(temporary) / "review.log").read_text(encoding="utf-8", errors="replace")
+            self.assertEqual(completed.returncode, 0, log[-1500:])
+            return log, PdfReader(io.BytesIO((Path(temporary) / "review.pdf").read_bytes()))
+
+    def test_the_template_compiles_with_both_sets_of_fonts(self) -> None:
+        source = MODULE.build_latex_source(
+            paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE,
+            documents=[document("# Referee report\n\n## Overall assessment\n\n**Bold** *slanted* `code` $\\beta \\geq 0$.\n")],
+        )
+        preferred = "{LibertinusSerif-Regular.otf}"
+        self.assertIn(preferred, source)
+        for variant in (source, source.replace(preferred, "{absent.otf}")):
+            log, _pdf = self.compile(variant)
+            self.assertEqual(MODULE._log_diagnostics(log, material_overfull_pt=3.0, source=source), ())
+
+    def test_every_language_prints_with_the_fonts_of_tex_and_with_the_bundled_ones(self) -> None:
+        # The font for code lacks β and ≥.  They still print as usual in a formula.
+        text = (
+            "显示￥5，**朱镕基**和*稳健*。產業與《數位》調查 国際貿易の『データ』。한국 *경제*의 **성장**. "
+            "☆ $\\hat β ≥ x_β ☆$ `β ≥ 1` $β_工$ 👾"
+        )
+        source = MODULE.build_latex_source(
+            paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE,
+            documents=[document(f"# Referee report\n\n## 评价☆👾\n\n{text}\n")], lacking=("☆👾β≥", "☆"),
+        )
+        fonts = r"\{(?:Fandol|HaranoAji|Un|bsmi)[\w-]+\.[ot]tf\}"
+        self.assertEqual(len(re.findall(fonts, source)), 7)
+        arphic = subprocess.run(["kpsewhich", "bsmi00lp.ttf"], capture_output=True).returncode == 0
+        for variant, chinese in ((source, "ShanHei" if arphic else "Droid"), (re.sub(fonts, "{absent.otf}", source), "Droid")):
+            log, pdf = self.compile(variant)
+            font_of: dict[str, str] = {}
+            pdf.pages[-1].extract_text(
+                visitor_text=lambda text, _cm, _tm, font, _size: font_of.update(dict.fromkeys(text, str(font)))
+            )
+            # Fandol has a dollar sign for ￥, and HaranoAji has no 查.
+            for character, name in {"￥": "Droid", "查": chinese, "𝛽": "Math", "β": "DejaVu"}.items():
+                self.assertIn(name, font_of[character], character)
+            self.assertEqual(MODULE._missing_text(log, source), (
+                [], ["Referee Report, 评价☆👾: the PDF cannot show 👾 (U+1F47E); write this in words"],
+            ))
+            self.assertEqual([item.title for item in pdf.outline[1]], ["评价☆👾"])
 
 
 if __name__ == "__main__":

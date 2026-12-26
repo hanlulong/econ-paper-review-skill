@@ -16,7 +16,7 @@
     "evidence/external-sources.json": "34a09777d235794098d7c91b5963c8d5b08f16ecced310dc247e674d3b5e8d45",
     "evidence/figures.json": "383f5b142e4d7b49ce8e395f0f11251e3b8e3374abd2ad3da5e22f8df6cb6431",
     "evidence/figures.md": "1a8b8b736ca92b1a204d9df1a250a2fab44e9cd89d136ca4bde910c6d7312350",
-    "evidence/pdf-render-profile.json": "2dd22525b53921611d80daecb51249411a01e39eb95f8a9db8d9a937d1d23395",
+    "evidence/pdf-render-profile.json": "e84cf23669ee02f6acc8718a464544193d0d75a052bf3cfde9123e694120d161",
     "evidence/reader-claim-audit.md": "4c1b67f5a675b797ed41d4f26598aa93e3e829a49eb4dfb541fcb62c6dc1d859",
     "evidence/reconstruction.md": "7973bfe806bfae82689c6f45fac7be6f32b73f65ed495eb383ec0618b2f28552",
     "evidence/source-manifest.json": "10623b9a395864fa2748ca9fee5af3eefd62141fb6f24a43d711999116213ee7",
@@ -32,7 +32,7 @@
     "paper-review.pdf": "afb28e9c0bdd779aa0aee561059d2435e0c110ae81a8d2a8a1f3212d09169d25",
     "report.md": "b53aae2d094e796a666b1a00a867486012c3811cfcac6ce66d07dcb73e2ad0dc",
     "review-manifest.json": "602b71062a27dc4889e5b2b1b7423f80d8f305bdb7a405e17b7ef5666cabeaa2",
-    "run.json": "d19dd276bd0940d66e40e817999b6daacac913be6d7f82e1d00747f0bd332547",
+    "run.json": "5aa9a204ff17312dce8311c8357b641fe116e60dad75c4c10234b4b3ec812fda",
     "synthesis.json": "f2996d05d85d5bcb7031c87c882b4502e97483f874d5f364406a9d2a5cc567c3",
     "synthetic-paper.md": "393cc4d5f9701fab039c77807fe6b47aaef9618fec9ee942652ad218fe5e53e5"
   },

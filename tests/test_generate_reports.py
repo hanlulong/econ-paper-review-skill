@@ -1228,6 +1228,57 @@ class GenerateReportsTests(unittest.TestCase):
                 MODULE.load(FIXTURE / "run.json"),
             )
 
+    def test_internal_ids_beside_chinese_letters_are_found(self) -> None:
+        for leaked in ("见SRC-01-PDF-B0012的数据", "依据anchor_id=ANC-01", "参见ANC-99一段"):
+            with self.subTest(leaked=leaked), self.assertRaisesRegex(ValueError, "exposes an internal source"):
+                MODULE.assert_author_facing_markdown_safe(leaked, "report.md")
+        for leaked in ("参见EXT-01的结果", "参见NOTE-1的结果"):
+            with self.subTest(leaked=leaked), self.assertRaises(ValueError):
+                MODULE._author_facing_sentence(leaked, {"NOTE-1"}, "row")
+        with self.assertRaisesRegex(ValueError, "internal source locator"):
+            MODULE.reader_facing_locator("第三节，见SRC-01所述", "row")
+        self.assertEqual(MODULE.reader_facing_locator("第三节，CHFS-2017调查", "row"), "第三节，CHFS-2017调查")
+
+    def test_a_chinese_quotation_is_displayed_without_spaces_at_line_ends(self) -> None:
+        def shown(content: str) -> str:
+            return MODULE.displayed_passage({"evidence": [{"representation": "verbatim", "content": content}]})
+
+        self.assertEqual(shown("数字金融\n显著促进创新，\nGDP上升。\n\n第二段。"), "> 数字金融显著促进创新，GDP上升。\n>\n> 第二段。")
+        self.assertEqual(shown("采用 GMM\nestimator 估计"), "> 采用 GMM estimator 估计")
+        self.assertEqual(shown("고용은 감소\n하였다."), "> 고용은 감소 하였다.")
+
+    def test_sentences_around_a_chinese_quotation(self) -> None:
+        self.assertEqual(MODULE._sentence("均衡行动\n是唯一的。"), "均衡行动是唯一的。")
+        self.assertEqual(MODULE._sentence("The paper claims “均衡行动是唯一的。”"), "The paper claims “均衡行动是唯一的。”")
+        self.assertEqual(MODULE._sentence("Replace “刻划” with “刻画”"), "Replace “刻划” with “刻画”.")
+        quotation = "“行动是唯一的。边界也是。”"
+        self.assertEqual(
+            MODULE.split_sentences(f"The paper says {quotation} The proof does not show it."),
+            [f"The paper says {quotation}", "The proof does not show it."],
+        )
+        self.assertEqual(MODULE.clean_join("第一行\n第二行", "Section 3"), "第一行第二行 Section 3")
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        next(row for row in ledger["findings"] if row["id"] == "WRT-01")["title"] = f"The summary repeats {quotation}"
+        report = MODULE.render_current_writing_report(
+            ledger, MODULE.load(FIXTURE / "evidence" / "writing.json"), MODULE.load(FIXTURE / "run.json"),
+        )
+        self.assertIn(f"1. **The summary repeats {quotation}** ", report)
+
+    def test_a_place_is_recognized_in_either_language(self) -> None:
+        for text, location, expected in (
+            ("表1的标准误未聚类", "表1", True), ("Table 1 reports the means", "表1", True), ("表1的标准误", "Table 1", True),
+            ("表10的标准误", "表1", False), ("第三节的推导", "Section 3", True), ("Table 1.2", "Table 1", False),
+        ):
+            self.assertEqual(MODULE.names_location(text, location), expected, (text, location))
+        self.assertEqual(MODULE.heading_location("表1：描述性统计"), "表1 — 描述性统计")
+        row = {"evidence": [{"locator": {"exhibit": "表1：描述性统计"}}]}
+        self.assertEqual(MODULE.comment_location(row), ["表1 — 描述性统计"])
+        # The title names the place already.
+        for section, title in (("第三节", "Section 3 omits a case"), ("引言", "The introduction claims more")):
+            row = {"evidence": [{"locator": {"section": section}}]}
+            self.assertEqual(MODULE.comment_heading(row, title), title)
+            self.assertEqual(MODULE.comment_heading(row, "A case is missing"), f"{section}: A case is missing")
+
     def test_quick_canonical_writer_does_not_retroactively_require_addon_inventory(self) -> None:
         run = MODULE.load(FIXTURE / "run.json")
         run["mode"] = "quick"

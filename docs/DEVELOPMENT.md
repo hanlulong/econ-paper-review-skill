@@ -7,7 +7,7 @@ Deep-dive documentation for contributors and advanced users. For the product ove
 - macOS, Linux, or native Windows; WSL remains supported as Linux. The installer and path contracts have native-Windows tests, while release acceptance should still include a real Windows smoke run when Windows hardware or CI is available.
 - Python 3.10+
 - Poppler utilities (`pdfinfo`, `pdftotext`, `pdftoppm`) for PDF ingestion; local Tesseract OCR optional
-- A compatible LuaLaTeX or Tectonic executable for preferred professional report typesetting; the maintained ReportLab renderer is used only when neither is available. The fixture PDF checks (`generate_pdf_report.py ... --check`, `finalize_review.py --check`, and the two tests that call them) need latexmk plus LuaLaTeX, because the fixture records the latexmk-lualatex renderer; without them those tests are skipped.
+- A compatible LuaLaTeX or Tectonic executable for preferred professional report typesetting; the maintained ReportLab renderer is used when neither is available, or when TeX lacks a package or font. The fixture PDF checks (`generate_pdf_report.py ... --check`, `finalize_review.py --check`, and the two tests that call them) need latexmk plus LuaLaTeX, because the fixture records the latexmk-lualatex renderer; without them those tests are skipped.
 - Node.js 22.14+ only to change, test, or rebuild Review Desk (`.nvmrc` pins the runtime); installed users run its prebuilt bundle with Python
 
 Check your machine:
@@ -124,12 +124,23 @@ The integration downloads the proposal and requests remote deletion even when pr
 
 If only a PDF is available, the skill creates a local render-backed ingestion package before review: structured Markdown for reading and stable quotation anchors, with rendered pages and separate crops preserved as the authority for tables, figures, equations, and ambiguous symbols. The package emits hashed page-adjudication packets that route renders, native blocks, detected objects, and proposal artifacts without changing canonical Markdown. A Docling or MarkItDown result can be stored beside that evidence as a proposal; it never silently replaces the canonical page/block map.
 
+Rules about Chinese, Japanese, or Korean text belong in
+`econ-review/scripts/east_asian.py`, so that ingestion, search, validation, and
+both PDF renderers treat it alike.
+
 ## Report PDF rendering
 
 `econ-review/scripts/latex_pdf_renderer.py` and
 `econ-review/assets/review-report-template.tex` implement the preferred
 professional renderer. The controlled built-in Markdown emitter supplies the
-template directly; Pandoc is not bundled or required.
+template directly; Pandoc is not bundled or required. The template must
+compile with LuaTeX and with XeTeX, which Tectonic uses. After a change to it,
+finalize the fixture and the demo package again, because they record its hash.
+
+A report with Chinese, Japanese, or Korean text, or with a sign that the Latin
+fonts lack, also loads `econ-review/assets/review-report-east-asian.tex`. It
+uses the fonts of TeX Live, and the fonts in `econ-review/assets/fonts` where
+those are absent or lack a character. Other reports get none of this.
 
 Renderer selection is explicit and reproducible. `auto` prefers, in order, a
 compatible `latexmk` + LuaLaTeX toolchain, direct LuaLaTeX, and an explicitly
@@ -138,7 +149,12 @@ installed Tectonic executable. The supported explicit selections are
 fallback only when no supported TeX renderer is available. Once a TeX renderer
 has been selected, any conversion or compilation failure stops finalization and
 preserves the prior verified PDF; it must never trigger a silent ReportLab
-fallback.
+fallback. There is one exception: when TeX lacks a package or font, `auto` uses
+ReportLab and says so in a note.
+
+ReportLab's own fonts have the letters of Western Europe. Other characters take
+the fonts in `econ-review/assets/fonts`. When no font has a letter, both
+renderers stop and name the place; any other missing sign gives a note.
 
 Every current finalization requires a clean, nonempty `run.json.paper_title`
 verified against the manuscript. The cover contains only that title, “Referee

@@ -50,7 +50,14 @@ Local OCR defaults to Tesseract's `eng` language data. For another installed
 language or a multilingual manuscript, pass a safe plus-separated list such as
 `--ocr-language eng+fra`; the exact value becomes part of the pipeline
 fingerprint. This option changes prose OCR only and never promotes mathematical
-or exhibit transcription.
+or exhibit transcription. The doctor lists the installed languages. A requested
+language that is not installed stops the ingestion with advice on how to get it.
+
+A Chinese, Japanese, or Korean paper needs no OCR when its PDF has a sound text
+layer. For a scan, use `chi_sim+eng` (simplified Chinese), `chi_tra+eng`
+(traditional Chinese), `jpn+eng`, or `kor+eng`. A manuscript that is mostly in
+Arabic, Hebrew, or another script written from right to left is not supported,
+and the ingestion stops.
 
 This writes `review/supporting/evidence/pdf-ingestion/SRC-01/` atomically. Each PDF source receives a separate default directory and source-qualified block, object, and anchor IDs. Use `--role appendix` or `--role supplement` for additional sources; the default role is `manuscript`. Rerunning is idempotent only when the source hash, review/source identity, role, extraction configuration, requested proposal state, complete toolchain fingerprint, and object-detector source contract match. Thus a classifier implementation change cannot silently reuse stale candidate crops. A changed or invalid existing package requires `--force`. Ingestion packages of v0.1 to v0.3 remain independently verifiable under their recorded fingerprint rules. Validate a package with:
 
@@ -130,10 +137,19 @@ Never normalize mathematical text with NFKC. It can collapse distinctions among 
 
 Poppler can emit XML 1.0-forbidden control characters in its bounding-box XHTML when a PDF font has a damaged or missing Unicode map. The ingester removes only those forbidden characters from the temporary XML parser input so that layout parsing can continue. `ingestion.json.parser_repairs` records the exact count, affected codepoints, raw XHTML hash, parser-input hash, and repair policy. A nonzero count is also disclosed in the quality warnings. This repair does not normalize, guess, or replace a mathematical symbol; the copied PDF and rendered page remain authoritative, and any affected transcription still requires visual verification. The symbols themselves are often real ones, such as a minus sign or ε in an older math font, so the sentence in `manuscript.md` reads as if they were never printed. `unreadable_glyphs` in the page record therefore keeps every affected line with a box (□) where each symbol stood, its block, and the symbol its font suggests when the font is known. That suggestion is a hint, not a reading: confirm it on the render. Read that record or the render before calling notation undefined or a formula wrong.
 
-The canonical page transcription preserves Poppler's logical block order. It
-does not impose a global top-to-bottom/left-to-right sort, because that
-interleaves lines from two-column papers. Geometry-sensitive table and figure
-operations sort locally for their own purpose without changing reading order.
+The canonical page transcription keeps Poppler's block order. It does not
+impose a global top-to-bottom/left-to-right sort, because that interleaves
+lines from two-column papers. Poppler itself interleaves them when the lines
+are widely spaced; the ingester then puts the left column before the right one.
+It moves nothing in a one-column paper, or directly above or below the caption
+of a table that spans both columns, where two columns of text can be the cells
+of a table. When the order of such a page may still be wrong, the page record
+usually carries a warning: read that page from its render. Columns that stand
+very close together can be mixed without a warning, so read a passage that makes
+no sense from the render as well. A wide table without a
+caption can pass for two columns of text, so read its rows from the render too.
+Geometry-sensitive table and figure operations sort locally for their own
+purpose without changing reading order.
 
 ## Tables
 
@@ -180,6 +196,18 @@ brackets and braces (U+F8E5 to U+F8FE) are drawn correctly and are not counted.
 Symbols that Poppler drops from the text layer count toward that fifth, but a few
 of them do not start OCR; they are recorded in `unreadable_glyphs`. All of these
 require render verification even when OCR appears cleaner.
+
+Three page warnings are typical of Chinese, Japanese, and Korean PDFs:
+
+- The fonts do not say which characters they print. The text layer is nonsense,
+  so it is not used, and the page is read by OCR or marked as `bounded`.
+- The page is printed in a script that the OCR language cannot read. The OCR text
+  is not used. Run the ingestion again with the language that the warning names.
+- Characters are missing because Poppler has no data for a font. This is common
+  with Japanese LaTeX papers, even when the font is embedded. The characters are
+  absent from the page render too, so neither OCR nor a look at the render finds
+  them. Install `poppler-data` and run the ingestion again. If most pages are
+  affected, the ingestion stops.
 
 Margin line numbers, as in a manuscript under submission, are left out of
 `manuscript.md` so that sentences read through. Each page record lists them in

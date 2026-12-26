@@ -15,6 +15,16 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import (  # noqa: E402
+    EAST_ASIAN,
+    HANGUL,
+    is_east_asian,
+    one_width,
+    place_in_english,
+    running_text,
+    whole_phrase,
+    word_count,
+)
 from safe_io import (  # noqa: E402
     canonical_portable_path,
     require_valid_pdf_bytes,
@@ -23,7 +33,7 @@ from safe_io import (  # noqa: E402
     strict_json_load,
     strict_json_loads,
 )
-from query_source import SourceQuery, location_key  # noqa: E402
+from query_source import LANGUAGE_NOTE, SourceQuery, location_key  # noqa: E402
 from skill_version import keeps_earlier_wording  # noqa: E402
 from trust_spine import pdf_sources, validate_trust_spine  # noqa: E402
 from generate_verification import render as render_verification  # noqa: E402
@@ -356,7 +366,7 @@ def normalized_figure_identity(value: Any) -> str:
     """Normalize a declared visual cue without assuming numbered figures."""
     if not isinstance(value, str):
         return ""
-    normalized = unicodedata.normalize("NFC", value).casefold()
+    normalized = unicodedata.normalize("NFC", place_in_english(value)).casefold()
     normalized = re.sub(r"\s+", " ", normalized).strip()
     return re.sub(r"^(?:appendix\s+)?fig(?:ure)?\.?\s+", "", normalized)
 
@@ -367,17 +377,14 @@ def identity_key_matches(key: Any, text: Any) -> bool:
     normalized_text = normalized_figure_identity(text)
     if not normalized_key or not normalized_text:
         return False
-    return bool(re.search(
-        rf"(?<!\w){re.escape(normalized_key)}(?!\w)",
-        normalized_text,
-    ))
+    return bool(re.search(whole_phrase(normalized_key), normalized_text))
 
 
 def explicit_figure_identifier(value: Any) -> str | None:
     """Extract an explicit Figure/Fig. identifier when the label supplies one."""
     if not isinstance(value, str):
         return None
-    normalized = unicodedata.normalize("NFC", value).casefold().strip()
+    normalized = unicodedata.normalize("NFC", place_in_english(value)).casefold().strip()
     match = re.match(
         r"^(?:appendix\s+)?fig(?:ure)?\.?\s+([^\s:;,()]+)",
         normalized,
@@ -389,7 +396,7 @@ def normalized_table_identity(value: Any) -> str:
     """Normalize a declared table cue without assuming numbered exhibits."""
     if not isinstance(value, str):
         return ""
-    normalized = unicodedata.normalize("NFC", value).casefold()
+    normalized = unicodedata.normalize("NFC", place_in_english(value)).casefold()
     normalized = re.sub(r"\s+", " ", normalized).strip()
     return re.sub(r"^(?:appendix\s+)?table\.?\s+", "", normalized)
 
@@ -400,17 +407,14 @@ def table_identity_key_matches(key: Any, text: Any) -> bool:
     normalized_text = normalized_table_identity(text)
     if not normalized_key or not normalized_text:
         return False
-    return bool(re.search(
-        rf"(?<!\w){re.escape(normalized_key)}(?!\w)",
-        normalized_text,
-    ))
+    return bool(re.search(whole_phrase(normalized_key), normalized_text))
 
 
 def explicit_table_identifier(value: Any) -> str | None:
     """Extract an explicit Table identifier when the label supplies one."""
     if not isinstance(value, str):
         return None
-    normalized = unicodedata.normalize("NFC", value).casefold().strip()
+    normalized = unicodedata.normalize("NFC", place_in_english(value)).casefold().strip()
     match = re.match(r"^(?:appendix\s+)?table\.?\s+([^\s:;,()]+)", normalized)
     return match.group(1).rstrip(".") if match else None
 
@@ -535,7 +539,7 @@ def load_exhibit_source_bindings(
 def normalized_exhibit_label(kind: str, label: Any) -> str:
     if not isinstance(label, str):
         return ""
-    value = re.sub(r"\s+", " ", label).strip().lower()
+    value = re.sub(r"\s+", " ", place_in_english(label)).strip().lower()
     if kind == "table":
         return re.sub(r"^(appendix\s+)?table\s+", "", value)
     if kind == "figure":
@@ -555,10 +559,11 @@ _EXHIBIT_LABEL = {
 
 
 def exhibit_identity(kind: str, label: Any) -> tuple[bool, str, str] | None:
-    """Read "Appendix Table 2, Panel B" as (in the appendix, "2", "b")."""
+    """Read "Appendix Table 2, Panel B" as (in the appendix, "2", "b"). "附表2" is an appendix table too."""
     if not isinstance(label, str):
         return None
-    match = _EXHIBIT_LABEL[kind].match(" ".join(label.translate(_QUOTE_FOLD).casefold().split()))
+    label = place_in_english(label).translate(_QUOTE_FOLD).casefold()
+    match = _EXHIBIT_LABEL[kind].match(" ".join(label.split()))
     if not match:
         return None
     number = re.sub(r"^([a-z]+)[.-]", r"\1", match["number"])
@@ -667,7 +672,10 @@ def load_json(path: Path, errors: list[str]) -> Any:
     return None
 
 
-_MARKDOWN_ATX_HEADING = re.compile(r"^[ \t]{0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
+# Chinese, Japanese, and Korean authors often leave out the space after "##".
+_MARKDOWN_ATX_HEADING = re.compile(
+    rf"^[ \t]{{0,3}}(#{{1,6}})(?:(?:[ \t]+|(?=[{EAST_ASIAN}]))(.*)|[ \t]*)$"
+)
 _MARKDOWN_SETEXT = re.compile(r"^[ \t]*(=+|-+)[ \t]*$")
 _LATEX_HEADING = re.compile(
     r"\\(?P<kind>part|chapter|section|subsection|subsubsection|paragraph|subparagraph)"
@@ -2072,7 +2080,7 @@ def validate_absence_probes(
         if not rows and probe is None:
             continue
         finding_id = finding.get("id")
-        if any(len(str(row.get("scope_checked") or "").split()) < 2 for row in rows):
+        if any(word_count(str(row.get("scope_checked") or "")) < 2 for row in rows):
             errors.append(
                 f"finding {finding_id} says the paper leaves something out; scope_checked must name "
                 "the sections, notes, exhibits, and appendix parts read"
@@ -2098,6 +2106,11 @@ def validate_absence_probes(
         try:
             source_query = source_query or SourceQuery(review_dir)
             groups, _unsearched = source_query.absence_hits(terms)
+            if source_query.terms_in_another_language(terms):
+                errors.append(
+                    f"finding {finding_id} says the paper leaves something out, but its search cannot show that. "
+                    + LANGUAGE_NOTE
+                )
         except (OSError, UnicodeError, ValueError) as exc:
             errors.append(f"finding {finding_id} absence search could not run: {exc}")
             continue
@@ -2389,15 +2402,16 @@ def near_duplicate_sentence_pair(value: str) -> tuple[int, int] | None:
 
 
 def normalize_quote(value: str) -> str:
-    value = unicodedata.normalize("NFKC", drop_pdf_markers(value)).translate(_QUOTE_FOLD)
+    # The line ends go first, because NFKC turns "，" into ",".
+    value = running_text(unicodedata.normalize("NFC", drop_pdf_markers(value)))
+    value = unicodedata.normalize("NFKC", value).translate(_QUOTE_FOLD)
     return " ".join(value.lower().split())
 
 
 def normalize_source_transcription(value: str) -> str:
     """Normalize source prose without compatibility-folding mathematical glyphs."""
 
-    value = unicodedata.normalize("NFC", drop_pdf_markers(value)).translate(_QUOTE_FOLD)
-    return " ".join(value.split())
+    return one_width(running_text(unicodedata.normalize("NFC", drop_pdf_markers(value)))).translate(_QUOTE_FOLD)
 
 
 def same_transcription(content: str, canonical: str) -> bool:
@@ -2412,15 +2426,19 @@ def same_transcription(content: str, canonical: str) -> bool:
 def term_occurs(term: str, content: str) -> bool:
     """Whether a term or symbol occurs in a passage of the source.
 
-    A term may start a sentence or be split at the end of a line. Symbols and
-    abbreviations keep their case.
+    A term may start a sentence or be split at the end of a line, in Korean
+    without a hyphen. Symbols and abbreviations keep their case.
     """
     wanted = normalize_source_transcription(term)
     plain = drop_pdf_markers(content)
     split_word = r"(?<=[^\W\d_])([-\u00ad\u2010])[ \t]*\n\s*(?=[^\W\d_])"
+    split_korean = rf"(?<=[{HANGUL}])[ \t]*\n\s*(?=[{HANGUL}])"
     readings = [
         normalize_source_transcription(text)
-        for text in (plain, re.sub(split_word, r"\1", plain), re.sub(split_word, "", plain))
+        for text in (
+            plain, re.sub(split_word, r"\1", plain), re.sub(split_word, "", plain),
+            re.sub(split_korean, "", plain),
+        )
     ]
     if re.search(r"[^\W\d_]{4}", wanted):
         wanted, readings = wanted.casefold(), [text.casefold() for text in readings]
@@ -2797,8 +2815,8 @@ def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool
     finding has nothing to agree or disagree with there. A field is compared
     only when the anchor locator states it.
     """
-    stated = " ".join(str(value).split())
-    anchor = " ".join(anchor_locator.split())
+    stated = " ".join(place_in_english(str(value)).split())
+    anchor = " ".join(place_in_english(anchor_locator).split())
     if field != "section":
         numbers = _locator_numbers(field, anchor)
         prefix = _LOCATOR_WORDS[field]
@@ -2814,7 +2832,12 @@ def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool
             )
             for number in given for found in numbers
         )
-    if re.search(r"[A-Za-z]{3}", stated) and stated.casefold() in anchor.casefold():
+    if all(re.search("[章장]", place) for place in (str(value), anchor_locator)):
+        # "第二章第二节" and "第三章第二节" have only the number inside the chapter in common.
+        stated, anchor = (re.sub(r"(section \w+\.(\w+)), section \2\b", r"\1", text) for text in (stated, anchor))
+    if re.search(rf"[A-Za-z]{{3}}|[{EAST_ASIAN}]{{2}}", stated) and re.search(
+        re.escape(stated.casefold()) + r"(?!\d)", anchor.casefold(),  # "Section 1" is not in "Section 11".
+    ):
         return False
     found = _locator_sections(anchor)
     given = _locator_sections(stated) or _locator_sections(f"Section {stated}")
@@ -3003,13 +3026,15 @@ def validate_source_evidence_refs(
 
 
 def needs_no_terminology_row(symbol: str) -> bool:
-    """Whether a PDF symbol is an operator, accent or digit, which no paper defines.
+    """Whether a PDF symbol is an operator, accent, digit or ordinary writing, which no paper defines.
 
     U+2206 stays in the inventory although Unicode calls it an operator: papers
     use it for a first difference, a change or a set, and say which.
     """
     if len(symbol) != 1 or symbol == "\u2206":
         return False
+    if is_east_asian(symbol):  # Such as the long-vowel mark of "データ".
+        return True
     return unicodedata.category(symbol) in {"Sm", "Sk", "Nd", "No"} or symbol in "\u02c6\u02c7"
 
 

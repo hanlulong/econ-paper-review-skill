@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -120,6 +121,27 @@ class AbsenceProbeTests(unittest.TestCase):
             target = self.review(temporary)
             self.set_probe(target, {"terms": ["survey", "questionnaire"]})
             self.assertEqual(self.complaints(target), [])
+
+    def test_a_chinese_paper_is_searched_in_chinese(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.review(temporary)
+            paper = target / "synthetic-paper.md"
+            text = "# 边界情形\n\n参与人选择行动。两种行动的收益相等时，均衡行动仍是唯一的。\n"
+            paper.write_text(text, encoding="utf-8")
+            manifest = load(target / "evidence" / "source-manifest.json")
+            manifest["sources"][0]["sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            save(target / "evidence" / "source-manifest.json", manifest)
+            for terms, scope, expected in (
+                (["tie", "indifferent"], "全文，含附录", "Search for the words that the paper itself uses"),
+                (["收益相等", "无差异"], "全文，含附录", "两种行动的收益相等时"),
+                (["无差异", "同分"], "全文", "scope_checked must name"),
+                (["无差异", "同分"], "全文，含附录", ""),
+            ):
+                with self.subTest(terms=terms, scope=scope):
+                    self.set_probe(target, {"terms": terms}, scope=scope)
+                    errors = [error for error in self.complaints(target) if COMPLAINT in error]
+                    self.assertEqual(len(errors), int(bool(expected)), errors)
+                    self.assertIn(expected, "".join(errors))
 
     def test_malformed_probe_is_reported_and_does_not_crash(self) -> None:
         for probe in ({"terms": 3}, {"terms": ["theta", 4], "explained": "none"}, {"image_checks": 1}):

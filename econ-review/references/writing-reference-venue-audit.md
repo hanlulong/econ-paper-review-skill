@@ -4,7 +4,7 @@ Use this protocol in every full review. Activate journal fit only when the user 
 
 ## 1. Language mechanics pass
 
-Read the complete manuscript sentence by sentence and separately check:
+For a paper that is not in English, change this list as [other-languages.md](other-languages.md#5-the-writing-pass) says. Read the complete manuscript sentence by sentence and separately check:
 
 - grammar and syntax;
 - article usage (`a`, `an`, `the`, and zero article);

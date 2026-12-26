@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import one_width  # noqa: E402
 from safe_io import atomic_write_bytes, strict_json_load  # noqa: E402
 
 
@@ -44,7 +45,7 @@ class Range(NamedTuple):
 
 
 def decimal(value: Any, label: str) -> Decimal:
-    text = str(value).strip().replace("\u2212", "-").replace("\u2013", "-")
+    text = one_width(str(value)).strip().replace("\u2212", "-").replace("\u2013", "-")
     if re.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?", text):
         text = text.replace(",", "")
     try:
@@ -464,7 +465,7 @@ def recompute(check: dict[str, Any]) -> dict[str, Any]:
 
         reported_raw = check.get("reported")
         below = (
-            re.fullmatch(r"\s*(?:p\s*)?<\s*(\S+)\s*", reported_raw, re.IGNORECASE)
+            re.fullmatch(r"\s*(?:p\s*)?<\s*(\S+)\s*", one_width(reported_raw), re.IGNORECASE)
             if isinstance(reported_raw, str) else None
         )
         if below:

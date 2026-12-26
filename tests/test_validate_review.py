@@ -3827,6 +3827,43 @@ class ValidateReviewTests(unittest.TestCase):
         self.assertEqual(found("table", "Summary statistics", "Summary statistics", *tables), ["Summary statistics"])
         self.assertEqual(found("figure", "Event study", "Event study: leads"), ["Event study: leads"])
 
+    def test_east_asian_exhibit_labels_match_in_any_wording(self) -> None:
+        def found(kind: str, label: str, *labels: str) -> list[str]:
+            rows = [{"label": item} for item in labels]
+            return [row["label"] for row in MODULE.matching_exhibit_rows(kind, label, rows, current=True)]
+
+        tables = ("表1：描述性统计", "表１０ 稳健性检验", "附表1 变量定义", "附表A1 平衡性检验", "〈표 Ⅳ-1〉 회귀 결과")
+        for label, row in (
+            ("Table 1", 0), ("表1", 0), ("表 1，第2列", 0), ("<표 1>", 0), ("第1表", 0), ("Table 10", 1), ("附表1", 2),
+            ("Appendix Table 1", 2), ("附表A1", 3), ("Table A1", 3), ("<부표 1>", 2), ("표 Ⅳ-1, 3열", 4), ("表2", None),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual(found("table", label, *tables), [] if row is None else [tables[row]])
+        figures = ("図 2 推定結果", "[그림 3] 추이", "图1(b) 平行趋势检验")
+        for label, row in (("Figure 2", 0), ("图2", 0), ("그림 3", 1), ("图1b", 2), ("Figure 1(a)", None)):
+            with self.subTest(label=label):
+                self.assertEqual(found("figure", label, *figures), [] if row is None else [figures[row]])
+
+    def test_east_asian_exhibit_identity_cues(self) -> None:
+        for key, text, expected in (
+            ("Table 1", "表1的标准误", True), ("表1", "Table 1", True), ("Table 1", "表10的标准误", False), ("描述性统计", "表1描述性统计", True),
+        ):
+            self.assertEqual(MODULE.table_identity_key_matches(key, text), expected, (key, text))
+        for key, text, expected in (("图2", "Figure 2", True), ("그림 2", "[그림 2]의 추이", True), ("图2", "图22", False)):
+            self.assertEqual(MODULE.identity_key_matches(key, text), expected, (key, text))
+        self.assertEqual(MODULE.explicit_table_identifier("附表A1：变量定义"), "a1")
+        self.assertEqual(MODULE.explicit_figure_identifier("第2図 推定結果"), "2")
+        self.assertEqual(MODULE.normalized_exhibit_label("table", "表１"), "1")
+
+    def test_ordinary_east_asian_writing_is_no_symbol(self) -> None:
+        for character, expected in (("ー", True), ("々", True), ("率", True), ("＋", True), ("∆", False), ("θ", False), ("β", False)):
+            self.assertEqual(MODULE.needs_no_terminology_row(character), expected, character)
+
+    def test_headings_without_a_space_are_in_the_outline(self) -> None:
+        text = "#标题\n\n正文。\n\n##二、数据\n\n#1 is not a heading\n"
+        rows = MODULE.discover_source_outline("SRC-01", text, "text/markdown", "paper.md")
+        self.assertEqual([row["locator"].split(": ", 1)[1] for row in rows], ["标题", "二、数据"])
+
     def test_detailed_comment_boilerplate_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "review"

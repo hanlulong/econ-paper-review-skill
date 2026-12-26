@@ -462,21 +462,23 @@ class PreflightCommandTests(PreflightTestCase):
     def test_preflight_names_characters_that_the_pdf_cannot_print(self) -> None:
         target = self.draft()
         self.edit(target, "findings.json", lambda ledger: ledger["findings"][0].update(
-            why_it_matters="The ranking by 户 fails at equality."))
+            why_it_matters="The ranking by ㊙ fails at equality."))
         for options in (["--preflight"], []):  # Finalizing without a preflight prints them too.
             with self.subTest(options=options):
                 code, output, _problems = self.run_command(target, *options)
                 self.assertEqual(code, 0)
                 self.assertEqual(
-                    len(re.findall(r"note: report\.md: .*户 \(U\+6237, first in LOGIC-01\)", output)), 1, output,
+                    len(re.findall(r"note: report\.md, LOGIC-01: .*㊙ \(U\+3299\)", output)), 1, output,
                 )
 
-    def test_a_character_missing_from_the_cover_is_named(self) -> None:
+    def test_a_letter_that_the_pdf_cannot_print_stops_the_review(self) -> None:
         target = self.draft()
-        self.edit(target, "run.json", lambda run: run.update(paper_title="Migration and the 户口 System"))
-        code, output, _problems = self.run_command(target, "--preflight")
-        self.assertEqual(code, 0)
-        self.assertRegex(output, r"note: cover page \(run\.json\.paper_title\): .*户 \(U\+6237")
+        self.edit(target, "run.json", lambda run: run.update(paper_title="Migration and the กข System"))
+        self.edit(target, "findings.json", lambda ledger: ledger["findings"][0].update(
+            why_it_matters="The ranking by ก fails at equality."))
+        errors = self.preflight(target)
+        self.assertRegex(errors[0], r"^cover page \(run\.json\.paper_title\): .*ก \(U\+0E01\), ข")
+        self.assertRegex(errors[1], r"^report\.md, LOGIC-01: .*ก \(U\+0E01\); quote a passage without it")
 
     def test_a_file_that_is_not_printed_stops_nothing(self) -> None:
         target = self.draft()
@@ -576,6 +578,17 @@ class PreflightCommandTests(PreflightTestCase):
         (target / "finalization.json").unlink()
         self.assertEqual(self.run_command(target, "--preflight")[2], first)
         self.assertIn("absence_probe", self.run_command(target)[2])
+
+    def test_the_check_of_an_older_pdf_says_how_to_make_a_new_one(self) -> None:
+        target = self.draft()
+        FINALIZER.finalize(target, renderer="reportlab")
+        with (target / "paper-review.pdf").open("ab") as handle:
+            handle.write(b"% made with an older report template\n")
+        code, _output, errors = self.run_command(target, "--check")
+        self.assertEqual(code, 1)
+        self.assertIn("Run finalize_review.py on this folder again, without --check, to make a new PDF", errors)
+        self.assertEqual(self.run_command(target)[0], 0)
+        self.assertEqual(self.run_command(target, "--check")[0], 0)
 
 
 class FailingStateTests(PreflightTestCase):
@@ -868,6 +881,29 @@ class FailingStateTests(PreflightTestCase):
                 self.assertEqual(len(notes), int(noted), notes)
                 if noted:
                     self.assertIn("LOGIC-01 and WRT-01", notes[0])
+
+    def test_a_chinese_paper_title_is_accepted(self) -> None:
+        run, ledger = read(FIXTURE / "run.json"), read(FIXTURE / "findings.json")
+        for title, accepted in (("数字金融与企业创新", True), ("환율 변동과 수출", True), ("金融", False)):
+            errors = FINALIZER.readiness_errors(FIXTURE, {**run, "paper_title": title}, ledger)
+            self.assertEqual(not any("clean run.json.paper_title" in error for error in errors), accepted, errors)
+
+    def test_replacement_notes_read_a_chinese_paper(self) -> None:
+        def notes(before: str, after: str, quote: str = "", correction: str = "") -> list[str]:
+            return FINALIZER.replacement_notes(
+                [{"id": "LOGIC-01", "fix": {"patch": {"before": before, "after": after}}}],
+                {"mechanics": [{"finding_ids": ["WRT-01"], "occurrences": [{"quote": quote, "correction": correction}]}]},
+            )
+
+        passage = "对于任意参数取值，均衡行动都是唯一的。"
+        self.assertEqual(notes(passage, "Unique away from the boundary."), [
+            f"LOGIC-01: the replacement for '{passage}' is in English; write it in the language of the paper",
+        ])
+        for before, after in ((passage, "内部均衡唯一。"), (passage, "GDP"), ("The 户口 system matters.", "The system matters.")):
+            self.assertEqual(notes(before, after), [], (before, after))
+        two_texts = notes(passage, "均衡行动可能不唯一。", "均衡行动都是\n唯一的", "均衡行动皆唯一")
+        self.assertEqual(len(two_texts), 1, two_texts)
+        self.assertIn("LOGIC-01 and WRT-01: the review offers two different texts", two_texts[0])
 
     def test_preflight_notes_a_closing_sentence_that_becomes_a_refrain(self) -> None:
         target = self.draft()

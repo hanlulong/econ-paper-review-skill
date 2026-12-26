@@ -23,7 +23,7 @@ installed release.
   `xcode-select --install` first.
 - Python 3.10 or newer with working `venv` and pip bootstrapping support. The
   built-in `python3` on macOS is 3.9 and is too old.
-- Network access to a Python package index, and about 90 MB of disk space
+- Network access to a Python package index, and about 100 MB of disk space
   (measured on macOS). Most of it is a private Python environment.
 - Permission to write to your user folders, outside the paper's project: the
   client's skills folder and Econ Review's own support folder. An agent that
@@ -394,11 +394,14 @@ rendering are separate capabilities.
   serves only release-manifest files on `127.0.0.1`, ships no manuscript or
   review bundle, and opens at `http://127.0.0.1:48127/`. Node.js and npm are not
   required unless modifying the viewer.
-- PDF ingestion requires Poppler commands on `PATH`. Missing Poppler does not
-  invalidate a completed skill, runtime, or Review Desk installation.
+- PDF ingestion requires Poppler commands on `PATH`. A scanned paper also needs
+  Tesseract and its data for the paper's language. Without them, a completed
+  skill, runtime, or Review Desk installation is still valid.
 - A compatible LuaLaTeX or Tectonic installation is used when it passes a health
-  compile. Otherwise Econ Review uses its maintained ReportLab renderer. Setup
-  never installs or alters TeX, Pandoc, Tesseract, or optional PDF backends.
+  compile. Otherwise Econ Review uses its maintained ReportLab renderer, as it
+  does when TeX lacks a package or font that the report needs; a note then says
+  what is missing. Setup never installs or alters TeX, Pandoc, Tesseract, or
+  optional PDF backends.
 
 On Windows, `review-desk.cmd` is bound to the managed Python interpreter. The
 launcher reuses a matching local server and reports port conflicts instead of

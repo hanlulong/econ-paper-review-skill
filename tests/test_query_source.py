@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -242,6 +243,78 @@ class QuerySourceTests(unittest.TestCase):
             ):
                 with self.subTest(phrase=phrase):
                     self.assertEqual(self.search(root, phrase)["results"], [])
+
+    def test_absence_search_reads_east_asian_text_as_a_reader_does(self) -> None:
+        lines = "标准误聚\n类到省份。\n\n<!-- PDF page 2 -->\n\n采用双重\n差分"
+        page = (
+            "本文检验平行\n\n<!-- SRC-01-PDF-B0002; page=2; kind=header_footer -->\n\n本刊经济研究\n\n"
+            "<!-- SRC-01-PDF-B0003; page=2 -->\n\n趋势假设。"
+        )
+        cases = (
+            # A sentence runs on below the running head of the next page.
+            ("平行趋势", page, 1),
+            # A word of two characters stands inside a sentence without spaces.
+            ("聚类", "其中标准误聚类到省份层面", 1), ("雇用", "若年雇用者数", 1), ("고용", "청년 고용은 감소", 1),
+            ("聚类", lines, 1), ("双重差分", lines, 1), ("省份采用", lines, 0), ("하나이다", "가운데 하나이\n다", 1),
+            ("聚类", "采用DID聚类标准误", 1),
+            # An abbreviation may touch a Chinese character, but no other letter.
+            ("DID模型", "构建DID 模型", 1), ("DID", "构建DID模型", 1), ("SE", "BASELINE", 0), ("DiD", "DiDs模型", 0),
+            ("ＳＥ", "BASELINE", 0), ("SE", "括号内为ＳＥ值", 1),
+            # Typesetting adds a space beside a number, and authors differ on it.
+            ("表1", "如表 1 所示", 1), ("表 1", "如表1所示", 1), ("청년 고용", "청년고용은", 1),
+            ("표준오차", "강건한 표준 오차를", 1), ("구조 VAR", "구조VAR 모형", 1), ("고용", "비교하고 용이하게", 0),
+            ("3215家", "包含３２１５家企业", 1), ("３２１５家", "包含3215家企业", 1), ("第(3)列", "第（3）列显示", 1), ("平行趋势", "其中标准误聚类到省份层面", 0),
+            # Some PDF files store a Korean letter or a voiced kana in parts, or kana in half width.
+            ("평행 추세", unicodedata.normalize("NFD", "평행 추세를 가정한다"), 1), ("データ", unicodedata.normalize("NFD", "このデータは"), 1),
+            (unicodedata.normalize("NFD", "추세"), "평행 추세를", 1), ("データ", "ﾊﾟﾈﾙﾃﾞｰﾀの分析", 1), ("위약", unicodedata.normalize("NFD", "평행 추세를"), 0),
+        )
+        for term, text, expected in cases:
+            with self.subTest(term=term, text=text), tempfile.TemporaryDirectory() as temporary:
+                root = self.make_text_review(temporary, {"paper.txt": ("manuscript", text)})
+                groups, _unsearched = MODULE.SourceQuery(root).absence_hits([term])
+                self.assertEqual(sum(group["mentions"] for group in groups), expected)
+        # The example shows the passage without the line ends of the page.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_text_review(temporary, {"paper.txt": ("manuscript", lines)})
+            groups, _unsearched = MODULE.SourceQuery(root).absence_hits(["聚类", "省份"])
+            self.assertEqual(groups[0]["examples"], ["标准误聚类到省份。采用双重差分"])
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_text_review(temporary, {"paper.txt": ("manuscript", "The reform of the\n户口 system\nin China.")})
+            groups, _unsearched = MODULE.SourceQuery(root).absence_hits(["system"])
+            self.assertEqual(groups[0]["examples"], ["The reform of the 户口 system in China."])
+
+    def test_search_returns_the_characters_of_the_source(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_text_review(temporary, {"paper.txt": ("manuscript", "包含３２１５家企业")})
+            result = self.search(root, "3215家")["results"][0]
+            self.assertEqual(result["content"], "３２１５家")
+            self.assertFalse(result["verification"]["literal_match_in_authenticated_source"])
+            self.assertEqual(self.search(root, "3215家", exact=True)["results"], [])
+
+    def test_absence_search_asks_for_terms_in_the_language_of_the_paper(self) -> None:
+        chinese, korean = "采用双重差分法，标准误聚类到省份。", "환율이 수출에 미치는 영향을 분석한다."
+        for text, terms, expected in (
+            (chinese, ["parallel trend", "DID"], True), (korean, ["pre-trend"], True),
+            (chinese, ["DID", "平行趋势"], False), (chinese, ["DID", "θ"], False), (chinese, ["ＤＩＤ"], True),
+            ("We study the 户口 system in China.", ["pre-trend"], False),
+        ):
+            with self.subTest(text=text, terms=terms), tempfile.TemporaryDirectory() as temporary:
+                # The language of another source does not count.
+                root = self.make_text_review(temporary, {
+                    "paper.txt": ("manuscript", text), "notes.txt": ("supplement", "Survey questions in English. " * 9),
+                })
+                note = MODULE.SourceQuery(root).query_absence(terms, offset=0, limit=5).get("note")
+                self.assertEqual(note == MODULE.LANGUAGE_NOTE, expected)
+
+    def test_a_decomposed_file_name_is_explained(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_text_review(temporary, {unicodedata.normalize("NFD", "논문.txt"): ("manuscript", "본문")})
+            with self.assertRaisesRegex(ValueError, "Name the file '논문.txt'"):
+                self.search(root, "본문")
+
+    def test_headings_without_a_space_name_the_place(self) -> None:
+        text = "#标题\n\n##　一、引言\n\n## 二、数据\n\n#1 is not a heading\n"
+        self.assertEqual([title for _start, title in MODULE._headings("paper.md", text)], ["标题", "一、引言", "二、数据"])
 
     def test_zero_hits_warn_that_absence_is_not_shown(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

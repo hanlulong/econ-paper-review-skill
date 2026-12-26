@@ -12,32 +12,64 @@
 \fi
 \usepackage{fontspec}
 \usepackage{unicode-math}
-\IfFontExistsTF{Libertinus Serif}{
-  \setmainfont{Libertinus Serif}[Ligatures=TeX,Numbers=OldStyle]
-}{
-  \setmainfont{TeX Gyre Pagella}[Ligatures=TeX,Numbers=OldStyle]
-}
-\IfFontExistsTF{Libertinus Sans}{
-  \setsansfont{Libertinus Sans}[
-    Ligatures=TeX,
-    Scale=MatchLowercase,
-    BoldItalicFont={Libertinus Sans Italic}
-  ]
-}{
-  \setsansfont{TeX Gyre Heros}[Ligatures=TeX,Scale=MatchLowercase]
-}
-\IfFontExistsTF{Libertinus Mono}{
-  \setmonofont{Libertinus Mono}[Scale=MatchLowercase]
-}{
-  \setmonofont{Latin Modern Mono}[Scale=MatchLowercase]
-}
-\IfFontExistsTF{Libertinus Math}{
-  \setmathfont{Libertinus Math}
-}{
-  \setmathfont{TeX Gyre Pagella Math}
-}
+\ifLuaTeX
+  \IfFontExistsTF{Libertinus Serif}{
+    \setmainfont{Libertinus Serif}[Ligatures=TeX,Numbers=OldStyle]
+  }{
+    \setmainfont{TeX Gyre Pagella}[Ligatures=TeX,Numbers=OldStyle]
+  }
+  \IfFontExistsTF{Libertinus Sans}{
+    \setsansfont{Libertinus Sans}[
+      Ligatures=TeX,
+      Scale=MatchLowercase,
+      BoldItalicFont={Libertinus Sans Italic}
+    ]
+  }{
+    \setsansfont{TeX Gyre Heros}[Ligatures=TeX,Scale=MatchLowercase]
+  }
+  \IfFontExistsTF{Libertinus Mono}{
+    \setmonofont{Libertinus Mono}[Scale=MatchLowercase]
+  }{
+    \setmonofont{Latin Modern Mono}[Scale=MatchLowercase]
+  }
+  \IfFontExistsTF{Libertinus Math}{
+    \setmathfont{Libertinus Math}
+  }{
+    \setmathfont{TeX Gyre Pagella Math}
+  }
+\else
+  % XeTeX, which Tectonic uses, finds a TeX font by its file name only.
+  \IfFontExistsTF{LibertinusSerif-Regular.otf}{
+    \setmainfont{LibertinusSerif}[
+      Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic,
+      Ligatures=TeX,Numbers=OldStyle
+    ]
+    \setsansfont{LibertinusSans}[
+      Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-Italic,
+      Ligatures=TeX,Scale=MatchLowercase
+    ]
+    \setmonofont{LibertinusMono-Regular.otf}[Scale=MatchLowercase]
+    \setmathfont{LibertinusMath-Regular.otf}
+  }{
+    \setmainfont{texgyrepagella}[
+      Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic,
+      Ligatures=TeX,Numbers=OldStyle
+    ]
+    \setsansfont{texgyreheros}[
+      Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic,
+      Ligatures=TeX,Scale=MatchLowercase
+    ]
+    \setmonofont{lmmono10-regular.otf}[Scale=MatchLowercase]
+    \setmathfont{texgyrepagella-math.otf}
+  }
+\fi
 
-\usepackage[final,protrusion=true,expansion=true,tracking=true]{microtype}
+\ifLuaTeX
+  \usepackage[final,protrusion=true,expansion=true,tracking=true]{microtype}
+\else
+  % XeTeX can neither expand nor track text, and microtype stops if asked to.
+  \usepackage[final,protrusion=true]{microtype}
+\fi
 \usepackage{xcolor}
 \definecolor{ReviewInk}{HTML}{172033}
 \definecolor{ReviewMuted}{HTML}{657084}

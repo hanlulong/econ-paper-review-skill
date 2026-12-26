@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import has_east_asian  # noqa: E402
 from safe_io import safe_read_bytes, strict_json_loads  # noqa: E402
 from validate_review import discover_source_outline  # noqa: E402
 
@@ -56,8 +57,9 @@ def math_dominated_heading(item: dict[str, Any]) -> bool:
         return False
     label = label.strip()
     tokens = re.findall(r"[^\W\d_]+", label, flags=re.UNICODE)
-    long_words = [token for token in tokens if len(token) >= 3]
-    variable_tokens = [token for token in tokens if len(token) <= 2]
+    # A Chinese, Japanese, or Korean word is often only two characters long.
+    long_words = [token for token in tokens if len(token) >= 3 or has_east_asian(token)]
+    variable_tokens = [token for token in tokens if token not in long_words]
     mathematical = sum(
         1
         for character in label

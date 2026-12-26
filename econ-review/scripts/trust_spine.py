@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 from pdf_ingestion import verify_package
 from round_reconciliation import set_aside_comments
+from east_asian import place_in_english, running_text
 from source_text import matches_source_text, same_passage
 from safe_io import (
     canonical_portable_path,
@@ -1834,6 +1835,8 @@ def _normalized(value: str, mode: str) -> str:
     if mode == "unicode_nfc":
         return unicodedata.normalize("NFC", value)
     if mode == "unicode_nfkc_whitespace":
+        # The line ends go first, because NFKC turns "，" into ",".
+        value = running_text(unicodedata.normalize("NFC", value))
         return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", value)).strip()
     return value
 
@@ -1849,7 +1852,7 @@ def _anchor_page(anchor: dict[str, Any]) -> int | None:
     locator = anchor.get("locator")
     if not isinstance(locator, str):
         return None
-    match = re.search(r"(?i)\b(?:pdf\s+)?p(?:age)?\.?\s*(\d+)\b", locator)
+    match = re.search(r"(?i)\b(?:pdf\s+)?p(?:age)?\.?\s*(\d+)\b", place_in_english(locator))
     return int(match.group(1)) if match else None
 
 

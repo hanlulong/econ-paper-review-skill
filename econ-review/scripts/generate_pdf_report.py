@@ -14,6 +14,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from datetime import date
+from itertools import groupby
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -25,7 +26,12 @@ from safe_io import (  # noqa: E402
     strict_json_load,
 )
 import generate_reports  # noqa: E402
+from east_asian import (  # noqa: E402
+    has_east_asian, is_right_to_left, join_lines, may_break, missing_characters, printable_form,
+    title_problem,
+)
 from latex_pdf_renderer import (  # noqa: E402
+    LatexInstallError,
     LatexRenderError,
     RenderProfile,
     ReviewDocument,
@@ -33,6 +39,7 @@ from latex_pdf_renderer import (  # noqa: E402
     comment_opening,
     document_sections,
     inline_tokens,
+    ordinary_letters,
     render_review_pdf,
     select_healthy_renderer,
 )
@@ -47,6 +54,7 @@ try:
     from reportlab.lib.units import inch
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.pdfgen.textobject import PDFTextObject
     from reportlab.platypus import (
         BaseDocTemplate,
         CondPageBreak,
@@ -56,14 +64,16 @@ try:
         ListItem,
         PageBreak,
         PageTemplate,
-        Paragraph,
         Preformatted,
         Spacer,
         Table,
         TableStyle,
     )
-    from reportlab.platypus.tableofcontents import TableOfContents
+    from reportlab.platypus import tableofcontents
     from reportlab.platypus.doctemplate import LayoutError
+    from reportlab.platypus.paragraph import Paragraph as BaseParagraph
+    from reportlab.platypus.paragraph import ParaLines, cjkU, makeCJKParaLine
+    from reportlab.platypus.tableofcontents import TableOfContents
 except ImportError as exc:  # pragma: no cover - exercised through the CLI error path
     raise SystemExit(
         "reportlab is required for PDF reports; install the skill's core requirements"
@@ -75,6 +85,10 @@ rl_config.invariant = 1
 GROUP_ORDER = {"overview": 0, "reports": 1, "plan": 2, "audit": 3}
 PORTABLE_OUTPUT_NAME = "paper-review.pdf"
 RENDER_PROFILE_PATH = "evidence/pdf-render-profile.json"
+MAKE_AGAIN = (
+    "The review, the report template, or the TeX installation changed after the PDF was made. Run finalize_review.py "
+    "on this folder again, without --check, to make a new PDF"
+)
 SUPPORTED_RENDERERS = ("auto", "reportlab", *LATEX_RENDERERS[1:])
 NAVIGATION_BLOCK = re.compile(
     r"<!-- review-navigation:start -->.*?<!-- review-navigation:end -->",
@@ -91,6 +105,8 @@ RENDERED_TRANSCRIPTION_PREFIX = re.compile(
     re.IGNORECASE,
 )
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+# The address of a link is not printed. ``[0.01, 0.05](see Table 3)`` has none.
+LINK_ADDRESS = re.compile(r"\]\(<?https?://[^)\s]*\)")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]\s+|(\d+)[.)]\s+)(.+)$")
 TABLE_DIVIDER_CELL = re.compile(r"^:?-{3,}:?$")
 WINDOWS_RESERVED = {
@@ -121,6 +137,146 @@ class DocumentEntry:
     group: str
     path: str
     order: int
+
+
+# ReportLab's own Vera fonts have the letters of Western Europe only. DejaVu Sans
+# is the same design with many more, so one word may mix the two.
+FONT_ASSETS = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+BUNDLED_FONTS = {
+    "ERDejaVu": "DejaVuSans.ttf",
+    "ERDejaVuBold": "DejaVuSans-Bold.ttf",
+    "ERDejaVuItalic": "DejaVuSans-Oblique.ttf",
+    "ERDroid": "DroidSansFallback.ttf",
+    "ERDroidBold": "DroidSansFallback.ttf",
+}
+
+
+def _prints(font_name: str, character: str) -> bool:
+    """Whether a registered font can show a character."""
+    if character.isascii():
+        return True
+    if is_right_to_left(character):
+        # DejaVu has these letters, but ReportLab neither joins nor reverses them.
+        return False
+    face = getattr(pdfmetrics.getFont(font_name), "face", None)
+    glyphs = getattr(face, "charToGlyph", None)
+    # A built-in PDF font does not list its characters. Vera lists some that it
+    # lacks, such as \u0110 and \u2261, with glyph 0, the empty box.
+    return glyphs is None or bool(glyphs.get(ord(character)))
+
+
+def _bundled_fonts(font_name: str) -> tuple[str, ...]:
+    """The bundled fonts to try, in this order, when *font_name* lacks a character."""
+    registered = pdfmetrics.getRegisteredFontNames()
+    for name, file in BUNDLED_FONTS.items():
+        if name not in registered:
+            pdfmetrics.registerFont(TTFont(name, str((FONT_ASSETS / file).resolve(strict=True))))
+    if font_name == FONT_STATE.bold:
+        return "ERDejaVuBold", "ERDejaVu", "ERDroidBold"
+    if font_name == FONT_STATE.italic:
+        return "ERDejaVuItalic", "ERDejaVu", "ERDroid"
+    return "ERDejaVu", "ERDroid"
+
+
+def _font_of(character: str, font_name: str) -> str | None:
+    """The font that shows a character of text set in *font_name*, if there is one."""
+    if _prints(font_name, character):
+        return font_name
+    return next((font for font in _bundled_fonts(font_name) if _prints(font, character)), None)
+
+
+def font_runs(text: str, font_name: str) -> list[tuple[str, str]]:
+    """Split text into (font, characters) runs, each in a font that can show it."""
+    runs = groupby(text, lambda character: _font_of(character, font_name) or font_name)
+    return [(font, "".join(run)) for font, run in runs] or [(font_name, text)]
+
+
+class _ReportText(PDFTextObject):
+    """Text in which the bold of Droid Sans Fallback, which has one weight, gets an outline."""
+
+    def _textOut(self, text: str, TStar: int = 0) -> None:
+        outlined = self._fontname == "ERDroidBold"
+        if outlined:
+            self.setStrokeColor(self._fillColorObj)
+            self._code.append(f"{self._fontsize * 0.02:.3f} w 2 Tr")
+        super()._textOut(text, TStar)
+        if outlined:
+            self._code.append("0 Tr")
+
+
+class Paragraph(BaseParagraph):
+    """A ReportLab paragraph that changes font and breaks lines as its characters need.
+
+    ReportLab breaks lines at spaces only. Its own rule for Chinese and Japanese
+    cuts English words and starts lines with a comma.
+    """
+
+    east_asian = False
+
+    def _setup(self, text: Any, style: Any, bullet: Any, frags: Any, cleaner: Any) -> None:
+        super()._setup(text, style, bullet, frags, cleaner)
+        if frags is None:
+            self.east_asian = any(has_east_asian(frag.text) for frag in self.frags)
+            self.frags = [
+                frag.clone(fontName=font, text=run)
+                for frag in self.frags for font, run in font_runs(frag.text, frag.fontName)
+            ]
+
+    def breakLines(self, width: Any) -> Any:
+        if not self.east_asian:
+            return super().breakLines(width)
+        widths = width if isinstance(width, (list, tuple)) else [width]
+        characters = [
+            cjkU(character, frag, "utf8")
+            for frag in self.frags for character in frag.text or [""]
+        ]
+        lines: list[Any] = []
+        start = 0
+        while start < len(characters):
+            room = widths[min(len(lines), len(widths) - 1)]
+            end = _line_end(characters, start, room)
+            used = sum(character.width for character in characters[start:end])
+            lines.append(makeCJKParaLine(characters[start:end], room, used, room - used, False, False))
+            start = end
+        return ParaLines(kind=1, lines=lines)
+
+    def split(self, width: float, height: float) -> list[Any]:
+        parts = super().split(width, height)
+        for part in parts:  # One part may hold only English.
+            part.east_asian = self.east_asian
+        return parts
+
+    def _get_split_blParaFunc(self) -> Any:
+        if not self.east_asian:
+            return super()._get_split_blParaFunc()
+        # ReportLab would put a space between the lines.
+        return lambda block, start, stop: [
+            word for line in block.lines[start:stop] for word in line.words
+        ]
+
+    def beginText(self, x: float, y: float) -> PDFTextObject:
+        return _ReportText(self.canv, x, y)
+
+
+def _line_end(characters: list[Any], start: int, room: float) -> int:
+    """Where the line that begins at *start* ends: at the last place that allows it."""
+    allowed = used = 0
+    for index in range(start, len(characters)):
+        character = characters[index]
+        if index > start and character.strip():
+            before = characters[index - 1]
+            if before == " " or may_break(before, character):
+                allowed = index
+            if used + character.width > room:
+                return allowed or index
+        if hasattr(character.frag, "lineBreak"):
+            return index + 1
+        used += character.width
+    return len(characters)
+
+
+# The table of contents makes its own paragraphs.
+tableofcontents.Paragraph = Paragraph
 
 
 class SectionBreak(Flowable):
@@ -195,7 +351,7 @@ class ReviewDocTemplate(BaseDocTemplate):
         self.canv.bookmarkPage(key)
         self.canv.addOutlineEntry(text, key, level=max(0, min(int(level), 3)), closed=False)
         if getattr(flowable, "_include_in_toc", False):
-            self.notify("TOCEntry", (int(level), text, self.page, key))
+            self.notify("TOCEntry", (int(level), html.escape(text), self.page, key))
 
 
 def _safe_font_file(path: Path) -> Path | None:
@@ -411,13 +567,11 @@ def document_entries(review_dir: Path) -> list[DocumentEntry]:
 
 
 def _clean_text(value: str) -> str:
-    """Write a hyphen for any dash or minus sign that the font cannot print."""
-    face = getattr(pdfmetrics.getFont(FONT_STATE.body), "face", None)
-    glyphs = getattr(face, "charToGlyph", {})
+    """Write characters that the fonts lack in the nearest form that they have."""
     for character in "\u2011\u2012\u2013\u2014\u2212":
-        if ord(character) not in glyphs:
+        if not _prints(FONT_STATE.body, character):
             value = value.replace(character, "-")
-    return value.replace("\u00a0", " ")
+    return ordinary_letters(printable_form(value)).replace("\u00a0", " ")
 
 
 def inline_markup(
@@ -580,6 +734,14 @@ def markdown_table(
     return table
 
 
+def code_block(text: str, style: ParagraphStyle) -> Flowable:
+    if font_runs(text, style.fontName) == [(style.fontName, text)]:
+        return Preformatted(text, style, maxLineLength=100)
+    # Preformatted has one font for all its text. Here a line may end at a single space.
+    kept = re.sub(r"(?m)^ | (?= )|(?<= ) ", "\u00a0", html.escape(text))
+    return Paragraph(kept.replace("\n", "<br/>"), style)
+
+
 def quote_block(text: str, style_map: dict[str, ParagraphStyle], width: float) -> Table:
     quote = Paragraph(
         inline_markup(text, FONT_STATE, quoted=True).replace("\n", "<br/>"), style_map["quote"]
@@ -614,7 +776,7 @@ def markdown_flowables(
     opening_at = concern_at = -1
 
     def paragraph_from(parts: Iterable[str]) -> None:
-        text = " ".join(part.strip() for part in parts if part.strip())
+        text = join_lines("\n".join(part.strip() for part in parts if part.strip()))
         if re.match(r"^\*\*Status:?\*\*", text, re.IGNORECASE):
             # Keep workflow status in the Markdown and Review Desk. It cannot
             # change in a static PDF and otherwise reads as unfinished copy.
@@ -643,7 +805,7 @@ def markdown_flowables(
                 code.append(_clean_text(lines[index]))
                 index += 1
             index += int(index < len(lines))
-            flowables.append(Preformatted("\n".join(code), style_map["code"], maxLineLength=100))
+            flowables.append(code_block("\n".join(code), style_map["code"]))
             continue
         match = HEADING.match(line)
         if match:
@@ -683,7 +845,7 @@ def markdown_flowables(
             while index < len(lines) and lines[index].strip().startswith(">"):
                 quoted.append(re.sub(r"^\s*>\s?", "", lines[index]))
                 index += 1
-            quoted_text = "\n".join(quoted)
+            quoted_text = join_lines("\n".join(quoted))
             if DERIVED_EVIDENCE_PREFIX.match(quoted_text):
                 # Archived reports sometimes stored reviewer-created evidence
                 # as a block quote with an internal provenance token. Current
@@ -757,7 +919,7 @@ def markdown_flowables(
             if not closed and index < len(lines):
                 math_lines.append(_clean_text(lines[index]))
                 index += 1
-            flowables.append(Preformatted("\n".join(math_lines), style_map["code"], maxLineLength=100))
+            flowables.append(code_block("\n".join(math_lines), style_map["code"]))
             continue
         paragraph_lines = [line]
         index += 1
@@ -787,19 +949,12 @@ def _plausible_paper_title(value: str) -> str | None:
     """
     candidate = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", value)
     candidate = re.sub(r"\s+", " ", candidate).strip(" #*`")
-    if not 8 <= len(candidate) <= 240:
-        return None
     if candidate.casefold() in {
         "abstract", "introduction", "manuscript", "paper", "source",
         "references", "appendix",
     }:
         return None
-    letters = re.findall(r"[^\W\d_]", candidate, flags=re.UNICODE)
-    words = re.findall(r"[^\W\d_][^\s]*", candidate, flags=re.UNICODE)
-    equation_marks = sum(candidate.count(mark) for mark in "=<>∑∫√±×÷{}[]_")
-    if len(letters) < 6 or len(words) < 2 or equation_marks > max(2, len(words) // 2):
-        return None
-    if candidate.startswith(("$", "\\[", "\\(", "#")):
+    if title_problem(candidate) or candidate.startswith(("$", "\\[", "\\(", "#")):
         return None
     return candidate
 
@@ -886,6 +1041,9 @@ def build_pdf(review_dir: Path, output: Path, *, page_size: str, font_dir: Path 
     review_dir = review_dir.resolve(strict=True)
     HEADING_SERIAL = 0
     FONT_STATE = register_fonts(font_dir)
+    errors, _notes = unprintable_text(review_dir)
+    if errors:
+        raise ValueError("\n- ".join(["the PDF cannot show some letters", *errors]))
     style_map = styles(FONT_STATE)
     pagesize = LETTER if page_size == "letter" else A4
     left = right = 0.72 * inch
@@ -955,36 +1113,23 @@ def build_pdf(review_dir: Path, output: Path, *, page_size: str, font_dir: Path 
     return data
 
 
-def missing_glyph_notes(review_dir: Path) -> list[str]:
-    """Name the characters that the portable renderer's fonts print as empty boxes."""
-    try:
-        glyphs = pdfmetrics.getFont(FONT_STATE.body).face.charToGlyph
-    except (AttributeError, KeyError):
-        return []  # A built-in PDF font does not list its characters.
-    notes: list[str] = []
-    title = _load_object(review_dir / "run.json").get("paper_title")
-    texts = [("cover page (run.json.paper_title)", title if isinstance(title, str) else "")]
-    texts.extend(
-        (entry.path, _portable_document_path(review_dir, entry.path).read_text(encoding="utf-8"))
-        for entry in document_entries(review_dir)
-    )
-    for name, markdown in texts:
-        places: dict[str, str] = {}
-        for place, section in document_sections(markdown):
-            for character in _clean_text(section):
-                if character.isprintable() and ord(character) not in glyphs:
-                    places.setdefault(character, place)
-        if places:
-            shown = ", ".join(
-                f"{character} (U+{ord(character):04X}, first in {place})"
-                for character, place in list(places.items())[:5]
-            )
-            more = f", and {len(places) - 5} more" if len(places) > 5 else ""
-            notes.append(
-                f"{name}: the fonts of the portable PDF renderer print these characters as "
-                f"empty boxes: {shown}{more}; install LuaLaTeX for this report, or write them in words"
-            )
-    return notes
+def unprintable_text(review_dir: Path) -> tuple[list[str], list[str]]:
+    """Name the characters that no font has: errors for letters, notes for other signs."""
+    title, _review_id, _date = paper_identity(review_dir, _load_object(review_dir / "run.json"))
+    texts = [("cover page (run.json.paper_title)", title)]
+    for entry in document_entries(review_dir):
+        markdown = _portable_document_path(review_dir, entry.path).read_text(encoding="utf-8")
+        texts.extend(
+            (f"{entry.path}, {place}" if place else entry.path, LINK_ADDRESS.sub("]", section))
+            for place, section in document_sections(markdown)
+        )
+    messages = [
+        missing_characters(place, (
+            character for character in _clean_text(text) if not _font_of(character, FONT_STATE.body)
+        ))
+        for place, text in texts
+    ]
+    return [error for error, _note in messages if error], [note for _error, note in messages if note]
 
 
 def _review_date(raw: str | None, override: date | None) -> date:
@@ -1059,6 +1204,7 @@ def build_professional_pdf(
     Auto-selection uses a minimal compile to reject executables that cannot
     actually run (for example, ``latexmk`` without Perl).  Once a healthy TeX
     backend is selected, a content error is never hidden by a ReportLab retry.
+    ReportLab takes over only when TeX lacks a package or font for this report.
     """
     if renderer not in SUPPORTED_RENDERERS:
         raise ValueError(f"renderer must be one of {', '.join(SUPPORTED_RENDERERS)}")
@@ -1067,7 +1213,8 @@ def build_professional_pdf(
     review_dir = review_dir.resolve(strict=True)
     if renderer == "reportlab":
         return build_pdf(review_dir, output, page_size=page_size, font_dir=font_dir), None
-    if renderer == "auto":
+    automatic = renderer == "auto"
+    if automatic:
         selected, _health_diagnostics = select_healthy_renderer()
         if selected is None:
             return build_pdf(review_dir, output, page_size=page_size, font_dir=font_dir), None
@@ -1081,13 +1228,20 @@ def build_professional_pdf(
             "the manuscript title could not be verified; set run.json.paper_title "
             "or supply a title-bearing Markdown extraction"
         )
-    result = render_review_pdf(
-        paper_title=paper_title,
-        assessment_date=_review_date(raw_date, assessment_date),
-        documents=_latex_documents(review_dir),
-        renderer=renderer,
-        page_size=page_size,
-    )
+    try:
+        result = render_review_pdf(
+            paper_title=paper_title,
+            assessment_date=_review_date(raw_date, assessment_date),
+            documents=_latex_documents(review_dir),
+            renderer=renderer,
+            page_size=page_size,
+        )
+    except LatexInstallError as problem:
+        if not automatic:
+            raise
+        reason = " ".join(str(problem).split())
+        print(f"note: this PDF is made without LaTeX. {reason}")
+        return build_pdf(review_dir, output, page_size=page_size, font_dir=font_dir), None
     return result.pdf_bytes, result.profile
 
 
@@ -1144,10 +1298,10 @@ def main() -> int:
         )
         if args.check:
             if not output.is_file() or output.is_symlink() or output.read_bytes() != data:
-                raise ValueError(f"{output} is not synchronized with the review package")
+                raise ValueError(f"{output} is not synchronized with the review package. {MAKE_AGAIN}")
             if profile_path.exists():
                 if profile is None or profile_path.read_bytes() != _profile_bytes(profile):
-                    raise ValueError(f"{profile_path} is not synchronized with the PDF renderer")
+                    raise ValueError(f"{profile_path} is not synchronized with the PDF renderer. {MAKE_AGAIN}")
         else:
             if output.parent.resolve() == review_dir.resolve():
                 atomic_write_bytes(review_dir, output.name, data)
@@ -1168,7 +1322,10 @@ def main() -> int:
     ) as exc:
         parser.exit(1, f"PDF report generation failed: {exc}\n")
     if profile is None:
-        for note in missing_glyph_notes(review_dir):
+        for note in unprintable_text(review_dir)[1]:
+            print(f"note: {note}")
+    else:
+        for note in profile.diagnostics:
             print(f"note: {note}")
     print(f"PDF report ready: {output}")
     return 0
