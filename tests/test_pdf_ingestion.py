@@ -865,9 +865,13 @@ class ColumnOrderTests(unittest.TestCase):
 class ManuscriptGuardTests(unittest.TestCase):
     def test_a_page_whose_fonts_name_no_characters_is_found(self) -> None:
         nonsense = ["(cid:1234)", "(cid:77)", "(cid:3100)"] * 10
-        self.assertEqual(MODULE.pages_without_unicode({1: nonsense, 2: ["数", "字"] * 10, 3: ["(cid:77)"] * 10}), {1, 3})
+        glyphs = {1: nonsense, 2: ["数", "字"] * 10, 3: ["(cid:77)"] * 10}
+        printed = {1: f"{chr(1234)}M{chr(3100)}" * 10, 2: "数字" * 10, 3: "M" * 10}
+        self.assertEqual(MODULE.pages_without_unicode(glyphs, printed), {1, 3})
         # Older English papers: Poppler reads these codes.
-        self.assertEqual(MODULE.pages_without_unicode({1: ["(cid:12)", *"ice"] * 10}), set())
+        self.assertEqual(MODULE.pages_without_unicode({1: ["(cid:12)", *"ice"] * 10}, {1: "office" * 10}), set())
+        # Older Korean papers: Poppler reads the character map, and pdfplumber does not.
+        self.assertEqual(MODULE.pages_without_unicode({**glyphs, 1: nonsense}, {**printed, 1: "농업 생산" * 10}), set())
 
     def test_the_script_of_a_page_is_compared_with_the_ocr_language(self) -> None:
         def tesseract(script: str, confidence: int) -> Any:
@@ -1772,11 +1776,12 @@ class PdfIngestionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pdf = root / "synthetic.pdf"
-            make_pdf(pdf)
-            with mock.patch.object(MODULE, "glyph_texts", return_value={1: ["(cid:3021)"] * 300}):
+            text = "数字金融的发展" * 5
+            make_unicode_pdf(pdf, [[(72, 700, text)]])
+            with mock.patch.object(MODULE, "glyph_texts", return_value={1: [f"(cid:{ord(char)})" for char in text]}):
                 manifest = self.ingest_here(pdf, root / "review", "--ocr", "never")
             self.assertEqual(manifest["pages"][0]["status"], "bounded")
-            self.assertNotIn("synthetic economic", (package(root / "review") / "manuscript.md").read_text())
+            self.assertNotIn("数字", (package(root / "review") / "manuscript.md").read_text(encoding="utf-8"))
             self.assertTrue(any("do not say which characters" in row for row in manifest["pages"][0]["warnings"]))
 
     def test_ocr_in_the_wrong_language_is_not_accepted(self) -> None:

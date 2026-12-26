@@ -1824,19 +1824,25 @@ def glyph_texts(pdf: Path) -> dict[int, list[str]]:
     return texts
 
 
-def pages_without_unicode(glyphs: dict[int, list[str]]) -> set[int]:
+def pages_without_unicode(glyphs: dict[int, list[str]], native: dict[int, str]) -> set[int]:
     """Find the pages whose fonts do not say which characters they print.
 
-    Numbers up to 255 also occur in the simple fonts of older English papers,
-    which Poppler reads correctly, so they count only beside larger ones.
+    Poppler prints the numbers of their glyphs as characters. pdfplumber alone
+    proves nothing: it cannot read the character map of many older Korean
+    papers, which Poppler reads correctly. Numbers up to 255 also occur in the
+    simple fonts of older English papers, so they count only beside larger ones.
     """
-    def unknown(texts: list[str], above: int) -> bool:
-        codes = [int(code) for text in texts for code in re.findall(r"\(cid:(\d+)\)", text)]
-        return sum(code > above for code in codes) > MAX_DAMAGED_SHARE * len(texts)
+    def unknown(number: int, above: int) -> bool:
+        codes = [int(code) for text in glyphs[number] for code in re.findall(r"\(cid:(\d+)\)", text)]
+        large = [chr(code) for code in codes if code > 255]
+        return (
+            sum(code > above for code in codes) > MAX_DAMAGED_SHARE * len(glyphs[number])
+            and 2 * sum(char in native.get(number, "") for char in large) >= len(large)
+        )
 
-    if not any(unknown(texts, 255) for texts in glyphs.values()):
+    if not any(unknown(number, 255) for number in glyphs):
         return set()
-    return {number for number, texts in glyphs.items() if unknown(texts, 0)}
+    return {number for number in glyphs if unknown(number, 0)}
 
 
 def extract_ocr(render: Path, language: str = "eng") -> str:
@@ -3158,7 +3164,9 @@ def ingest(args: argparse.Namespace) -> Path:
         page_records: list[dict[str, Any]] = []
         ocr_available = bool(command_path("tesseract"))
         glyphs = glyph_texts(source_copy)
-        no_unicode = pages_without_unicode(glyphs)
+        no_unicode = pages_without_unicode(
+            glyphs, {number: "".join(row["raw_text"] for row in rows) for number, rows in by_page.items()},
+        )
         lost_pages: list[int] = []
         right_to_left: list[int] = []
         overall_warnings = list(preflight_warnings)
