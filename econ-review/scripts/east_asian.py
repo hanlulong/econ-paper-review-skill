@@ -281,7 +281,7 @@ _PLACES = [(re.compile(pattern), english) for pattern, english in (
     (rf"[第제]?\s*(\({_PLACE_NUMBER}\))\s*[式식]", r" equation \1, "),
     (rf"(?:[附付][录錄録]|補論|부록)(?:\s*({NUMBER_WORD})(?!\w))?", r" appendix \1 "),
     (r"摘要|要旨|要約|요약|초록", " abstract "),
-    (r"引言|[导導]论|導論|[绪緒]论|緒論|序論|はじめに|서론", " introduction "),
+    (r"引言|前言|[导導]论|導論|[绪緒]论|緒論|序論|はじめに|서론", " introduction "),
     (r"[结結]论|結論|[结結][语語]|おわりに|むすび|결론", " conclusion "),
 )]
 

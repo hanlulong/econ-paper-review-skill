@@ -1228,6 +1228,7 @@ def join_labels(blocks: list[dict[str, Any]], skip: set[int]) -> list[dict[str, 
     wide. The first cells of a table row, which has more cells, are left alone.
     Some journals print the number of a table at the left margin and center the
     title, in Korean journals often an English one, in the line or the rest of it.
+    A widely spaced "结 论" is two blocks as well.
     """
     def text(block: dict[str, Any]) -> str:
         return one_width("".join(
@@ -1251,17 +1252,22 @@ def join_labels(blocks: list[dict[str, Any]], skip: set[int]) -> list[dict[str, 
 
     titles: dict[int, dict[str, Any]] = {}
     for label in blocks:
-        match = DETACHED_LABEL.fullmatch(text(label)) if len(label["lines"]) == 1 else None
-        if not match or not (row := right_of(label)):
+        if len(label["lines"]) != 1 or not (row := right_of(label)):
             continue
         title, *others = row
-        words, box, (x0, y0, x1, y1) = text(title), boxes[id(title)], boxes[id(label)]
-        centered = match["exhibit"] and any(
+        number, words = text(label), text(title)
+        box, (x0, y0, x1, y1) = boxes[id(title)], boxes[id(label)]
+        match = DETACHED_LABEL.fullmatch(number)
+        if match:
+            fits = (number[0] in "<[" or east_asian_letters(words) >= 2) and columns(words) <= 80 and "。" not in words
+        else:
+            name = number[-1:] + words
+            fits = len(name) == 2 and east_asian_heading(name) and east_asian_heading(number + words)
+        centered = match and match["exhibit"] and any(
             abs(box[0] + box[2] - left - margin) <= 2 * (y1 - y0) for left in (x0, x1)
         )
         if (
-            (match[0][0] in "<[" or east_asian_letters(words) >= 2) and columns(words) <= 80 and "。" not in words
-            and len(title["lines"]) <= 2 and abs(box[1] - y0) < y1 - y0
+            fits and len(title["lines"]) <= 2 and abs(box[1] - y0) < y1 - y0
             and (centered or box[0] - x1 <= 3 * (y1 - y0))
             and all(columns(text(other)) >= 20 for other in others)
         ):
@@ -1535,7 +1541,7 @@ EAST_ASIAN_CAPTION = re.compile(
 # What follows the number when a sentence starts with it. The exceptions are
 # words that start a title: 的士, 了解, はじめ, がん, のれん and とうもろこし.
 EAST_ASIAN_SENTENCE = re.compile(
-    r"\s*(?:[,。;)」』]|[A-Z]\s*部分|[为為是]\s*\d|所[示列]|可[以知见見]|中[的,可第列报報给給显顯各]|的(?!士)"
+    r"\s*(?:[,。;)」』]|[A-Z]\s*部分|[为為是]\s*\d|所[示列]|可[以知见見]|中[的,可第列报報给給显顯各前数數结結]|的(?!士)"
     r"|(?:[和与與及或至到、~と]|および|및)\s*[<〈\[(]?\s*(?:附?[表图圖図표]|그림|第|\d)"
     rf"|(?:第|(?=\())(?:[\s\d()、~和与至到-]|{NUMBER_WORD})+[列行栏欄열행]"
     r"|(?:패널|(?i:panel))\s*[A-Z][가-힣]|참조[,.)]"

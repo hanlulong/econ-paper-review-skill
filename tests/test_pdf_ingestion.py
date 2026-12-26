@@ -558,7 +558,7 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             "代表3个地区的企业", "表面2层结构", "그림 4-(b)는 고용률의 추이이다", "<표 3> (4)열에서는 임금을 통제하였다", "(표 2 참조). 임금은 올랐다",
             "<Figure 2> 패널 B는 자영업자를 나타낸다", "<Table 1>은 기초통계량을 보여 준다", "<Table 2> shows the estimates",
             "(Table 2) and the text", "[Table 2]",
-            "表 2 A 部分报告了稳健性检验", "圖 3 為 2001 年至 2010 年的匯率",
+            "表 2 A 部分报告了稳健性检验", "表2中前三列为企业的投资", "圖 3 為 2001 年至 2010 年的匯率",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.classify(text)[0], "paragraph")
@@ -784,6 +784,14 @@ class EastAsianLineTests(unittest.TestCase):
             [text, (72, 118, 100, "<표 1>"), (225, 260, 100, "평균"), (300, 325, 100, "편차")],
         ):
             self.assertEqual(self.joined(*row), [item[3] for item in row])
+
+    def test_a_spaced_section_title_is_one_block(self) -> None:
+        self.assertEqual(self.joined((230, 270, 100, "壹、前"), (285, 299, 100, "言")), ["壹、前 言"])
+        self.assertEqual(self.joined((247, 261, 100, "摘"), (289, 303, 100, "要"), (72, 500, 130, "正文")), ["摘 要", "正文"])
+        for name in ("壹、前 言", "摘 要"):
+            self.assertTrue(MODULE.east_asian_heading(name), name)
+        for row in ([(72, 84, 100, "男"), (98, 110, 100, "女")], [(72, 110, 100, "本文的结"), (120, 132, 100, "论")]):
+            self.assertEqual(self.joined(*row), [text for *_, text in row])
 
     def test_other_text_beside_a_number_stays_where_it_is(self) -> None:
         for row in (
