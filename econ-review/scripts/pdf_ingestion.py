@@ -872,6 +872,10 @@ def whole_lines(lines: list[list[dict[str, Any]]]) -> list[list[dict[str, Any]]]
     return [line for _, line in sorted(zip(first, whole), key=lambda row: row[0])]
 
 
+# InDesign writes this mark, which prints nothing, where the lines below are to be indented.
+INDENT_MARK = "\u200c\x07"
+
+
 def read_page_layout(page: ET.Element, ordinals: dict[int, int], originals: dict[int, str]) -> list[dict[str, Any]]:
     """Read Poppler's blocks, lines and words, keeping each word's position."""
     blocks: list[dict[str, Any]] = []
@@ -887,9 +891,13 @@ def read_page_layout(page: ET.Element, ordinals: dict[int, int], originals: dict
                 if local_name(word.tag) != "word":
                     continue
                 text = word.text or ""
+                original = originals.get(ordinals[id(word)], text)
+                if INDENT_MARK in original:
+                    original = original.replace(INDENT_MARK, "")
+                    text = "".join(char for char in original if xml_10_character_allowed(char))
                 words.append({
                     "text": text,
-                    "original": originals.get(ordinals[id(word)], text),
+                    "original": original,
                     "bbox": [float_attr(word, name) for name in ("xMin", "yMin", "xMax", "yMax")]
                     if "xMin" in word.attrib else None,
                 })

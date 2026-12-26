@@ -1644,6 +1644,15 @@ class PdfIngestionTests(unittest.TestCase):
             packet = json.loads((package(root / "review") / "reconciliation" / "page-packets.json").read_text())["pages"][0]
             self.assertIn("suspicious_glyphs", packet["routing_reasons"])
 
+    def test_the_invisible_mark_of_indesign_is_not_a_lost_symbol(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / "note.pdf"
+            make_text_pdf(pdf, [([(72, 700, "Note: ~Each point is an estimate.")], "")], "\u200c\x07")
+            pages, blocks, _ = MODULE.parse_bbox_layout(pdf, Path(tmp), "SRC-01")
+            # A reviewer who quotes the note cannot see the mark.
+            self.assertEqual(blocks[0]["raw_text"], "Note: Each point is an estimate.")
+            self.assertEqual(pages[0]["unreadable_glyphs"], [])
+
     def test_renumbered_math_font_is_read_by_its_own_glyph_names(self) -> None:
         # Distiller and Ghostscript renumber embedded fonts. Read by the usual
         # position in the font, this epsilon would be reported as a Theta and
