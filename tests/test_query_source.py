@@ -253,8 +253,10 @@ class QuerySourceTests(unittest.TestCase):
             ("聚类", "采用DID聚类标准误", 1),
             # An abbreviation may touch a Chinese character, but no other letter.
             ("DID模型", "构建DID 模型", 1), ("DID", "构建DID模型", 1), ("SE", "BASELINE", 0), ("DiD", "DiDs模型", 0),
+            ("ＳＥ", "BASELINE", 0), ("SE", "括号内为ＳＥ值", 1),
             # Typesetting adds a space beside a number, and authors differ on it.
             ("表1", "如表 1 所示", 1), ("表 1", "如表1所示", 1), ("청년 고용", "청년고용은", 1),
+            ("표준오차", "강건한 표준 오차를", 1), ("고용", "비교하고 용이하게", 0),
             ("3215家", "包含３２１５家企业", 1), ("３２１５家", "包含3215家企业", 1), ("第(3)列", "第（3）列显示", 1), ("平行趋势", "其中标准误聚类到省份层面", 0),
         )
         for term, text, expected in cases:
@@ -284,7 +286,7 @@ class QuerySourceTests(unittest.TestCase):
         chinese, korean = "采用双重差分法，标准误聚类到省份。", "환율이 수출에 미치는 영향을 분석한다."
         for text, terms, expected in (
             (chinese, ["parallel trend", "DID"], True), (korean, ["pre-trend"], True),
-            (chinese, ["DID", "平行趋势"], False), (chinese, ["DID", "θ"], False),
+            (chinese, ["DID", "平行趋势"], False), (chinese, ["DID", "θ"], False), (chinese, ["ＤＩＤ"], True),
             ("We study the 户口 system in China.", ["pre-trend"], False),
         ):
             with self.subTest(text=text, terms=terms), tempfile.TemporaryDirectory() as temporary:

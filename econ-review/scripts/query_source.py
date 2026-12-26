@@ -80,13 +80,16 @@ LANGUAGE_NOTE = (
 
 def _word_pattern(word: str) -> str:
     parts: list[str] = []
+    # Papers differ on the space inside a compound: "표준오차", "표준 오차". A
+    # shorter word would also match the end of one word and the start of the next.
+    korean_gap = f"(?:{_GAP})?" if len(_KOREAN.findall(word)) >= 4 else _KOREAN_DIVISION
     index = 0
     while index < len(word):
         pair = word[index - 1:index + 1] if index else ""
         if _UNSPACED.search(pair):
             parts.append(f"(?:{_GAP})?")
         elif _KOREAN.search(pair):
-            parts.append(_KOREAN_DIVISION)
+            parts.append(korean_gap)
         elif pair.isalpha():
             parts.append(_DIVISION)
         ligature = next((key for key in _LIGATURES if word[index:].casefold().startswith(key)), None)
@@ -128,8 +131,9 @@ def absence_term_pattern(term: str) -> re.Pattern[str]:
     A Chinese word has two or three characters and stands inside a sentence
     without spaces. "SE" may touch such characters, as in "采用SE值".
     """
+    term = one_width(term).strip()
     pattern = phrase_pattern(term)
-    if len(term.strip()) <= 3 and term.strip().isalnum() and not has_east_asian(term):
+    if len(term) <= 3 and term.isalnum() and not has_east_asian(term):
         letter = rf"[^\W_{EAST_ASIAN}]"
         return re.compile(
             rf"(?<!{letter})(?:{pattern.pattern})(?!{letter}|-[ \t]*\r?\n)", pattern.flags
@@ -993,7 +997,7 @@ class SourceQuery:
 
     def terms_in_another_language(self, terms: list[str]) -> bool:
         """Say whether every term is in Latin letters, but the paper is in Chinese, Japanese, or Korean."""
-        if any(has_east_asian(term) or not re.search("[A-Za-z]", term) for term in terms):
+        if any(has_east_asian(term) or not re.search("[A-Za-z]", term) for term in map(one_width, terms)):
             return False
         paper = ""
         for source_id, source in self.sources.items():
