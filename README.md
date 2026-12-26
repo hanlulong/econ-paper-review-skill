@@ -80,7 +80,9 @@ approve that request, or setup cannot finish. On macOS the built-in `python3` is
 To review a PDF you also need [Poppler](https://poppler.freedesktop.org/) on
 `PATH`. The prompt does not install it: run `brew install poppler` (Homebrew) or
 `conda install -c conda-forge poppler` (Conda, any system), or ask your agent to
-install it. TeX, Pandoc, Node.js, and administrator access are not required.
+install it. A scanned paper also needs
+[Tesseract](https://tesseract-ocr.github.io/) and its data for the paper's
+language. TeX, Pandoc, Node.js, and administrator access are not required.
 
 <details>
 <summary>Direct standalone installation from a checkout</summary>
@@ -162,8 +164,11 @@ Reconstruct the theory and empirical design before giving detailed comments.
 ```
 
 To invoke the standalone skill explicitly, use `/econ-review` in Claude Code
-or `$econ-review` in Codex. Papers in Chinese, Japanese, Korean, or Arabic are
-not supported yet, because the PDF report cannot show their characters.
+or `$econ-review` in Codex.
+
+Papers in Chinese, Japanese, or Korean work too: the report is in English and
+quotes the paper in its own language. Papers in Arabic or Hebrew are not
+supported.
 
 `quick` gives you the biggest risks fast. `full`, the default, goes through every section, table, figure, equation, footnote, and appendix. Name a target journal or tier if you want a recommendation such as "reject" or "revise and resubmit". When it finishes, open `review/paper-review.pdf`; `review/README.md` gives the file map, how to open the review in Review Desk, and the next-round steps.
 
@@ -200,7 +205,7 @@ Any kind of economics paper: empirical, experimental, descriptive, prediction an
 
 Seven designs have their own set of checks, used only when your paper relies on them: difference-in-differences, instrumental variables, regression discontinuity, randomized and survey experiments, shift-share and examiner (judge) instruments, synthetic control, and local projections and VARs. Each set also says what a referee should not demand.
 
-**Not just economics.** The checks target how a paper's evidence supports its claims — research design, causal inference, estimation and inference, formal models and proofs, tables and figures, reproducibility — so papers in finance, accounting, management, political science, public policy, and other empirical social sciences get the same depth of review. Journal norms and literature search are economics-first for now; anything field-specific the review can't assess is said plainly rather than guessed.
+**Not just economics.** The checks target how a paper's evidence supports its claims — research design, causal inference, estimation and inference, formal models and proofs, tables and figures, reproducibility — so papers in finance, accounting, management, political science, public policy, and other empirical social sciences get the same depth of review. Journal norms and literature search are economics-first for now, and the search covers work in English best; anything field-specific the review can't assess is said plainly rather than guessed.
 
 ## What it does not do
 

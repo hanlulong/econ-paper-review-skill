@@ -391,6 +391,16 @@ class OtherLanguageTests(unittest.TestCase):
             self.guide,
         )
 
+    def test_the_guide_and_both_readmes_name_the_same_languages(self) -> None:
+        self.assertIn("Papers in Arabic or Hebrew are not supported", self.guide)
+        english, chinese = (
+            " ".join((ROOT / name).read_text(encoding="utf-8").split()) for name in ("README.md", "README.zh-CN.md")
+        )
+        self.assertIn("Papers in Chinese, Japanese, or Korean work too", english)
+        self.assertIn("Papers in Arabic or Hebrew are not supported", english)
+        self.assertIn("中文、日文和韩文论文同样可以评审", chinese)
+        self.assertIn("不支持阿拉伯文和希伯来文论文", chinese)
+
     def test_the_method_table_names_gates_that_exist(self) -> None:
         named = set(re.findall(r"^\|[^|]*\(`([a-z-]+)`\) \|", self.guide, re.MULTILINE))
         self.assertEqual({path.stem for path in (SKILL / "references" / "gates").glob("*.md")}, named)
