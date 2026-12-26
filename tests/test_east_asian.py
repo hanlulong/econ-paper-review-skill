@@ -11,8 +11,8 @@ sys.path.insert(0, str(REPO_ROOT / "econ-review" / "scripts"))
 
 import east_asian  # noqa: E402
 from east_asian import (  # noqa: E402
-    columns, join_lines, join_sentences, main_script, may_break, one_width, place_in_english, rare, running_text,
-    script_of, title_problem, with_full_stop, word_count,
+    columns, join_lines, join_sentences, main_script, may_break, mostly_east_asian, one_line, one_width,
+    place_in_english, rare, running_text, script_of, title_problem, whole_phrase, with_full_stop, word_count,
 )
 
 
@@ -45,11 +45,31 @@ class OtherTextIsUnchangedTests(unittest.TestCase):
             self.assertEqual(one_width(text), text)
             self.assertEqual(place_in_english(text), text)
             self.assertEqual(join_lines(text), text.replace("\n", " "))
+            self.assertEqual(one_line(text), " ".join(text.split()))
+        self.assertEqual(with_full_stop("See [Table 1.]"), "See [Table 1.].")
+
+    def test_the_language_of_a_paper(self) -> None:
+        for text, expected in (
+            ("本文研究数字金融。References: Smith (2020)", True), ("본 연구는 환율을 다룬다. OLS", True),
+            ("The term 户口 means household registration.", False), ("", False),
+        ):
+            self.assertEqual(mostly_east_asian(text), expected, text)
 
 
 class PassageTests(unittest.TestCase):
     def test_a_space_beside_a_chinese_character_says_nothing(self) -> None:
         self.assertEqual(running_text("数字金融 对企业\n创新 DID 模型"), "数字金融对企业创新DID模型")
+
+    def test_a_space_beside_a_quoted_chinese_word_says_nothing(self) -> None:
+        self.assertEqual(running_text("缩小“数字鸿沟”\n“十三五”\n2016年"), "缩小“数字鸿沟”“十三五”2016年")
+        self.assertEqual(running_text("采用 GMM\n“系统”估计"), "采用GMM“系统”估计")
+        self.assertEqual(running_text("the “digital divide” in"), "the “digital divide” in")
+
+    def test_a_whole_phrase_may_touch_a_chinese_character(self) -> None:
+        for phrase, text, expected in (
+            ("Table 1", "如Table 1所示", True), ("Table 1", "Table 10", False), ("聚类", "DID聚类标准误", True), ("GDP", "GDPs", False),
+        ):
+            self.assertEqual(bool(re.search(whole_phrase(phrase), text)), expected, text)
 
     def test_a_korean_space_counts(self) -> None:
         self.assertNotEqual(running_text("경제 주체는"), running_text("경제주체는"))
@@ -58,6 +78,7 @@ class PassageTests(unittest.TestCase):
         self.assertEqual(join_lines("数字金融对企业\n创新的影响"), "数字金融对企业创新的影响")
         self.assertEqual(join_lines("한국 경제\n성장"), "한국 경제 성장")
         self.assertEqual(join_lines("第一段。\n\n第二段。"), "第一段。\n\n第二段。")
+        self.assertEqual(one_line("增加约 12.5%，对企\r\n业创新"), "增加约 12.5%，对企业创新")
 
     def test_width_changes_no_position(self) -> None:
         text = "表１，（３）列　⼯业"
@@ -82,6 +103,7 @@ class SentenceTests(unittest.TestCase):
     def test_a_full_stop_follows_the_script(self) -> None:
         self.assertEqual(with_full_stop("结果见表1"), "结果见表1。")
         self.assertEqual(with_full_stop("The paper says “影响”"), "The paper says “影响”.")
+        self.assertEqual(with_full_stop("Write “边界处的均衡行动不唯一”"), "Write “边界处的均衡行动不唯一”.")
         for text in ("结果稳健。", "结果稳健吗？", "他说：“稳健。”", "Robust.", ""):
             self.assertEqual(with_full_stop(text), text)
 

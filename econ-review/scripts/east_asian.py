@@ -46,7 +46,8 @@ _HAN = re.compile(f"[{HAN}]")
 _KANA = re.compile(f"[{KANA}]")
 _HANGUL = re.compile(f"[{HANGUL}]")
 _LATIN_LETTER = re.compile("[A-Za-z\u00c0-\u024f\u0370-\u052f]")
-_SPACE_BESIDE_UNSPACED = re.compile(f" (?=[{UNSPACED}])|(?<=[{UNSPACED}]) ")
+# Curly quotation marks also belong to Latin text, so they count only around these characters.
+_SPACE_BESIDE_UNSPACED = re.compile(f" (?=[“‘]?[{UNSPACED}])|(?<=[{UNSPACED}]) |(?<=[{UNSPACED}][”’]) ")
 _LINE_END = r"[ \t]*(?<!\n)\n(?!\n)[ \t]*"
 _LINE_END_BESIDE_UNSPACED = re.compile(f"(?<=[{UNSPACED}]){_LINE_END}|{_LINE_END}(?=[{UNSPACED}])")
 
@@ -86,6 +87,14 @@ def mostly_unspaced(value: str) -> bool:
     return unspaced > max(len(_LATIN_LETTER.findall(value)), len(_HANGUL.findall(value)))
 
 
+def mostly_east_asian(value: str) -> bool:
+    """Whether *value* reads as Chinese, Japanese, or Korean, as a paper with English references still does.
+
+    One such letter says as much as two or more Latin letters.
+    """
+    return 2 * len(_EAST_ASIAN_LETTER.findall(value)) > len(_LATIN_LETTER.findall(value))
+
+
 # --- Comparing and searching -------------------------------------------------
 
 
@@ -103,12 +112,27 @@ def running_text(value: str) -> str:
     return _SPACE_BESIDE_UNSPACED.sub("", " ".join(value.split()))
 
 
+def whole_phrase(phrase: str) -> str:
+    """Return a pattern that finds *phrase*, but not as a part of a longer word or number.
+
+    An East Asian character marks no limit, so the phrase may touch one: "表1的标准误".
+    """
+    before = "" if is_east_asian(phrase[:1]) else f"(?<!{WORD_CHARACTER})"
+    after = "" if is_east_asian(phrase[-1:]) else f"(?!{WORD_CHARACTER})"
+    return before + re.escape(phrase) + after
+
+
 # --- Reading a printed passage -----------------------------------------------
 
 
 def join_lines(value: str) -> str:
     """Undo the line breaks of a printed passage; a blank line still ends a paragraph."""
     return re.sub(_LINE_END, " ", _LINE_END_BESIDE_UNSPACED.sub("", value))
+
+
+def one_line(value: str) -> str:
+    """Write a printed passage on one line, for display. Spaces inside its lines stay."""
+    return " ".join(join_lines(value.replace("\r\n", "\n")).split())
 
 
 # --- Counting ----------------------------------------------------------------
@@ -147,14 +171,16 @@ def title_problem(title: str) -> bool:
 
 def ends_sentence(text: str) -> bool:
     """Whether *text* ends with a full stop, question mark, or exclamation mark of any script."""
-    return re.search(r"[.?!。！？｡][”’\"')\]」』）]*$", text) is not None
+    return re.search(r"[.?!。！？｡][”’\"')」』）]*$", text) is not None
 
 
 def with_full_stop(text: str) -> str:
     """End a sentence with the full stop of its script, unless it has one."""
     if not text or ends_sentence(text):
         return text
-    return text + ("。" if mostly_unspaced(text) else ".")
+    # An English sentence may end with a long Chinese quotation.
+    own_words = re.sub("“[^”]*”|「[^」]*」", "", text) or text
+    return text + ("。" if mostly_unspaced(own_words) else ".")
 
 
 def join_sentences(parts: Iterable[str]) -> str:
