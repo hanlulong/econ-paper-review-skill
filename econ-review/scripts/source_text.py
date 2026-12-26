@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from east_asian import HANGUL, SAME_GLYPH, has_east_asian, running_text
+from east_asian import HANGUL, SAME_GLYPH, has_east_asian, running_text, whole_letters
 
 
 _MARKER = r"<!-- (?:PDF page \d+|SRC-\d{2,}-PDF-B\d{4,};[^<>]*) -->"
@@ -55,8 +55,8 @@ def same_passage(content: str, canonical: str) -> bool:
     keep it or drop it. Nor does it say whether a Korean line ends inside a word,
     so the quotation may have a space there or none.
     """
-    quoted = running_text(drop_pdf_markers(content).translate(SAME_GLYPH))
-    plain = drop_pdf_markers(canonical).translate(SAME_GLYPH)
+    quoted = running_text(whole_letters(drop_pdf_markers(content)).translate(SAME_GLYPH))
+    plain = whole_letters(drop_pdf_markers(canonical)).translate(SAME_GLYPH)
     if quoted == running_text(plain):
         return True
     pattern, end = "", 0

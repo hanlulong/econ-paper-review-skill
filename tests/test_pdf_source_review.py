@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from typing import Any
@@ -338,6 +339,9 @@ class EastAsianSourceTextTests(unittest.TestCase):
             (full.replace("중요한", "주요한"), False),
         ))
         self.check(printed("가계부채(DSR 기준", ")가 소비에"), (("가계부채(DSR 기준)가 소비에", True),))
+        # Some PDF files store each letter in parts.
+        in_parts = unicodedata.normalize("NFD", printed("고용은 늘", "었다"))
+        self.check(in_parts, (("고용은 늘었다", True), ("고용은 줄었다", False)))
         self.check(printed("고용은 감소하였다.", "그러나 연구개발", "(R&D)은 늘었다."), (
             ("고용은 감소하였다. 그러나 연구개발(R&D)은 늘었다.", True), ("고용은 감소하였다.그러나 연구개발(R&D)은 늘었다.", False),
         ))

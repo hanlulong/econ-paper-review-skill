@@ -79,7 +79,12 @@ SAME_GLYPH.update(zip(
     map(ord, "⺎⺒⺓⺠⻁⻄⻅⻆⻉⻋⻑⻓⻔⻘⻙⻚⻛⻜⻝⻢⻣⻤⻥⻦⻨⻩⻪⻫⻬⻭⻮⻯⻰⻲"),
     "兀巳幺民虎西见角贝车長长门青韦页风飞食马骨鬼鱼鸟麦黄黾斉齐歯齿竜龙亀",
 ))
-_SAME_WIDTH = {0x3000: " ", **{code: chr(code - 0xFEE0) for code in range(0xFF01, 0xFF5F)}}
+_SAME_WIDTH = {
+    0x3000: " ", **{code: chr(code - 0xFEE0) for code in range(0xFF01, 0xFF5F)},
+    # Half-width kana, in which "ﾃﾞ" has two characters. They become "テ" and its mark.
+    **{code: unicodedata.normalize("NFKC", chr(code)) for code in range(0xFF61, 0xFFA0)},
+}
+_LETTER_IN_PARTS = re.compile(f"[{HANGUL}]+|[{KANA}][\u3099\u309a]")
 
 
 def has_east_asian(value: str) -> bool:
@@ -128,8 +133,13 @@ def mostly_right_to_left(value: str) -> bool:
 
 
 def one_width(value: str) -> str:
-    """Write full-width letters, digits, and signs as ordinary ones, position by position."""
+    """Write full-width letters, digits, and signs, and half-width kana, as ordinary ones, position by position."""
     return value.translate(_SAME_WIDTH).translate(SAME_GLYPH)
+
+
+def whole_letters(value: str) -> str:
+    """Put Korean letters and kana together that some PDF files and file names store in parts."""
+    return _LETTER_IN_PARTS.sub(lambda parts: unicodedata.normalize("NFC", parts.group(0)), value)
 
 
 def running_text(value: str) -> str:
@@ -286,7 +296,6 @@ def place_in_english(value: str) -> str:
 
 # --- Setting type ------------------------------------------------------------
 
-_LETTER_IN_PARTS = re.compile(f"[{HANGUL}]+|[{KANA}][\u3099\u309a]")
 _VARIANT_MARK = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 
 
@@ -297,8 +306,7 @@ def printable_form(value: str) -> str:
     characters, and marks that only choose a variant of a character. An accent
     after a Latin letter stays as it is, because a comment may be about it.
     """
-    value = _LETTER_IN_PARTS.sub(lambda parts: unicodedata.normalize("NFC", parts.group(0)), value)
-    return _VARIANT_MARK.sub("", value.translate(SAME_GLYPH))
+    return _VARIANT_MARK.sub("", whole_letters(value).translate(SAME_GLYPH))
 
 
 def missing_characters(place: str, characters: Iterable[str]) -> tuple[str, str]:

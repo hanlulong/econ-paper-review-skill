@@ -258,6 +258,9 @@ class QuerySourceTests(unittest.TestCase):
             ("表1", "如表 1 所示", 1), ("表 1", "如表1所示", 1), ("청년 고용", "청년고용은", 1),
             ("표준오차", "강건한 표준 오차를", 1), ("구조 VAR", "구조VAR 모형", 1), ("고용", "비교하고 용이하게", 0),
             ("3215家", "包含３２１５家企业", 1), ("３２１５家", "包含3215家企业", 1), ("第(3)列", "第（3）列显示", 1), ("平行趋势", "其中标准误聚类到省份层面", 0),
+            # Some PDF files store a Korean letter or a voiced kana in parts, or kana in half width.
+            ("평행 추세", unicodedata.normalize("NFD", "평행 추세를 가정한다"), 1), ("データ", unicodedata.normalize("NFD", "このデータは"), 1),
+            (unicodedata.normalize("NFD", "추세"), "평행 추세를", 1), ("データ", "ﾊﾟﾈﾙﾃﾞｰﾀの分析", 1), ("위약", unicodedata.normalize("NFD", "평행 추세를"), 0),
         )
         for term, text, expected in cases:
             with self.subTest(term=term, text=text), tempfile.TemporaryDirectory() as temporary:

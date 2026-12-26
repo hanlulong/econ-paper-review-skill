@@ -13,8 +13,8 @@ sys.path.insert(0, str(REPO_ROOT / "econ-review" / "scripts"))
 import east_asian  # noqa: E402
 from east_asian import (  # noqa: E402
     columns, east_asian_letters, is_unspaced, join_lines, main_script, may_break, missing_characters,
-    mostly_east_asian, mostly_right_to_left, one_line, one_width, place_in_english, printable_form,
-    running_text, script_of, title_problem, whole_phrase, with_full_stop, word_count,
+    mostly_east_asian, mostly_right_to_left, one_line, one_width, place_in_english, printable_form, running_text,
+    script_of, title_problem, whole_letters, whole_phrase, with_full_stop, word_count,
 )
 
 
@@ -111,6 +111,7 @@ class PassageTests(unittest.TestCase):
         text = "表１，（３）列　⼯业︑产业︒"
         self.assertEqual(one_width(text), "表1,(3)列 工业、产业。")
         self.assertEqual(len(one_width(text)), len(text))
+        self.assertEqual(whole_letters(one_width("ﾊﾟﾈﾙ｡")), "パネル。")
 
     def test_a_long_run_of_spaces_takes_no_time(self) -> None:
         start = time.process_time()

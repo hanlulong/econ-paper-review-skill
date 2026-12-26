@@ -8,6 +8,7 @@ import bisect
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -20,6 +21,7 @@ from east_asian import (  # noqa: E402
     mostly_east_asian,
     one_line,
     one_width,
+    whole_letters,
 )
 from safe_io import (  # noqa: E402
     canonical_portable_path,
@@ -106,6 +108,9 @@ def _word_pattern(word: str) -> str:
                 parts.append(rf"(?:[ \t]*(?=\r?\n){_GAP})?")
         else:
             parts.append(_EQUIVALENT_CHARACTERS.get(character) or re.escape(character))
+            in_parts = unicodedata.normalize("NFD", character)
+            if has_east_asian(character) and in_parts != character:
+                parts[-1] = f"(?:{character}|{in_parts})"
         index += 1
     return "".join(parts)
 
@@ -115,7 +120,7 @@ def phrase_pattern(phrase: str, *, ignore_case: bool = True) -> re.Pattern[str]:
 
     Search ``one_width(text)``, in which every character keeps its position.
     """
-    words = one_width(phrase).split()
+    words = whole_letters(one_width(phrase)).split()
     pattern = "".join(map(_word_pattern, words[:1]))
     for before, word in zip(words, words[1:]):
         sides = before[-1] + word[0]
@@ -131,7 +136,7 @@ def absence_term_pattern(term: str) -> re.Pattern[str]:
     A Chinese word has two or three characters and stands inside a sentence
     without spaces. "SE" may touch such characters, as in "采用SE值".
     """
-    term = one_width(term).strip()
+    term = whole_letters(one_width(term)).strip()
     pattern = phrase_pattern(term)
     if len(term) <= 3 and term.isalnum() and not has_east_asian(term):
         letter = rf"[^\W_{EAST_ASIAN}]"
