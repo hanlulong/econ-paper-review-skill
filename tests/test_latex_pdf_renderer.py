@@ -297,6 +297,10 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         )
         # A lone sign set as math before a number is not a price.
         self.assertEqual(MODULE.render_inline("$-$0.8 and $<$0.05"), "$-$0.8 and $<$0.05")
+        for text in ("净收入分别为$1万和$−1万。", "净收入为$−10万元至$−1万元", "Costs $.25–$.50."):
+            self.assertEqual([(token.kind, token.text) for token in MODULE.inline_tokens(text)], [("text", text)])
+        period = [token.text for token in MODULE.inline_tokens("第$-1期$GDP增速为$g_t$。") if token.kind == "math"]
+        self.assertEqual(period, ["-1期", "g_t"])
 
     def test_links_keep_their_address_and_other_brackets_stay_text(self) -> None:
         doi = "https://doi.org/10.1016/S0304-3932(02)00116-7"
@@ -467,6 +471,11 @@ class EastAsianTextTests(unittest.TestCase):
         self.assertIn(rf"\$5 with \texttt{{\Rchar{{β}}}} and $\hat β$ and \(β {sign}\).", source)
         self.assertIn(f"\\[\nβ ≥ {sign}\n\\]\n\n\\[\nβ\n\\]", source)
 
+    def test_a_mathematical_letter_in_the_text_comes_from_the_math_font(self) -> None:
+        report = "# R\n\n## Case\n\nThe set 𝒳 is not X.\n"
+        self.assertIn(r"The set \ensuremath{𝒳} is not X.", self.source(report, lacking=("𝒳", "")))
+        self.assertIn(r"The set \Rchar{X} is not X.", self.source(report, lacking=("𝒳", "𝒳")))
+
     def test_the_log_tells_the_signs_of_the_text_from_those_of_the_formulas(self) -> None:
         fonts = {
             "β": "[LibertinusMono-Regular.otf]/OT:script=latn;!", "\u2009": '"name:Libertinus Mono:mode=node;"!',
@@ -475,10 +484,10 @@ class EastAsianTextTests(unittest.TestCase):
         log = "".join(f"Missing character: There is no {sign} (U+{ord(sign):04X}) in font {font}\n" for sign, font in fonts.items())
         self.assertEqual(MODULE._lacking(log), ("β\u2009", "☆ñ"))
 
-    def test_a_letter_of_a_formula_in_the_text_prints_as_an_ordinary_one(self) -> None:
+    def test_a_letter_of_a_formula_in_the_text_prints_as_in_the_formula(self) -> None:
         # The text layer of a PDF writes a formula with these letters.
         source = self.source("# R\n\n## Case\n\n> where 𝛽 is 𝔼[𝑦] and $𝛽$\n", lacking=("𝛽𝔼𝑦", ""))
-        self.assertIn(r"where \Rchar{β} is \Rchar{𝔼}[\Rchar{y}] and $𝛽$", source)
+        self.assertIn(r"where \ensuremath{𝛽} is \Rchar{𝔼}[\ensuremath{𝑦}] and $𝛽$", source)
 
     def test_a_hebrew_letter_is_refused_although_the_latin_fonts_have_it(self) -> None:
         source = self.source("# R\n\n## Data\n\nThe paper says ש.\n")

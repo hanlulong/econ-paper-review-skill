@@ -56,7 +56,7 @@ _INGESTION_MARKER = r"<!-- (?:PDF page [0-9]+|SRC-[0-9]+-PDF-B[0-9]+;[^\n]*?) --
 _LINE_NUMBER = r"(?<=\n)[0-9]{1,4}(?=[ \t]*(?:\r?\n|\Z))"
 _GAP = rf"[\s~]+(?:(?:{_INGESTION_MARKER}|{_LINE_NUMBER})[\s~]*)*"
 # A word divided at the end of a line, or carrying a soft hyphen.
-_DIVISION = rf"(?:\u00ad|[-\u2010\u00ad][ \t]*(?=\r?\n){_GAP})?"
+_DIVISION = rf"(?:\u00ad|[-\u2010\u00ad][ \t]*(?=\r?\n){_GAP}|(?=\x1f){_GAP})?"
 _EQUIVALENT_CHARACTERS = {
     "'": "['\u2018\u2019]", "\u2018": "['\u2018\u2019]", "\u2019": "['\u2018\u2019]",
     '"': '["\u201c\u201d]', "\u201c": '["\u201c\u201d]', "\u201d": '["\u201c\u201d]',
@@ -67,6 +67,10 @@ _HYPHENS = "-\u2010\u2011\u2013"
 _UNSPACED = re.compile(f"[{UNSPACED}]")
 _KOREAN = re.compile(f"[{HANGUL}]")
 _KOREAN_DIVISION = rf"(?:[ \t]*(?=\r?\n){_GAP})?"
+# The end of a line inside a full-width number or word, as in "２０" and "１６年".
+_WIDE_LINE_END = re.compile(rf"(?<=[０-９Ａ-Ｚａ-ｚ])\n(?=(?:{_GAP})?[０-９Ａ-Ｚａ-ｚ])")
+# ``searchable`` puts this white space in its place, so that no other text looks divided.
+_WIDE_DIVISION = rf"(?:(?=\x1f){_GAP})?"
 _LIGATURES = {"ffi": "\ufb03", "ffl": "\ufb04", "ff": "\ufb00", "fi": "\ufb01", "fl": "\ufb02"}
 
 ZERO_HIT_NOTE = (
@@ -74,6 +78,10 @@ ZERO_HIT_NOTE = (
     "and the notation, and look at any table or figure that exists only as an image."
 )
 
+_REFERENCES = re.compile(
+    r"(?im)^[^\w\n]*(?:\w{1,3}[^\w\n]+)?(?:参\s*考\s*文\s*献|參\s*考\s*文\s*獻|引用文献|참고\s*문헌|references|bibliography)[^\w\n]*$"
+    r"|\\begin\{thebibliography\}"
+)
 LANGUAGE_NOTE = (
     "Every search term is in Latin letters, but most of the paper is not. "
     "Search for the words that the paper itself uses."
@@ -94,6 +102,15 @@ def _word_pattern(word: str) -> str:
             parts.append(korean_gap)
         elif pair.isalpha():
             parts.append(_DIVISION)
+        elif pair.isalnum():
+            parts.append(_WIDE_DIVISION)
+        number = re.match("[0-9]{2,}", word[index:])
+        if number:
+            # The end of one number and the start of the next are not a number.
+            divided = _WIDE_DIVISION.join(number[0])
+            parts.append(f"(?:{number[0]}|(?<![0-9]){divided}(?![0-9]))")
+            index += len(number[0])
+            continue
         ligature = next((key for key in _LIGATURES if word[index:].casefold().startswith(key)), None)
         if ligature:
             letters = word[index:index + len(ligature)]
@@ -115,10 +132,24 @@ def _word_pattern(word: str) -> str:
     return "".join(parts)
 
 
+def searchable(text: str) -> str:
+    """Write a text in the form that the patterns search. Every character keeps its position.
+
+    A mark replaces each line end that can stand inside a full-width number or word.
+    """
+    def mark(end: re.Match[str]) -> str:
+        above = text[text.rfind("\n", 0, end.start()) + 1:end.start()].strip()
+        below = re.match(rf"(?:{_GAP})?(.*)", text[end.end():end.end() + 400])[1].strip()
+        # Two rows of a column are two numbers.
+        return "\n" if re.fullmatch("[０-９]+", above) and re.fullmatch("[０-９]+", below) else "\x1f"
+
+    return one_width(_WIDE_LINE_END.sub(mark, text))
+
+
 def phrase_pattern(phrase: str, *, ignore_case: bool = True) -> re.Pattern[str]:
     """Match a phrase as printed, across line breaks, blocks, and divided words.
 
-    Search ``one_width(text)``, in which every character keeps its position.
+    Search ``searchable(text)``, in which every character keeps its position.
     """
     words = whole_letters(one_width(phrase)).split()
     pattern = "".join(map(_word_pattern, words[:1]))
@@ -814,7 +845,7 @@ class SourceQuery:
         stop = False
         for source_id in selected_source_ids:
             text, integrity, ingestion = self.authenticate(source_id)
-            for match in expression.finditer(text if exact else one_width(text)):
+            for match in expression.finditer(text if exact else searchable(text)):
                 if skipped < offset:
                     skipped += 1
                     continue
@@ -971,7 +1002,7 @@ class SourceQuery:
                     units.append((position, order, f"{source_id}: {title}"))
             positions = [unit[0] for unit in units]
             first = (0, 0, f"{source_id}: opening" if units else source_id)
-            searched = one_width(blank_running_heads(text))
+            searched = searchable(blank_running_heads(text))
             for term, pattern in patterns:
                 places: dict[tuple[int, str], list[re.Match[str]]] = {}
                 for match in pattern.finditer(searched):
@@ -988,7 +1019,7 @@ class SourceQuery:
                     for term, pattern in patterns:
                         if term in groups.get((source_id, number), {}).get("terms", []):
                             continue
-                        matches = list(pattern.finditer(one_width(page_text)))
+                        matches = list(pattern.finditer(searchable(page_text)))
                         if matches:
                             add(
                                 source_id, number, f"{source_id} p. {number}", term, len(matches),
@@ -1001,14 +1032,17 @@ class SourceQuery:
         )
 
     def terms_in_another_language(self, terms: list[str]) -> bool:
-        """Say whether every term is in Latin letters, but the paper is in Chinese, Japanese, or Korean."""
+        """Say whether every term is in Latin letters, but the paper is in Chinese, Japanese, or Korean.
+
+        Such a paper can have a long list of references in English, which does not count.
+        """
         if any(has_east_asian(term) or not re.search("[A-Za-z]", term) for term in map(one_width, terms)):
             return False
         paper = ""
         for source_id, source in self.sources.items():
             if source.get("role") == "manuscript":
                 try:
-                    paper += drop_pdf_markers(self.authenticate(source_id)[0])
+                    paper += _REFERENCES.split(drop_pdf_markers(self.authenticate(source_id)[0]))[0]
                 except ValueError:
                     continue  # absence_hits reports a source that it cannot search.
         return mostly_east_asian(paper)

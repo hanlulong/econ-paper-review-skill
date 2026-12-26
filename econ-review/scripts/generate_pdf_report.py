@@ -12,9 +12,10 @@ import re
 import shutil
 import sys
 import tempfile
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
-from itertools import groupby
+from itertools import combinations, groupby
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -27,10 +28,12 @@ from safe_io import (  # noqa: E402
 )
 import generate_reports  # noqa: E402
 from east_asian import (  # noqa: E402
-    has_east_asian, is_right_to_left, join_lines, may_break, missing_characters, printable_form,
+    has_east_asian, is_right_to_left, join_lines, main_script, may_break, missing_characters, printable_form,
     title_problem,
 )
+from formula_text import formula_markup, plain_text  # noqa: E402
 from latex_pdf_renderer import (  # noqa: E402
+    MATH_LETTER,
     LatexInstallError,
     LatexRenderError,
     RenderProfile,
@@ -48,7 +51,7 @@ try:
     import reportlab
     from reportlab import rl_config
     from reportlab.lib import colors
-    from reportlab.lib.enums import TA_LEFT
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT
     from reportlab.lib.pagesizes import A4, LETTER
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
@@ -148,6 +151,8 @@ BUNDLED_FONTS = {
     "ERDejaVuItalic": "DejaVuSans-Oblique.ttf",
     "ERDroid": "DroidSansFallback.ttf",
     "ERDroidBold": "DroidSansFallback.ttf",
+    "ERComma": "DroidSansFallback-LeftComma.ttf",
+    "ERCommaBold": "DroidSansFallback-LeftComma.ttf",
 }
 
 
@@ -171,11 +176,14 @@ def _bundled_fonts(font_name: str) -> tuple[str, ...]:
     for name, file in BUNDLED_FONTS.items():
         if name not in registered:
             pdfmetrics.registerFont(TTFont(name, str((FONT_ASSETS / file).resolve(strict=True))))
+    # Droid has the comma in the middle of its space, as in Taiwan and Hong Kong.
+    # Simplified Chinese and Japanese have it on the left.
+    comma = ("ERComma",) if COMMA_ON_THE_LEFT else ()
     if font_name == FONT_STATE.bold:
-        return "ERDejaVuBold", "ERDejaVu", "ERDroidBold"
+        return "ERDejaVuBold", "ERDejaVu", *(f"{name}Bold" for name in (*comma, "ERDroid"))
     if font_name == FONT_STATE.italic:
-        return "ERDejaVuItalic", "ERDejaVu", "ERDroid"
-    return "ERDejaVu", "ERDroid"
+        return "ERDejaVuItalic", "ERDejaVu", *comma, "ERDroid"
+    return "ERDejaVu", *comma, "ERDroid"
 
 
 def _font_of(character: str, font_name: str) -> str | None:
@@ -195,7 +203,7 @@ class _ReportText(PDFTextObject):
     """Text in which the bold of Droid Sans Fallback, which has one weight, gets an outline."""
 
     def _textOut(self, text: str, TStar: int = 0) -> None:
-        outlined = self._fontname == "ERDroidBold"
+        outlined = self._fontname in {"ERDroidBold", "ERCommaBold"}
         if outlined:
             self.setStrokeColor(self._fillColorObj)
             self._code.append(f"{self._fontsize * 0.02:.3f} w 2 Tr")
@@ -344,7 +352,7 @@ class ReviewDocTemplate(BaseDocTemplate):
         level = getattr(flowable, "_toc_level", None)
         if level is None:
             return
-        text = flowable.getPlainText()
+        text = getattr(flowable, "_outline_text", "") or flowable.getPlainText()
         key = getattr(flowable, "_bookmark_key", None)
         if not isinstance(key, str):
             return
@@ -566,26 +574,78 @@ def document_entries(review_dir: Path) -> list[DocumentEntry]:
     return entries
 
 
-def _clean_text(value: str) -> str:
-    """Write characters that the fonts lack in the nearest form that they have."""
+def _with_font_characters(value: str) -> str:
+    """Write characters that the fonts lack in the nearest form that they have, but keep mathematical letters."""
     for character in "\u2011\u2012\u2013\u2014\u2212":
         if not _prints(FONT_STATE.body, character):
             value = value.replace(character, "-")
-    return ordinary_letters(printable_form(value)).replace("\u00a0", " ")
+    return printable_form(value).replace("\u00a0", " ")
+
+
+def _clean_text(value: str) -> str:
+    """Write a text that has one style, such as code, in characters that the fonts have."""
+    return ordinary_letters(_with_font_characters(value))
+
+
+def _letters_in_style(markup: str) -> str:
+    """Set mathematical letters, which the fonts lack, as ordinary letters in the same style.
+
+    A plain letter would pass for another symbol: "𝒳" is not "X".
+    """
+    def styled(letter: re.Match[str]) -> str:
+        name = unicodedata.name(letter[0], "")
+        plain = html.escape(ordinary_letters(letter[0]))
+        if re.search("ITALIC|SCRIPT|FRAKTUR", name):
+            plain = f"<i>{plain}</i>"
+        return f"<b>{plain}</b>" if "BOLD" in name else plain
+
+    return MATH_LETTER.sub(styled, markup)
+
+
+def _looks_the_same(markup: str, *, bold: bool) -> bool:
+    """Whether a letter stands in a formula in two styles that the fonts do not tell apart.
+
+    The bold font has no slanted letters, so in bold text all styles look the same.
+    """
+    letters: dict[str, set[str]] = {"": set(), "i": set(), "b": set(), "bi": set()}
+    style: set[str] = set()
+    for closing, tag, text in re.findall(r"<(/?)(\w+)[^<>]*>|([^<>]+)", markup):
+        if tag in {"b", "i"}:
+            style = style - {tag} if closing else style | {tag}
+        letters["".join(sorted(style))].update(filter(str.isalpha, html.unescape(text)))
+    alike = letters.values() if bold else (letters["b"], letters["bi"])
+    return any(one & other for one, other in combinations(alike, 2))
+
+
+def _formula(formula: str, *, bold: bool = False) -> str | None:
+    """Return the markup of a simple formula whose signs all can be printed, and told apart."""
+    markup = formula_markup(formula)
+    if (
+        markup is None or _looks_the_same(markup, bold=bold)
+        or not all(_font_of(character, FONT_STATE.body) for character in plain_text(markup))
+    ):
+        return None
+    return markup
 
 
 def inline_markup(
-    value: str, fonts: FontSet, *, quoted: bool = False, linked: bool = False
+    value: str, fonts: FontSet, *, quoted: bool = False, linked: bool = False, bold: bool = False
 ) -> str:
     """Convert a deliberately small, safe Markdown inline subset."""
     output: list[str] = []
-    for token in inline_tokens(_clean_text(value).strip(), quoted=quoted):
+    for token in inline_tokens(_with_font_characters(value).strip(), quoted=quoted):
         if token.kind in {"strong", "emphasis", "link"}:
             content = inline_markup(
-                token.text, fonts, quoted=token.quoted, linked=linked or token.kind == "link"
+                token.text, fonts, quoted=token.quoted, linked=linked or token.kind == "link",
+                bold=bold or token.kind == "strong",
             )
+        elif token.kind == "code":
+            content = html.escape(ordinary_letters(token.text), quote=True)
         else:
-            content = html.escape(token.source if token.kind == "math" else token.text, quote=True)
+            content = _formula(token.text, bold=bold) if token.kind == "math" else None
+            if content is None:
+                content = html.escape(token.source if token.kind == "math" else token.text, quote=True)
+            content = _letters_in_style(content)
         # Relative report links cannot be opened from a standalone PDF, so they
         # carry no address and print as a plain label.
         if token.url and not linked:
@@ -644,9 +704,13 @@ def styles(fonts: FontSet) -> dict[str, ParagraphStyle]:
             leading=13.2, textColor=charcoal, spaceBefore=9, spaceAfter=4, keepWithNext=True,
         ),
         "quote": ParagraphStyle(
-            "ERQuote", parent=base["BodyText"], fontName=fonts.italic, fontSize=8.8,
+            "ERQuote", parent=base["BodyText"], fontName=fonts.body, fontSize=8.8,
             leading=12.2, textColor=colors.HexColor("#34495E"), leftIndent=2,
             rightIndent=2, spaceAfter=0,
+        ),
+        "formula": ParagraphStyle(
+            "ERFormula", parent=base["BodyText"], fontName=fonts.body, fontSize=9.4,
+            leading=15, textColor=charcoal, alignment=TA_CENTER, spaceBefore=2, spaceAfter=8,
         ),
         "code": ParagraphStyle(
             "ERCode", parent=base["Code"], fontName=fonts.mono, fontSize=7.7,
@@ -669,7 +733,17 @@ def heading_paragraph(
 ) -> Paragraph:
     global HEADING_SERIAL
     key = "doc_title" if level == 0 else "h1" if level == 1 else "h2" if level == 2 else "h3"
-    paragraph = Paragraph(inline_markup(text, FONT_STATE), style_map[key])
+    markup = inline_markup(text, FONT_STATE, bold=True)
+    paragraph = Paragraph(markup, style_map[key])
+
+    # Bookmarks have no raised or lowered letters: "10^6" must not become "106", nor "x_{t+1}" "x_t+1".
+    def script(match: re.Match[str]) -> str:
+        content = re.sub("<[^<>]*>", "", match[2])
+        return ("_" if match[1] == "sub" else "^") + (content if len(html.unescape(content)) == 1 else f"{{{content}}}")
+
+    paragraph._outline_text = html.unescape(  # type: ignore[attr-defined]
+        re.sub("<[^<>]*>", "", re.sub(r"<(sub|super)\b[^<>]*>(.*?)</\1>", script, markup))
+    )
     paragraph._toc_level = min(level, 3)  # type: ignore[attr-defined]
     paragraph._include_in_toc = include_in_toc  # type: ignore[attr-defined]
     paragraph._bookmark_key = f"section-{HEADING_SERIAL}"  # type: ignore[attr-defined]
@@ -702,7 +776,7 @@ def markdown_table(
         textColor=colors.white,
     )
     data = [
-        [Paragraph(inline_markup(cell, FONT_STATE), head_style if row_index == 0 else cell_style)
+        [Paragraph(inline_markup(cell, FONT_STATE, bold=row_index == 0), head_style if row_index == 0 else cell_style)
          for cell in row]
         for row_index, row in enumerate(rows)
     ]
@@ -919,7 +993,11 @@ def markdown_flowables(
             if not closed and index < len(lines):
                 math_lines.append(_clean_text(lines[index]))
                 index += 1
-            flowables.append(code_block("\n".join(math_lines), style_map["code"]))
+                closed = True
+            typed = "\n".join(math_lines)
+            # Without its end, the formula would take in the text that follows.
+            markup = _formula(re.sub(r"^\s*(?:\$\$|\\\[)|(?:\$\$|\\\])\s*$", "", typed)) if closed else None
+            flowables.append(Paragraph(markup, style_map["formula"]) if markup else code_block(typed, style_map["code"]))
             continue
         paragraph_lines = [line]
         index += 1
@@ -1015,7 +1093,7 @@ def cover_flowables(
         Spacer(1, 1.0 * inch),
         SectionBreak(width * 0.16, colors.HexColor("#2457A6")),
         Spacer(1, 0.42 * inch),
-        Paragraph(inline_markup(paper_title, FONT_STATE), style_map["cover_title"]),
+        Paragraph(inline_markup(paper_title, FONT_STATE, bold=True), style_map["cover_title"]),
         Spacer(1, 0.22 * inch),
         Paragraph("Referee Report", style_map["cover_subtitle"]),
         *(
@@ -1035,7 +1113,7 @@ def build_pdf(review_dir: Path, output: Path, *, page_size: str, font_dir: Path 
     :func:`build_professional_pdf`, which prefers the LaTeX renderer whenever
     a supported TeX engine is installed.
     """
-    global FONT_STATE, HEADING_SERIAL
+    global COMMA_ON_THE_LEFT, FONT_STATE, HEADING_SERIAL
     review_dir = review_dir.expanduser().absolute()
     reject_package_links(review_dir)
     review_dir = review_dir.resolve(strict=True)
@@ -1044,6 +1122,9 @@ def build_pdf(review_dir: Path, output: Path, *, page_size: str, font_dir: Path 
     errors, _notes = unprintable_text(review_dir)
     if errors:
         raise ValueError("\n- ".join(["the PDF cannot show some letters", *errors]))
+    COMMA_ON_THE_LEFT = main_script(
+        _portable_document_path(review_dir, entry.path).read_text(encoding="utf-8") for entry in document_entries(review_dir)
+    ) in {"hans", "ja"}
     style_map = styles(FONT_STATE)
     pagesize = LETTER if page_size == "letter" else A4
     left = right = 0.72 * inch
@@ -1254,6 +1335,7 @@ def _profile_bytes(profile: RenderProfile) -> bytes:
 
 FONT_STATE = FontSet("Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Courier")
 HEADING_SERIAL = 0
+COMMA_ON_THE_LEFT = False
 
 
 def main() -> int:

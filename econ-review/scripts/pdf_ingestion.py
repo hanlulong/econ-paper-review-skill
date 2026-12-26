@@ -28,6 +28,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
+from itertools import groupby
 from pathlib import Path, PurePath
 from typing import Any, Iterable
 
@@ -81,6 +82,7 @@ from east_asian import (  # noqa: E402
     is_unspaced,
     is_unspaced_letter,
     join_lines,
+    mostly_east_asian,
     mostly_right_to_left,
     one_width,
     place_in_english,
@@ -806,8 +808,10 @@ def glyph_fonts(pdf: Path, glyphs: list[dict[str, Any]]) -> None:
             for row in located:
                 by_page[row["page"]].append(row)
             for page_number, rows in by_page.items():
+                page = document.pages[page_number - 1]
                 characters = [
-                    char for char in document.pages[page_number - 1].chars
+                    {**char, "bbox": from_page_corner(page, (char["x0"], char["top"], char["x1"], char["bottom"]))}
+                    for char in page.chars
                     if char["text"].startswith("(cid:") or any(damaged_glyph(value) for value in char["text"])
                 ]
                 names: dict[str, dict[int, str] | None] = {}
@@ -817,8 +821,8 @@ def glyph_fonts(pdf: Path, glyphs: list[dict[str, Any]]) -> None:
                     fonts = {
                         char["fontname"] for char in characters
                         if char["text"] in {row["char"], f"(cid:{ord(row['char'])})"}
-                        and x0 - 1 <= (char["x0"] + char["x1"]) / 2 <= x1 + 1
-                        and char["top"] < y1 and char["bottom"] > y0
+                        and x0 - 1 <= (char["bbox"][0] + char["bbox"][2]) / 2 <= x1 + 1
+                        and char["bbox"][1] < y1 and char["bbox"][3] > y0
                     }
                     font = fonts.pop() if len(fonts) == 1 else None
                     # A code in the private-use area comes from the character
@@ -872,6 +876,10 @@ def whole_lines(lines: list[list[dict[str, Any]]]) -> list[list[dict[str, Any]]]
     return [line for _, line in sorted(zip(first, whole), key=lambda row: row[0])]
 
 
+# InDesign writes this mark, which prints nothing, where the lines below are to be indented.
+INDENT_MARK = "\u200c\x07"
+
+
 def read_page_layout(page: ET.Element, ordinals: dict[int, int], originals: dict[int, str]) -> list[dict[str, Any]]:
     """Read Poppler's blocks, lines and words, keeping each word's position."""
     blocks: list[dict[str, Any]] = []
@@ -887,9 +895,13 @@ def read_page_layout(page: ET.Element, ordinals: dict[int, int], originals: dict
                 if local_name(word.tag) != "word":
                     continue
                 text = word.text or ""
+                original = originals.get(ordinals[id(word)], text)
+                if INDENT_MARK in original:
+                    original = original.replace(INDENT_MARK, "")
+                    text = "".join(char for char in original if xml_10_character_allowed(char))
                 words.append({
                     "text": text,
-                    "original": originals.get(ordinals[id(word)], text),
+                    "original": original,
                     "bbox": [float_attr(word, name) for name in ("xMin", "yMin", "xMax", "yMax")]
                     if "xMin" in word.attrib else None,
                 })
@@ -1077,6 +1089,20 @@ def printed_order(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [block for row in rows for block in sorted(row, key=lambda block: block["bbox"][0])]
 
 
+def paragraphs_alternate(boxes: list[list[float]], gutter: float) -> bool:
+    """Whether Poppler goes back to the left column at a line above the end of what it read in the right one.
+
+    Below a wide figure, it goes back to a line below that end. One or two lines
+    are the names of authors, or the cells of a table.
+    """
+    runs = [list(run) for _, run in groupby(boxes, lambda box: box[0] >= gutter - 5)]
+    return any(
+        before[0][0] >= gutter - 5 and min(len(before), len(after)) >= 3
+        and after[0][1] < max(box[3] for box in before) - (before[-1][3] - before[-1][1])
+        for before, after in zip(runs, runs[1:])
+    )
+
+
 def read_by_column(
     blocks: list[dict[str, Any]], lines: dict[int, list[list[dict[str, Any]]]], gutter: float,
 ) -> tuple[list[dict[str, Any]], bool]:
@@ -1086,40 +1112,71 @@ def read_by_column(
     them the blocks move only if Poppler jumps between the columns and full
     lines of prose stand in both. What stands above or below the caption of a
     table across both columns stays as it is, because the rows of a table
-    belong together.
+    belong together. A note ends the table. In an East Asian paper the caption
+    stands above the table, so the lines above it are text.
     """
     prose = [box for block in blocks for line in lines[id(block)] for box in prose_boxes(line)]
     margin = min(box[0] for box in prose)
     width = gutter - margin
     printed = [line for block in blocks for line in lines[id(block)]]
     boxes = [word_box(line) for line in printed]
-    wide: list[tuple[float, float, bool]] = []
+    wide: list[tuple[float, float, str]] = []
     for line, (x0, y0, x1, y1) in zip(printed, boxes):
-        table = caption_candidate_kind(normalize_line(joined_pieces(line))) == "caption_table"
+        words = normalize_line(joined_pieces(line))
         across = halves(line, gutter) is None
-        if table and not across:
-            # A caption at the left margin belongs to a wide table when nothing stands to its right.
-            across = x0 < margin + 5 and x1 < gutter and not any(
-                box[2] > gutter + 5 and box[1] < 2 * y1 - y0 and box[3] > 2 * y0 - y1 for box in boxes
+        kind = ""
+        caption = caption_candidate_kind(words)
+        if caption:
+            kind = caption.removeprefix("caption_")
+        elif not across and (object_note({"raw_text": words}) or re.match(r"\*+\s*p\s*<", one_width(words))):
+            kind = "note"
+        if kind and not across:
+            # On the left, both belong to a wide table or figure when nothing stands to their right.
+            # The rows of the table can start close below its caption, and end closer above its note.
+            below = 0 if kind == "note" else (y1 - y0) / 2
+            above = below
+            if kind != "note" and (kind == "figure" or x0 >= margin + 5):
+                # Where the right column has ended, an exhibit below the left one belongs to that column.
+                # A narrow one can stand between two widely spaced lines of the right column.
+                across = any(box[0] >= gutter - 5 and box[1] > y1 for box in boxes)
+                above = 1.2 * (y1 - y0)
+                if kind == "figure":
+                    # Beside a narrow figure, the text of the right column goes on.
+                    end = max((box[3] for box in prose if box[0] < gutter - 5 and box[3] <= y0), default=0.0)
+                    across = across and sum(box[0] >= gutter - 5 and end < box[1] < y0 for box in prose) < 3
+            else:
+                across = x0 < margin + 5
+            across = across and x1 < gutter and not any(
+                box[2] > gutter + 5 and box[1] < y1 + below and box[3] > y0 - above for box in boxes
             )
-        if across and (table or (x0 < gutter - 30 and x1 > gutter + 30)):
-            wide.append((y0, y1, table))
+        elif kind == "figure":
+            across = x0 < gutter - 30 and x1 > gutter + 30
+        if across and (kind or (x0 < gutter - 30 and x1 > gutter + 30)):
+            wide.append((y0, y1, kind))
     wide.sort()
+    # Without the caption of a wide table or figure above it, a short note belongs to its column.
+    limits = [
+        (top, bottom, kind == "table") for (_, _, before), (top, bottom, kind) in zip([(0.0, 0.0, ""), *wide], wide)
+        if kind != "note" or before in {"table", "figure"}
+    ]
+    east_asian = mostly_east_asian("".join(word["text"] for line in printed for word in line))
     unclear = False
     ordered = list(blocks)
-    for (_, top, above), (bottom, _, below) in zip([(0.0, 0.0, False), *wide], [*wide, (math.inf, 0.0, False)]):
+    for (_, top, above), (bottom, _, below) in zip([(0.0, 0.0, False), *limits], [*limits, (math.inf, 0.0, False)]):
         def between(box: list[float], top: float = top, bottom: float = bottom) -> bool:
             return top <= (box[1] + box[3]) / 2 <= bottom
 
         # For each line of prose in Poppler's order: its column, and whether it fills it.
         text = [(box[0] >= gutter - 5, box[2] - box[0] >= 0.8 * width) for box in prose if between(box)]
         jumps = sum(1 for before, after in zip(text, text[1:]) if before[0] != after[0])
-        if jumps < 6:
+        paragraphs = paragraphs_alternate([box for box in prose if between(box)], gutter)
+        # Of a few lines beside a table or figure, a third is enough.
+        if not paragraphs and jumps < min(6, max(2, 0.3 * len(text))):
             continue
         filled = [[full for right, full in text if right == side] for side in (False, True)]
         if (
-            above or below or jumps < 0.3 * len(text)
-            or any(sum(column) < max(4, 0.6 * len(column)) for column in filled)
+            above or (below and not east_asian) or (jumps < 0.3 * len(text) and not paragraphs)
+            or any(sum(column) < max(min(4, len(column) - 1), 0.6 * len(column) - 1) for column in filled)
         ):
             unclear = True
             continue
@@ -1178,7 +1235,11 @@ def two_column_order(
     if 2 * sum(gutter is not None for gutter in gutters) < max(1, sum(len(boxes) >= 12 for boxes in prose)):
         return layout, unclear
     ordered = list(layout)
+    known = [page for page, gutter in enumerate(gutters) if gutter is not None]
     for page, gutter in enumerate(gutters):
+        if gutter is None and prose[page]:
+            # A page with little text has its columns where the other left or right pages have them.
+            gutter = gutters[min(known, key=lambda other: ((other - page) % 2, abs(other - page)))]
         if gutter is not None:
             ordered[page], unclear[page] = read_by_column(layout[page], pages[page], gutter)
     return ordered, unclear
@@ -1188,8 +1249,8 @@ def two_column_order(
 DETACHED_LABEL = re.compile(
     rf"(?:[1-9]\d?(?:\.\d{{1,2}})*|[IVX]{{1,4}}|[Ⅰ-Ⅻ]|{NUMBER_WORD}|{FORMAL_NUMBER_WORD}|\({NUMBER_WORD}\)"
     r"|[第제]\s*\d+\s*[章节節장절])[.、]?"
-    rf"|[<\[]?\s*(?:[表图圖図]|표|그림)\s*{EXHIBIT_NUMBER}\s*[>\]]?[.:]?"
-    rf"|(?i:[<\[]\s*(?:table|figure)\s*{EXHIBIT_NUMBER}\s*[>\]])"
+    rf"|(?P<exhibit>[<\[]?\s*(?:[表图圖図]|표|그림)\s*{EXHIBIT_NUMBER}(?:\s*\([a-z]\))?\s*[>\]]?[.:]?"
+    rf"|(?i:[<\[]\s*(?:table|figure)\s*{EXHIBIT_NUMBER}\s*[>\]]))"
 )
 
 
@@ -1198,39 +1259,51 @@ def join_labels(blocks: list[dict[str, Any]], skip: set[int]) -> list[dict[str, 
 
     Poppler returns the two as separate blocks when the gap between them is
     wide. The first cells of a table row, which has more cells, are left alone.
-    Korean journals print "<Table 1>" at the left margin and center the title,
-    often an English one, in the line or in the rest of it.
+    Some journals print the number of a table at the left margin and center the
+    title, in Korean journals often an English one, in the line or the rest of it.
+    A widely spaced "结 论" is two blocks as well.
     """
-    margin = max((block["bbox"][2] for block in blocks), default=0.0)
-
     def text(block: dict[str, Any]) -> str:
         return one_width("".join(
             normalize_line(joined_pieces([word for word in line if id(word) not in skip])) for line in block["lines"]
         ))
 
+    # The box of a block can be much taller than its words.
+    boxes = {
+        id(block): word_box(words) if (words := [word for line in block["lines"] for word in line if word["bbox"]])
+        else block["bbox"] for block in blocks
+    }
+    margin = max((box[2] for box in boxes.values()), default=0.0)
+
     def right_of(label: dict[str, Any]) -> list[dict[str, Any]]:
-        x1, y0, y1 = label["bbox"][2], label["bbox"][1], label["bbox"][3]
+        _, top, x1, bottom = boxes[id(label)]
         row = [
-            block for block in blocks if block["bbox"][0] >= x1
-            and min(y1, block["bbox"][3]) - max(y0, block["bbox"][1]) >= 0.5 * (y1 - y0)
+            block for block in blocks for x0, y0, _, y1 in [boxes[id(block)]]
+            if x0 >= x1 and min(bottom, y1) - max(top, y0) >= 0.5 * min(bottom - top, y1 - y0)
         ]
-        return sorted(row, key=lambda block: block["bbox"][0])
+        return sorted(row, key=lambda block: boxes[id(block)][0])
 
     titles: dict[int, dict[str, Any]] = {}
     for label in blocks:
-        if len(label["lines"]) != 1 or not DETACHED_LABEL.fullmatch(text(label)) or not (row := right_of(label)):
+        if len(label["lines"]) != 1 or not (row := right_of(label)):
             continue
         title, *others = row
-        words, (x0, y0, x1, y1) = text(title), label["bbox"]
-        bracketed = text(label)[0] in "<["
-        centered = bracketed and any(
-            abs(title["bbox"][0] + title["bbox"][2] - left - margin) <= 2 * (y1 - y0) for left in (x0, x1)
+        number, words = text(label), text(title)
+        box, (x0, y0, x1, y1) = boxes[id(title)], boxes[id(label)]
+        match = DETACHED_LABEL.fullmatch(number)
+        if match:
+            fits = (number[0] in "<[" or east_asian_letters(words) >= 2) and columns(words) <= 80 and "。" not in words
+        else:
+            name = number[-1:] + words
+            fits = len(name) == 2 and east_asian_heading(name) and east_asian_heading(number + words)
+        centered = match and match["exhibit"] and any(
+            abs(box[0] + box[2] - left - margin) <= 2 * (y1 - y0) for left in (x0, x1)
         )
         if (
-            (bracketed or east_asian_letters(words) >= 2) and columns(words) <= 80 and "。" not in words
-            and len(title["lines"]) <= 2 and abs(title["bbox"][1] - y0) < y1 - y0
-            and (centered or title["bbox"][0] - x1 <= 3 * (y1 - y0))
-            and all(columns(text(other)) >= 20 for other in others)
+            fits and len(title["lines"]) <= 2 and abs(box[1] - y0) < y1 - y0
+            and (centered or box[0] - x1 <= 3 * (y1 - y0))
+            # Not the cells of a table. The number of an equation in the other column is not one either.
+            and all(columns(text(other)) >= 20 or re.fullmatch(r"\(\d{1,3}\)", text(other)) for other in others)
         ):
             titles[id(label)] = title
     taken = {id(title) for title in titles.values()}
@@ -1502,7 +1575,7 @@ EAST_ASIAN_CAPTION = re.compile(
 # What follows the number when a sentence starts with it. The exceptions are
 # words that start a title: 的士, 了解, はじめ, がん, のれん and とうもろこし.
 EAST_ASIAN_SENTENCE = re.compile(
-    r"\s*(?:[,。;)」』]|所[示列]|可[以知见見]|中[的,可第列报報给給显顯各]|的(?!士)"
+    r"\s*(?:[,。;)」』]|[A-Z]\s*部分(?!\s*:)|[为為是]\s*\d|所[示列]|可[以知见見]|中[的,可第列报報给給显顯各前数數结結]|的(?!士)"
     r"|(?:[和与與及或至到、~と]|および|및)\s*[<〈\[(]?\s*(?:附?[表图圖図표]|그림|第|\d)"
     rf"|(?:第|(?=\())(?:[\s\d()、~和与至到-]|{NUMBER_WORD})+[列行栏欄열행]"
     r"|(?:패널|(?i:panel))\s*[A-Z][가-힣]|참조[,.)]"
@@ -1684,14 +1757,16 @@ def math_dominated_heading_text(text: str) -> bool:
     return malformed_fragment or math_dominated or indexed_notation
 
 
-# "10 年间", "3 년 이내에" and "二、三线城市" start a line of a sentence, "0.052" and "67.74***" are cells of a
-# table, and ".." is in a table of contents.
+# "10 年间", "90 日後", "3 년 이내에" and "二、三线城市" start a line of a sentence, "0.052" and "67.74***"
+# are cells of a table, and ".." is in a table of contents.
 EAST_ASIAN_HEADING = re.compile(
     rf"(?!.*\.\.)(?:(?:{NUMBER_WORD}|{FORMAL_NUMBER_WORD})(?:[、.](?![二三四五六七八九][线線季产產])|\s)"
     rf"|\({NUMBER_WORD}\)|(?:附[录錄]|付録|부록)\s*(?:[A-Z]|\d+|{NUMBER_WORD})\s*[:、.\s]"
     rf"|第\s*(?:\d+|{NUMBER_WORD})\s*[章节節]\s|제\s*\d+\s*[장절]\s"
-    r"|(?:[1-9]\d?(?:\.\d{1,2})*(?:[.、](?!\d)|\s)|[1-9]\d?(?:\.\d{1,2})+(?![\d(*])|(?:[IVX]{1,4}|[Ⅰ-Ⅻ])[.、\s])"
-    r"(?!\s*(?:年(?!龄|齢|金)|[个個家](?!体|體|人|庭|别|別|案|族)|[万萬亿億%]|倍(?!差)"
+    r"|[1-9]\d?(?:[.-]\d{1,2})*[.、](?!\d)"
+    r"|(?:(?:[1-9]|1\d)\s|[1-9]\d?(?:\.\d{1,2})+(?![\d(*])|(?:[IVX]{1,4}|[Ⅰ-Ⅻ])[.、\s])"
+    r"(?!\s*(?:年(?!龄|齢|金)|月(?![次別别])|日(?![本常次程系内])|[个個家](?!体|體|人|庭|别|別|案|族|計|事|賃)"
+    r"|[万萬亿億%]|倍(?!差)"
     r"|(?:년|월|일|시|분|개|명|회|배|건|개월|등급|단계|[조억만]\s?원?)(?=[은는이가을를의에로과와:\s]|$))))"
     r"[^。,;!?=]{1,40}[^。,;!?=.]"
 )
@@ -1705,7 +1780,7 @@ def east_asian_heading(text: str) -> bool:
     """Whether a short block is a numbered or an ordinary section title in Chinese, Japanese, or Korean."""
     if len(text) > 200 or east_asian_letters(text) < 2:
         return False
-    title = join_lines(one_width(text))
+    title = re.sub(r"(?<=\d)[‐-―−ー](?=\d)", "-", join_lines(one_width(text)))
     name = place_in_english(re.sub(r"[\s:]", "", title))
     return bool(EAST_ASIAN_HEADING.fullmatch(title) or EAST_ASIAN_HEADING_NAME.fullmatch(name))
 
@@ -1827,6 +1902,7 @@ def object_detector_contract() -> dict[str, str]:
     functions = (
         caption_candidate_kind,
         east_asian_caption_kind,
+        translated_captions,
         narrative_exhibit_reference,
         clear_prose_with_incidental_math,
         categorical_legend_with_assignments,
@@ -2066,6 +2142,33 @@ def side_by_side(first: list[float], second: list[float]) -> bool:
     return first[2] <= second[0] or first[0] >= second[2]
 
 
+# "1", "3-2", "A1", or "1(b)" in a caption such as "図1(b) ..." or "Table1 ...".
+CAPTION_IDENTIFIER = re.compile(
+    r"(?:(?<![a-z])|(?<=table)|(?<=figure)|(?<=fig))([a-z]?)[.-]?(\d+(?:[.-]\d+)*)(?:\(?([a-z])(?![a-z]))?"
+)
+
+
+def translated_captions(rows: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Find each caption that repeats the one directly above it in another language, and return both.
+
+    Many journals in Chinese, Japanese, and Korean print "表1 ..." and below it
+    "Table 1 ...", which is one table. "図1a" and "Figure 1b" are two figures.
+    """
+    captions = [
+        (row, east_asian_caption_kind(row["raw_text"].strip().splitlines()[0]) is None, number.groups(default=""))
+        for row in rows if row["kind"] in {"caption_table", "caption_figure"}
+        if (number := CAPTION_IDENTIFIER.search(one_width(row["raw_text"]).casefold()))
+    ]
+    return [
+        (row, above) for row, english, number in captions for above, other, same in captions
+        if above["kind"] == row["kind"] and other != english and same[1] == number[1]
+        # One of the two languages can leave a letter out: "附表1" and "Table A1".
+        and all(not mine or not theirs or mine == theirs for mine, theirs in zip(number, same))
+        and 0 <= row["bbox"][1] - above["bbox"][3] < 2 * (row["bbox"][3] - row["bbox"][1])
+        and not side_by_side(above["bbox"], row["bbox"])
+    ]
+
+
 def object_note(block: dict[str, Any]) -> bool:
     """Return whether a block is a note/source line that belongs with an exhibit."""
     lines = [re.sub(r"\s+", " ", line).strip().casefold() for line in block.get("raw_text", "").splitlines()]
@@ -2112,11 +2215,14 @@ def region_from_caption(
     from substantial PDF graphics and surrounding content, stops at prose,
     headings, or the next caption, and unions the full nearby content span.
     """
-    x0, y0, x1, y1 = block["bbox"]
+    # A caption printed in two languages is one caption.
+    both = [block, *(row for row in rows if row.get("translates") == block["id"])]
+    own = {row["id"] for row in both}
+    x0, y0, x1, y1 = (pick(row["bbox"][side] for row in both) for side, pick in enumerate((min, min, max, max)))
     width, height = block["page_width"], block["page_height"]
     other_captions = [
         row for row in rows
-        if row["id"] != block["id"] and row.get("kind") in {"caption_table", "caption_figure"}
+        if row["id"] not in own and (row.get("kind") in {"caption_table", "caption_figure"} or "translates" in row)
     ]
     above_limit = max(
         (row["bbox"][3] for row in other_captions if row["bbox"][3] <= y0),
@@ -2145,7 +2251,7 @@ def region_from_caption(
     def content_score(direction: str) -> float:
         score = 0.0
         for row in rows:
-            if row["id"] == block["id"] or row.get("kind") == "header_footer":
+            if row["id"] in own or row.get("kind") == "header_footer":
                 continue
             bx0, by0, bx1, by1 = row["bbox"]
             in_side = (
@@ -2168,6 +2274,30 @@ def region_from_caption(
     if kind == "table":
         below_score += 0.08
     direction = "below" if below_score >= above_score else "above"
+    areas = graphic_score(above_graphics), graphic_score(below_graphics)
+    if kind == "figure" and min(areas) >= 0.8 * max(areas) > 0:
+        # Two plots of one size, with the caption between them. A plot above the first caption of the page
+        # and none below the last one, or a note directly below this caption, means that captions stand
+        # below their plots. Otherwise the caption stands closer to its own plot.
+        column = [x0, y0, x1, y1]
+        captions = [column, *(
+            row["bbox"] for row in other_captions
+            if row["kind"] != "caption_table" and not side_by_side(row["bbox"], column)
+        )]
+        middles = [(box[1] + box[3]) / 2 for box in substantial if not side_by_side(box, column)]
+        before = any(middle < min(box[1] for box in captions) for middle in middles)
+        after = any(middle > max(box[3] for box in captions) for middle in middles)
+        noted = any(
+            -4 <= row["bbox"][1] - y1 < 12 and object_note(row) and not side_by_side(row["bbox"], column)
+            for row in rows if row["id"] not in own
+        )
+        distances = y0 - max(box[3] for box in above_graphics), min(box[1] for box in below_graphics) - y1
+        if before != after:
+            direction = "above" if before else "below"
+        elif noted:
+            direction = "above"
+        elif 2 * max(min(distances), 0) < max(distances):
+            direction = "above" if distances[0] < distances[1] else "below"
     side_graphics = below_graphics if direction == "below" else above_graphics
     selected_rows: list[dict[str, Any]] = []
 
@@ -2176,12 +2306,12 @@ def region_from_caption(
         content_seen = bool(side_graphics)
         content_bottom = graphic_end
         for row in sorted(rows, key=lambda item: (item["bbox"][1], item["bbox"][0])):
-            if row["id"] == block["id"] or row.get("kind") == "header_footer":
+            if row["id"] in own or row.get("kind") == "header_footer":
                 continue
             by0, by1 = row["bbox"][1], row["bbox"][3]
             if by0 < y1 or by0 >= below_limit:
                 continue
-            if row.get("kind") in {"caption_table", "caption_figure"}:
+            if row.get("kind") in {"caption_table", "caption_figure"} or "translates" in row:
                 break
             if content_seen and by0 - content_bottom > height * 0.035 and by0 >= graphic_end:
                 break
@@ -2198,12 +2328,12 @@ def region_from_caption(
         content_seen = bool(side_graphics)
         content_top = graphic_start
         for row in sorted(rows, key=lambda item: (item["bbox"][1], item["bbox"][0]), reverse=True):
-            if row["id"] == block["id"] or row.get("kind") == "header_footer":
+            if row["id"] in own or row.get("kind") == "header_footer":
                 continue
             by0, by1 = row["bbox"][1], row["bbox"][3]
             if by1 > y0 or by1 <= above_limit:
                 continue
-            if row.get("kind") in {"caption_table", "caption_figure"}:
+            if row.get("kind") in {"caption_table", "caption_figure"} or "translates" in row:
                 break
             if content_seen and content_top - by1 > height * 0.035 and by1 <= graphic_start:
                 break
@@ -2217,7 +2347,7 @@ def region_from_caption(
         # Notes and sources commonly follow a below-figure caption.  Attach
         # only consecutive note blocks, never ordinary body prose.
         for row in sorted(rows, key=lambda item: (item["bbox"][1], item["bbox"][0])):
-            if row["id"] == block["id"] or row["bbox"][1] < y1 or row["bbox"][1] >= below_limit:
+            if row["id"] in own or row["bbox"][1] < y1 or row["bbox"][1] >= below_limit:
                 continue
             if object_note(row):
                 selected_rows.append(row)
@@ -2243,6 +2373,66 @@ def detector_warning(detector: str, scope: str, exc: BaseException) -> str:
     return f"{detector} failed for {scope} ({type(exc).__name__}){suffix}"
 
 
+TABLE_SETTINGS = {
+    "vertical_strategy": "lines", "horizontal_strategy": "lines",
+    "snap_tolerance": 3, "join_tolerance": 3, "intersection_tolerance": 4,
+}
+
+
+def from_page_corner(page: Any, bbox: Iterable[float]) -> list[float]:
+    """Measure from the corner of the page, as Poppler does. In some files the corner is not at zero."""
+    left, top = page.bbox[:2]
+    return [round(float(value) - corner, 3) for value, corner in zip(bbox, (left, top, left, top))]
+
+
+def with_open_sides(page: Any, found: list[Any]) -> list[Any]:
+    """Add the first and last column to tables with rules between their columns, but none at their sides.
+
+    Chinese journals print such tables. The horizontal rules show how wide the
+    table is. A panel title across all columns divides the grid, and the parts
+    are put together again.
+    """
+    rules = [edge for edge in page.edges if edge["orientation"] == "h"]
+    regions: list[tuple[list[float], list[Any]]] = []
+    for table in sorted(found, key=lambda table: table.bbox[1]):
+        x0, y0, x1, y1 = table.bbox
+        width = 0.0
+        while x1 - x0 > width:
+            width = x1 - x0
+            touching = [
+                rule for rule in rules
+                if y0 - 4 <= rule["top"] <= y1 + 4 and rule["x0"] <= x1 + 4 and rule["x1"] >= x0 - 4
+            ]
+            x0, x1 = min([x0, *(rule["x0"] for rule in touching)]), max([x1, *(rule["x1"] for rule in touching)])
+        if width <= table.bbox[2] - table.bbox[0] + 10:
+            regions.append(([], [table]))
+            continue
+        above = regions[-1][0] if regions else []
+        if (
+            above and abs(above[0] - x0) <= 3 and abs(above[2] - x1) <= 3 and 0 < y0 - above[3] <= 25
+            # A caption can start to the left of its table.
+            and not any(
+                caption_candidate_kind(line) for start in (x0, max(page.bbox[0], x0 - 60))
+                for line in (page.crop((start, above[3], x1, y0)).extract_text() or "").splitlines()
+            )
+        ):
+            above[3] = y1
+            regions[-1][1].append(table)
+        else:
+            regions.append(([x0, y0, x1, y1], [table]))
+    whole: list[Any] = []
+    for box, tables in regions:
+        if box:
+            left, top, right, bottom = page.bbox
+            inside = page.crop((
+                max(left, box[0] - 1), max(top, box[1] - 4), min(right, box[2] + 1), min(bottom, box[3] + 4),
+            ))
+            wide = inside.find_tables(table_settings={**TABLE_SETTINGS, "explicit_vertical_lines": [box[0], box[2]]})
+            tables = wide if len(wide) == 1 else tables
+        whole.extend(tables)
+    return whole
+
+
 def table_candidates(pdf: Path) -> tuple[dict[int, list[dict[str, Any]]], list[str]]:
     warnings: list[str] = []
     try:
@@ -2254,20 +2444,17 @@ def table_candidates(pdf: Path) -> tuple[dict[int, list[dict[str, Any]]], list[s
         with pdfplumber.open(pdf) as document:
             for page_number, page in enumerate(document.pages, 1):
                 try:
-                    found = page.find_tables(table_settings={
-                        "vertical_strategy": "lines", "horizontal_strategy": "lines",
-                        "snap_tolerance": 3, "join_tolerance": 3, "intersection_tolerance": 4,
-                    })
+                    found = with_open_sides(page, page.find_tables(table_settings=TABLE_SETTINGS))
                 except Exception as exc:
                     warnings.append(
                         detector_warning("table-grid detector", f"PDF page {page_number}", exc)
                     )
                     continue
                 for table in found:
-                    grid = table.extract() or []
+                    grid = [[cell and typeset_signs(cell) for cell in row] for row in table.extract() or []]
                     if len(grid) < 2 or max((len(row) for row in grid), default=0) < 2:
                         continue
-                    bbox = [round(float(value), 3) for value in table.bbox]
+                    bbox = from_page_corner(page, table.bbox)
                     output[page_number].append({"bbox": bbox, "grid": grid, "strategy": "pdfplumber_lines"})
     except Exception as exc:
         warnings.append(detector_warning("table-grid detector", "the PDF", exc))
@@ -2304,7 +2491,7 @@ def page_graphic_candidates(pdf: Path) -> tuple[dict[int, list[dict[str, Any]]],
                             continue
                         output[page_number].append({
                             "kind": kind,
-                            "bbox": [round(value, 3) for value in bbox],
+                            "bbox": from_page_corner(page, bbox),
                         })
     except Exception as exc:
         return output, [detector_warning("graphic-extent detector", "the PDF", exc)]
@@ -3247,6 +3434,9 @@ def ingest(args: argparse.Namespace) -> Path:
                 block["confidence"] = "low"
 
         by_page = page_blocks(raw_blocks)
+        for rows in by_page.values():
+            for row, above in translated_captions(rows):
+                row["kind"], row["translates"] = "paragraph", above["id"]
         equation_groups: dict[int, list[dict[str, Any]]] = {}
         for page in pages:
             joined, alone = numbered_equations(by_page.get(page["page"], []))

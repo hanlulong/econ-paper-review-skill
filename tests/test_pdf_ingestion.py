@@ -18,7 +18,9 @@ from typing import Any
 from unittest import mock
 
 from pypdf import PdfWriter
-from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, TextStringObject
+from pypdf.generic import (
+    ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, RectangleObject, TextStringObject,
+)
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
@@ -532,6 +534,31 @@ class PdfCandidateClassificationTests(unittest.TestCase):
                 with self.subTest(text=text):
                     self.assertEqual(self.classify(text)[0], kind)
 
+    def test_a_caption_in_two_languages_is_one_caption(self) -> None:
+        def found(*captions: tuple[str, float, float]) -> list[str]:
+            rows = [{"raw_text": text, "bbox": [x, y, x + 150, y + 9]} for text, x, y in captions]
+            for row in rows:
+                row["kind"] = self.classify(row["raw_text"])[0]
+                self.assertTrue(row["kind"].startswith("caption"))
+            return [row["raw_text"] for row, _ in MODULE.translated_captions(rows)]
+
+        japanese, english = "表１ 賃金の記述統計", "Table 1 Descriptive statistics of wages"
+        self.assertEqual(found((japanese, 80, 90), (english, 70, 102)), [english])
+        self.assertEqual(found((english, 70, 90), (japanese, 80, 102)), [japanese])
+        self.assertEqual(found(("図2 賃金の推移", 80, 300), ("Fig. 2 Wages over time", 80, 311)), ["Fig. 2 Wages over time"])
+        for text, x, y in (
+            ("Table 2 Descriptive statistics of wages", 70, 102), ("Figure 1 Wages over time", 70, 102),
+            (english, 320, 102), (english, 70, 300), ("表1 賃金の記述統計（続き）", 80, 102),
+        ):
+            with self.subTest(text=text, x=x, y=y):
+                self.assertEqual(found((japanese, 80, 90), (text, x, y)), [])
+        for above, below, same in (
+            ("図1a 賃金の推移", "Figure 1b Employment", False), ("図A1 賃金の推移", "Figure B1 Employment", False),
+            ("図1a 賃金の推移", "Figure 1a Wages", True), ("附表1 变量定义", "Table A1 Definitions", True), ("図3-2 賃金の推移", "Figure 3-2 Wages", True),
+        ):
+            with self.subTest(above=above, below=below):
+                self.assertEqual(found((above, 80, 90), (below, 80, 102)), [below] if same else [])
+
     def test_east_asian_sentences_about_an_exhibit_are_not_captions(self) -> None:
         for text in (
             "表1报告了主要变量的描述性统计。", "表 2 汇报了基准回归，被解释变量为投资。", "表3中第（1）列加入了控制变量", "图1和图2显示",
@@ -539,6 +566,7 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             "代表3个地区的企业", "表面2层结构", "그림 4-(b)는 고용률의 추이이다", "<표 3> (4)열에서는 임금을 통제하였다", "(표 2 참조). 임금은 올랐다",
             "<Figure 2> 패널 B는 자영업자를 나타낸다", "<Table 1>은 기초통계량을 보여 준다", "<Table 2> shows the estimates",
             "(Table 2) and the text", "[Table 2]",
+            "表 2 A 部分报告了稳健性检验", "表2中前三列为企业的投资", "圖 3 為 2001 年至 2010 年的匯率",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.classify(text)[0], "paragraph")
@@ -555,6 +583,7 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             "제2절 선행연구", "壹、緒論", "參︑實證結果", "摘要", "摘　要", "参考文献", "はじめに", "おわりに", "결론", "结论与政策建议",
             "一 引言", "附录 A 数据说明", "附录一：证明", "付録1 データの出所", "要約", "4 倍差法估计", "3 个案分析", "3 家族企业",
             "3 분석결과", "2 시계열 자료", "3.1. 개별 효과",
+            "３－２．賃金の推計", "４−１−２．頑健性の確認", "２．家計の貯蓄率", "3 家計の貯蓄率", "3 日本の労働市場", "12 月次データの出所",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.classify(text)[0], "heading")
@@ -562,6 +591,7 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             "10 年间企业数量增长了一倍", "二、三线城市的房价", "3 个地区的企业", "结论与政策建议。", "本文的结论", "10 년간의 자료를 이용하여.",
             "2.4 断行和断页............ 15", "2015 年", "数字金融 0.052", "3 倍以上的企业", "附录A中给出了证明",
             "3 년 이내에 폐업한 기업의 비중", "5 등급의 비중이 높다", "20 조 원을 지출한 정부", "35.217***(고정효과)", "4.250(확률효과)",
+            "30 日後に受け取る金額を尋ねた", "4 月以降の賃金を比べると", "65 歳以上の世帯を除いた", "10-12 月期の賃金", "3.25 倍に増えた企業",
         ):
             with self.subTest(text=text):
                 self.assertNotEqual(self.classify(text)[0], "heading")
@@ -742,6 +772,16 @@ class EastAsianLineTests(unittest.TestCase):
             self.joined((200, 225, 100, "表 1"), (72, 80, 300, "0.5"), (240, 330, 100, "描述性统计")),
             ["表 1 描述性统计", "0.5"],
         )
+        self.assertEqual(self.joined((200, 235, 100, "圖 4(b)"), (245, 330, 100, "動態效果")), ["圖 4(b) 動態效果"])
+        # The number at the left margin, and the title in the middle of the page.
+        self.assertEqual(
+            self.joined((72, 90, 100, "表２"), (250, 350, 100, "变量定义"), (72, 528, 200, "正文")), ["表２ 变量定义", "正文"],
+        )
+        # The box of a full-width digit can be twice as high as that of the title.
+        rows, _ = self.read(
+            [[(95, 205, 100, 215, "表"), (100, 202, 110, 224, "１")]], [[(270, 205, 342, 215, "样本分布")]], [[(76, 240, 536, 250, "正文")]],
+        )
+        self.assertEqual([row["raw_text"] for row in rows], ["表１ 样本分布", "正文"])
 
     def test_the_title_of_a_caption_may_be_centered_far_from_its_label(self) -> None:
         text = (72, 432, 60, "본문은 여기에서 시작한다")
@@ -755,16 +795,33 @@ class EastAsianLineTests(unittest.TestCase):
         ):
             self.assertEqual(self.joined(*row), [item[3] for item in row])
 
+    def test_a_spaced_section_title_is_one_block(self) -> None:
+        self.assertEqual(self.joined((230, 270, 100, "壹、前"), (285, 299, 100, "言")), ["壹、前 言"])
+        self.assertEqual(self.joined((247, 261, 100, "摘"), (289, 303, 100, "要"), (72, 500, 130, "正文")), ["摘 要", "正文"])
+        for name in ("壹、前 言", "摘 要"):
+            self.assertTrue(MODULE.east_asian_heading(name), name)
+        for row in ([(72, 84, 100, "男"), (98, 110, 100, "女")], [(72, 110, 100, "本文的结"), (120, 132, 100, "论")]):
+            self.assertEqual(self.joined(*row), [text for *_, text in row])
+
+    def test_an_equation_in_the_other_column_does_not_divide_a_title(self) -> None:
+        row = [(76, 84, 100, "5"), (100, 228, 100, "Ss モデルとその含意"), (370, 458, 100, "x = p + b - q + c - d"), (522, 534, 100, "(6)")]
+        self.assertEqual(self.joined(*row)[0], "5 Ss モデルとその含意")
+
     def test_other_text_beside_a_number_stays_where_it_is(self) -> None:
         for row in (
             [(72, 80, 100, "2"), (98, 200, 100, "Data")],
             [(72, 80, 100, "2"), (98, 140, 100, "东部地区"), (200, 230, 100, "0.52")],
             [(72, 80, 100, "2"), (200, 300, 100, "推定方法")],
+            [(72, 80, 100, "2"), (250, 350, 100, "推定方法"), (72, 528, 200, "本文")],
+            [(72, 90, 100, "表2"), (316, 528, 100, "本文的样本包括上市企业"), (72, 528, 200, "正文")],
         ):
             self.assertEqual(self.joined(*row), [text for *_, text in row])
         # A list whose numbers stand apart: no title is written twice.
-        numbers = [{"bbox": [72, y, 80, y + 12], "lines": [self.words((72, 80, n))]} for y, n in ((100, "1"), (114, "2"))]
-        titles = {"bbox": [98, 100, 180, 126], "lines": [self.words((98, 180, "样本选择")), self.words((98, 180, "变量定义"))]}
+        def line(x0: float, x1: float, y: float, text: str) -> list[dict[str, Any]]:
+            return [{"text": text, "bbox": [x0, y, x1, y + 12]}]
+
+        numbers = [{"bbox": [72, y, 80, y + 12], "lines": [line(72, 80, y, n)]} for y, n in ((100, "1"), (114, "2"))]
+        titles = {"bbox": [98, 100, 180, 126], "lines": [line(98, 180, 100, "样本选择"), line(98, 180, 114, "变量定义")]}
         self.assertEqual([len(block["lines"]) for block in MODULE.join_labels([*numbers, titles], set())], [2, 1])
 
 
@@ -894,6 +951,46 @@ class ColumnOrderTests(unittest.TestCase):
                 self.assertEqual(order[0], self.as_poppler_reads(pages)[0])
                 self.assertTrue(any("out of order" in warning for warning in records[0]["layout_warnings"]))
 
+    def test_the_caption_of_a_wide_figure_or_table_divides_a_page(self) -> None:
+        # Two lines of each column above a wide figure, and two below it.
+        parts = [*self.two_columns(top=740, count=2), (60, 500, "Figure 1: Wage growth"), *self.two_columns(top=460, count=2)]
+        # The rows of a table with long cells, below a caption that is neither centered nor at the margin.
+        table = [(100, 740, "Table 1: Variable definitions"), (60, 718, "Variable"), (316, 718, "Definition"), *self.two_columns(top=690, count=2)]
+        pages = [self.two_columns(), self.two_columns(), parts, self.two_columns(), table]
+        order, _ = self.read(pages)
+        columns = [*self.LEFT[:2], *self.RIGHT[:2]]
+        self.assertEqual(order[2], [*columns, "Figure", *columns])
+        self.assertEqual(order[4], self.as_poppler_reads(pages)[4])
+
+    def test_a_narrow_figure_does_not_divide_a_page(self) -> None:
+        # The right column goes on beside the figure, with one blank line opposite its caption.
+        page = [(60, 388, "Figure 1: Wages in all zones", 9.5), *self.column(60, "left", 366, 13)]
+        page += [line for line in self.column(316, "right", 740, 30) if line[1] != 388]
+        order, records = self.read([self.two_columns(), self.two_columns(), page])
+        self.assertEqual(order[2], ["Figure", *self.LEFT[:13], *(name for name in self.RIGHT if name != "right16")])
+        self.assertEqual(records[2]["layout_warnings"], [])
+
+    def test_a_short_note_ends_a_wide_table(self) -> None:
+        cells = [(x, 730 - 14 * row, f"{name}{row}") for row in range(6) for x, name in ((80, "row"), (250, "a"), (400, "b"))]
+        for note in ("* p < .1, ** p < .05, *** p < .01", "Source: Census of firms."):
+            table = [(60, 750, "Table 1: Means"), *cells, (60, 640, note)]
+            pages = [[*table, *self.two_columns(top=600, count=25)], self.two_columns()]
+            with self.subTest(note=note):
+                self.assertNotEqual(self.as_poppler_reads(pages)[0][-50:], self.LEFT[:25] + self.RIGHT[:25])
+                order, records = self.read(pages)
+                self.assertEqual(order[0][-50:], self.LEFT[:25] + self.RIGHT[:25])
+                self.assertEqual(records[0]["layout_warnings"], [])
+        # Without a note, nothing says where the table ends.
+        pages[0].remove((60, 640, note))
+        order, records = self.read(pages)
+        self.assertEqual(order[0], self.as_poppler_reads(pages)[0])
+        self.assertTrue(any("out of order" in warning for warning in records[0]["layout_warnings"]))
+        # Without a table above it, such a line is a part of its column.
+        left = [*self.column(60, "left", 740, 14), (60, 410, "Source: Census of firms."), *self.column(60, "left", 380, 14)]
+        right = [line for line in self.column(316, "right", 740, 30) if not 360 < line[1] < 460]
+        order, _ = self.read([left + right, self.two_columns()])
+        self.assertEqual(order[0][:29], [*self.LEFT[:14], "Source:", *self.LEFT[:14]])
+
     def test_a_caption_beside_the_other_column_belongs_to_a_narrow_table(self) -> None:
         left = [(60, 740, "Table 2: Sample", 9.5), *self.column(60, "left", 718, 29)]
         pages = [left + self.column(316, "right", 740, 30), self.two_columns()]
@@ -928,6 +1025,31 @@ class ColumnOrderTests(unittest.TestCase):
         pages = [self.two_columns(), self.two_columns(), names + self.column(316, "right", 740, 30)]
         self.assertEqual(self.read(pages)[0][2], self.as_poppler_reads(pages)[2])
 
+    def test_whole_paragraphs_of_two_columns_are_put_in_order(self) -> None:
+        def boxes(*runs: tuple[int, int, int]) -> list[list[float]]:
+            """Lines of prose in the order in which they are read: left edge, first row, number of rows."""
+            return [[x, 100 + 12 * row, x + 230, 110 + 12 * row] for x, first, count in runs for row in range(first, first + count)]
+
+        for runs, expected in (
+            # Back to the left column, above the end of what was read in the right one.
+            (((60, 0, 12), (316, 0, 28), (60, 12, 15), (316, 28, 16)), True),
+            # One column after the other, and the same again below a wide figure.
+            (((60, 0, 30), (316, 0, 30)), False), (((60, 0, 10), (316, 0, 10), (60, 25, 10), (316, 25, 10)), False),
+            # The names of two authors, and the cells of a table with long texts.
+            (((60, 0, 1), (316, 0, 2), (60, 1, 1), (316, 2, 1)), False), (((60, 0, 4), (316, 0, 5), (60, 5, 4), (316, 5, 3)), False),
+        ):
+            with self.subTest(runs=runs):
+                self.assertEqual(MODULE.paragraphs_alternate(boxes(*runs), 306), expected)
+
+    def test_the_few_lines_beside_a_figure_are_read_by_column(self) -> None:
+        for count in (2, 4, 8):
+            pages = [self.two_columns(), self.two_columns(), self.two_columns(), self.two_columns(count=count)]
+            with self.subTest(count=count):
+                self.assertNotEqual(self.as_poppler_reads(pages)[3], self.LEFT[:count] + self.RIGHT[:count])
+                order, records = self.read(pages)
+                self.assertEqual(order[3], self.LEFT[:count] + self.RIGHT[:count])
+                self.assertEqual(records[3]["layout_warnings"], [])
+
     @staticmethod
     def words(*items: tuple[str, float, float]) -> list[dict[str, Any]]:
         return [{"text": text, "bbox": [x0, 100, x1, 110]} for text, x0, x1 in items]
@@ -955,14 +1077,22 @@ class ColumnOrderTests(unittest.TestCase):
 
     def test_widely_spaced_columns_in_chinese_are_read_one_after_the_other(self) -> None:
         text = "本文利用城市层面的指数与企业数据，考察融资约束"
-        lines = [(x, 740 - 24 * index, f"{name}{index:02d}{text}", 9) for index in range(28)
-                 for x, name in ((60, "左"), (316, "右"))]
+
+        def lines(count: int) -> list[tuple[Any, ...]]:
+            return [(x, 740 - 24 * index, f"{name}{index:02d}{text}", 9) for index in range(count)
+                    for x, name in ((60, "左"), (316, "右"))]
+
+        # The title of a Chinese table stands above it, so the lines above the title are text.
+        table = [(230, 340, "表 1 主要变量的描述性统计", 9), (230, 320, "变量", 9), (400, 320, "均值", 9)]
         with tempfile.TemporaryDirectory() as tmp:
             pdf = Path(tmp) / "chinese.pdf"
-            make_unicode_pdf(pdf, [lines])
+            make_unicode_pdf(pdf, [lines(28), [*lines(16), *table]])
             _, blocks, _ = MODULE.parse_bbox_layout(pdf, Path(tmp), "SRC-01")
-        found = re.findall(r"[左右]\d\d", "".join(block["raw_text"].replace(" ", "") for block in blocks))
-        self.assertEqual(found, [f"{name}{index:02d}" for name in "左右" for index in range(28)])
+        for page, count in ((1, 28), (2, 16)):
+            found = re.findall(
+                r"[左右]\d\d", "".join(block["raw_text"].replace(" ", "") for block in blocks if block["page"] == page),
+            )
+            self.assertEqual(found, [f"{name}{index:02d}" for name in "左右" for index in range(count)])
 
 
 class ManuscriptGuardTests(unittest.TestCase):
@@ -1062,6 +1192,38 @@ class PdfObjectRegionTests(unittest.TestCase):
         self.assertGreater(bbox[1], 155)
         self.assertLessEqual(bbox[1], 190)
         self.assertGreaterEqual(bbox[3], 490)
+
+    def test_a_caption_in_two_languages_between_two_plots_belongs_to_the_nearer_one(self) -> None:
+        def row(name: str, kind: str, top: float, text: str) -> dict[str, Any]:
+            return self.block(name, kind, [150, top, 450, top + 10], text)
+
+        rows = [
+            row("ja-1", "caption_figure", 384, "図1 賃金の推移"), row("en-1", "caption_figure", 396, "Figure 1 Wages over time"),
+            row("note", "paragraph", 408, "Note: All values in thousands."),
+            row("ja-2", "caption_figure", 724, "図2 雇用の推移"), row("en-2", "caption_figure", 736, "Figure 2 Employment"),
+        ]
+        graphics = [{"kind": "image", "bbox": [100, top, 500, top + 290]} for top in (90, 430)]
+        for below, above in MODULE.translated_captions(rows):
+            below["kind"], below["translates"] = "paragraph", above["id"]
+        first, second = (MODULE.region_from_caption(rows[index], "figure", rows, graphics) for index in (0, 3))
+        self.assertEqual((first[1], first[3]), (86, 422))  # The plot, both captions, and the note.
+        self.assertEqual(second[3], 750)
+        self.assertGreaterEqual(second[1], 404)  # Not the first plot, nor its captions.
+        # The captions stand as close to the other plot, which has a caption of its own.
+        for shift in (6, 4):
+            rows = [row(name, kind, top, text) for name, kind, top, text in (
+                ("ja-1", "caption_figure", 384 + shift, "図1 賃金の推移"), ("en-1", "caption_figure", 404 + shift, "Figure 1 Wages over time"),
+                ("ja-2", "caption_figure", 724 + shift, "図2 雇用の推移"), ("en-2", "caption_figure", 744 + shift, "Figure 2 Employment"),
+            )]
+            for below, above in MODULE.translated_captions(rows):
+                below["kind"], below["translates"] = "paragraph", above["id"]
+            self.assertEqual(MODULE.region_from_caption(rows[0], "figure", rows, graphics)[1], 86)
+
+    def test_a_note_in_the_other_column_does_not_move_a_figure(self) -> None:
+        caption = self.block("caption", "caption_figure", [60, 407, 270, 419], "Figure 2: Wages")
+        note = self.block("note", "paragraph", [316, 409, 540, 421], "Note: Robust standard errors.")
+        graphics = [{"kind": "image", "bbox": [60, top, 280, top + 290]} for top in (90, 430)]
+        self.assertGreater(MODULE.region_from_caption(caption, "figure", [caption, note], graphics)[1], 400)
 
     def test_adjacent_captioned_tables_expand_to_cells_without_overlapping(self) -> None:
         first = self.block("caption-1", "caption_table", [180, 90, 430, 104], "Table 1: First")
@@ -1604,6 +1766,15 @@ class PdfIngestionTests(unittest.TestCase):
             packet = json.loads((package(root / "review") / "reconciliation" / "page-packets.json").read_text())["pages"][0]
             self.assertIn("suspicious_glyphs", packet["routing_reasons"])
 
+    def test_the_invisible_mark_of_indesign_is_not_a_lost_symbol(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / "note.pdf"
+            make_text_pdf(pdf, [([(72, 700, "Note: ~Each point is an estimate.")], "")], "\u200c\x07")
+            pages, blocks, _ = MODULE.parse_bbox_layout(pdf, Path(tmp), "SRC-01")
+            # A reviewer who quotes the note cannot see the mark.
+            self.assertEqual(blocks[0]["raw_text"], "Note: Each point is an estimate.")
+            self.assertEqual(pages[0]["unreadable_glyphs"], [])
+
     def test_renumbered_math_font_is_read_by_its_own_glyph_names(self) -> None:
         # Distiller and Ghostscript renumber embedded fonts. Read by the usual
         # position in the font, this epsilon would be reported as a Theta and
@@ -1754,6 +1925,48 @@ class PdfIngestionTests(unittest.TestCase):
             self.assertEqual(manifest["equations"], [])
             self.assertTrue(any("equation number(s) (7)" in row for row in manifest["pages"][0]["warnings"]))
 
+    def test_a_table_without_rules_at_its_sides_keeps_its_first_and_last_column(self) -> None:
+        def table(top: int) -> tuple[list[tuple[Any, ...]], str]:
+            """A header, a panel title across the table, and two rows, with rules only between the columns."""
+            cells = [
+                (x, top - y, text) for y, row in (
+                    (14, ("name", "(1)", "(2)", "(3)")), (54, ("wage", "0.1", "0.2", "0.3")), (74, ("size", "0.4", "0.5", "0.6")),
+                ) for x, text in zip((80, 200, 320, 440), row)
+            ]
+            rules = [f"72 {top - y} m 520 {top - y} l" for y in (0, 20, 40, 60, 80)]
+            rules += [f"{x} {top - y} m {x} {top - y - length} l" for x in (180, 300, 420) for y, length in ((0, 20), (40, 40))]
+            return [*cells, (80, top - 34, "Panel A")], " ".join(rules) + " S"
+
+        for left in (80, 50):  # The caption can start to the left of its table.
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(left=left):
+                pdf = Path(tmp) / "open.pdf"
+                (first, rules), (second, more) = table(700), table(600)
+                make_text_pdf(pdf, [([*first, (left, 606, "Table 2: Firms"), *second], f"{rules} {more}")])
+                candidates, warnings = MODULE.table_candidates(pdf)
+                self.assertEqual(warnings, [])
+                self.assertEqual([[round(x) for x in row["bbox"][::2]] for row in candidates[1]], [[72, 520]] * 2)
+                for row in candidates[1]:
+                    self.assertEqual(row["grid"], [
+                        ["name", "(1)", "(2)", "(3)"], ["Panel A", None, None, None],
+                        ["wage", "0.1", "0.2", "0.3"], ["size", "0.4", "0.5", "0.6"],
+                    ])
+
+    def test_a_page_whose_corner_is_not_at_zero_has_its_crops_in_place(self) -> None:
+        rules = "\n".join([f"100 {y} m 400 {y} l S" for y in (600, 620, 640)] + [f"{x} 600 m {x} 640 l S" for x in (100, 250, 400)])
+        cells = [(x, y, "0.12") for x in (110, 260) for y in (606, 626)]
+        with tempfile.TemporaryDirectory() as tmp:
+            boxes = []
+            for corner in ((0, 0), (26, -30)):
+                pdf = Path(tmp) / "page.pdf"
+                make_text_pdf(pdf, [(cells, f"{rules} 100 300 200 100 re S")])
+                writer = PdfWriter(clone_from=pdf)
+                writer.pages[0].mediabox = RectangleObject((*corner, 612, 792))
+                writer.write(pdf)
+                table, graphic = (found(pdf)[0][1] for found in (MODULE.table_candidates, MODULE.page_graphic_candidates))
+                boxes.append((table[0]["bbox"], next(row["bbox"] for row in graphic if row["bbox"][3] - row["bbox"][1] > 90)))
+        for at_zero, moved in zip(*boxes):
+            self.assertEqual([round(a - b) for a, b in zip(at_zero, moved)], [26, 0, 26, 0])
+
     def test_plot_grid_is_not_listed_as_a_table(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1824,6 +2037,7 @@ class PdfIngestionTests(unittest.TestCase):
             page += [(110, 650, "本文的计量模型如下，其中下标分别表示企业与年份，并控制两类固定效应。", 10)]
             page += [(230, 620, "Y = α + βX + ε", 10), (440, 620, "（1）", 10)]
             page += [(210, 590, "表 1 主要变量的描述性统计", 10)]
+            page += [(205, 578, "Table 1 Descriptive statistics", 9)]
             page += [
                 item for row, name in enumerate(("变量", "投资", "现金流"))
                 for item in ((160, 565 - 20 * row, name, 10), (300, 565 - 20 * row, f"0.1{row}", 10))

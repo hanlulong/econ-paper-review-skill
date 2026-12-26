@@ -291,12 +291,34 @@ class QuerySourceTests(unittest.TestCase):
             self.assertFalse(result["verification"]["literal_match_in_authenticated_source"])
             self.assertEqual(self.search(root, "3215家", exact=True)["results"], [])
 
+    def test_a_line_end_inside_a_full_width_number_or_word_hides_nothing(self) -> None:
+        marker = "\n\n<!-- SRC-01-PDF-B0012; page=2; bbox=1,2,3,4; method=pdf_text_layer -->\n\n"
+        for term, text, expected in (
+            ("2019年", "２０１０年から２０\n１９年まで", True), ("2019年", f"２０１０年から２０{marker}１９年まで", True),
+            ("ＤＩＤモデル", f"推定はＤＩ{marker}Ｄモデル", True), ("employment", "employ-\nment", True),
+            ("Granger causality", "检验方法（Ｇｒａｎｇｅｒ\nＣａｕｓａｌｉｔｙ）。", True),
+            ("Granger causality", f"检验方法（Ｇｒａｎｇｅｒ{marker}Ｃａｕｓａｌｉｔｙ）。", True),
+            # Two rows of a column, and two years, are not one number.
+            ("1920", "年份\n２０１９\n２０２０", False), ("1920", "从２０１９\n２０２０年", False), ("2019", "２０\n１９", False),
+            ("12345人", "样本共１２\n３４５人。", True), ("over time", "We measure over\u00adtime pay.", False), ("overtime", "over\u00adtime pay", True),
+            # Two ordinary numbers in a column are two numbers.
+            ("2019", "20\n19", False), ("2019", f"20{marker}19", False), ("GMM", "GM\nM", False),
+        ):
+            with self.subTest(term=term, text=text):
+                searched = MODULE.searchable(text)
+                self.assertEqual(len(searched), len(text))
+                self.assertEqual(bool(MODULE.absence_term_pattern(term).search(searched)), expected)
+
     def test_absence_search_asks_for_terms_in_the_language_of_the_paper(self) -> None:
         chinese, korean = "采用双重差分法，标准误聚类到省份。", "환율이 수출에 미치는 영향을 분석한다."
+        english = "\n\n{}\n\nAngrist, J. and Pischke, J. (2009). Mostly Harmless Econometrics. Princeton University Press.\n" * 3
         for text, terms, expected in (
             (chinese, ["parallel trend", "DID"], True), (korean, ["pre-trend"], True),
             (chinese, ["DID", "平行趋势"], False), (chinese, ["DID", "θ"], False), (chinese, ["ＤＩＤ"], True),
             ("We study the 户口 system in China.", ["pre-trend"], False),
+            # A list of references in English does not make it an English paper.
+            (chinese + english.format("参考文献", "", ""), ["clustering"], True), (korean + english.format("References", "", ""), ["clustering"], True),
+            ("We study firms in China." + english.format("References", "", ""), ["clustering"], False),
         ):
             with self.subTest(text=text, terms=terms), tempfile.TemporaryDirectory() as temporary:
                 # The language of another source does not count.

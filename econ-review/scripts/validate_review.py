@@ -22,6 +22,7 @@ from east_asian import (  # noqa: E402
     one_width,
     place_in_english,
     running_text,
+    whole_letters,
     whole_phrase,
     word_count,
 )
@@ -371,8 +372,42 @@ def normalized_figure_identity(value: Any) -> str:
     return re.sub(r"^(?:appendix\s+)?fig(?:ure)?\.?\s+", "", normalized)
 
 
+_NAMED_EXHIBIT = re.compile(r"^((?:appendix\s+)?)(table|fig(?:ure)?)\.?\s+([^\s:;,()]*\d[^\s:;,()]*|[ivx]+\b)")
+
+
+# The numbers in "Table 1 and 2", but not the 2 in "Table 1, column 2".
+_EXHIBIT_LIST = re.compile(
+    r"(?:appendix\s+)?(?:table|fig(?:ure)?)s?\.?\s*("
+    r"(?:(?:and|or|to|through|vs|versus)\b\.?|[a-z]{0,2}[.-]?\d+(?:[.-]\d+)*[a-z]?(?![a-z0-9])|[\s,&/;+–~〜、和与與及と및-])+)"
+)
+
+
+def names_another_exhibit(key: Any, text: Any) -> bool:
+    """Whether both name an exhibit first, but not the same one: "Table 1" and "Figure 1", or "Table 2, column 1".
+
+    A list such as "Table 1 and 2" names each exhibit in it.
+    """
+    named = [
+        unicodedata.normalize("NFC", place_in_english(value)).casefold().strip() if isinstance(value, str) else ""
+        for value in (key, text)
+    ]
+    wanted, shown = map(_NAMED_EXHIBIT.match, named)
+    if not wanted or not shown:
+        return False
+    kind, number = wanted[2][:3], wanted[3].rstrip(".")
+    if shown[2][:3] == kind and shown[3].rstrip(".") == number:
+        return False
+    name, own = ("fig(?:ure)?" if kind == "fig" else "table"), rf"{re.escape(number)}(?![a-z0-9]|\.\d)"
+    if re.search(rf"\b{name}s?\.?\s*{own}", named[1]):
+        return False
+    listed = _EXHIBIT_LIST.match(named[1])
+    return shown[2][:3] != kind or not listed or not re.search(rf"(?<![a-z0-9.]){own}", listed[1])
+
+
 def identity_key_matches(key: Any, text: Any) -> bool:
     """Match a declared cue as a bounded phrase, avoiding Figure 1/Figure 10 collisions."""
+    if names_another_exhibit(key, text):
+        return False
     normalized_key = normalized_figure_identity(key)
     normalized_text = normalized_figure_identity(text)
     if not normalized_key or not normalized_text:
@@ -403,6 +438,8 @@ def normalized_table_identity(value: Any) -> str:
 
 def table_identity_key_matches(key: Any, text: Any) -> bool:
     """Match a table cue as a bounded phrase, avoiding Table 1/Table 10 collisions."""
+    if names_another_exhibit(key, text):
+        return False
     normalized_key = normalized_table_identity(key)
     normalized_text = normalized_table_identity(text)
     if not normalized_key or not normalized_text:
@@ -2411,7 +2448,8 @@ def normalize_quote(value: str) -> str:
 def normalize_source_transcription(value: str) -> str:
     """Normalize source prose without compatibility-folding mathematical glyphs."""
 
-    return one_width(running_text(unicodedata.normalize("NFC", drop_pdf_markers(value)))).translate(_QUOTE_FOLD)
+    value = one_width(running_text(unicodedata.normalize("NFC", drop_pdf_markers(value))))
+    return whole_letters(value).translate(_QUOTE_FOLD)
 
 
 def same_transcription(content: str, canonical: str) -> bool:
@@ -2759,9 +2797,12 @@ def _locator_numbers(field: str, text: str) -> set[str]:
     ):
         run = match.group(1)
         numbers.update(_plain_number(value) for value in re.findall(_LOCATOR_NUMBER, run))
-        for first, last in re.findall(r"(\d+)\)?\s*(?:[-–]|to)\s*\(?(\d+)", run):
-            if int(first) < int(last) <= int(first) + 200:
-                numbers.update(str(value) for value in range(int(first), int(last) + 1))
+        for first, last in re.findall(rf"({_LOCATOR_NUMBER})\)?\s*(?:[-–]|to)\s*\(?({_LOCATOR_NUMBER})", run):
+            first, last = (re.sub("[a-z]$", "", value) for value in (first, last))  # "(1)-(3a)"
+            stem, low = re.fullmatch(r"(.*?)(\d*)", first).groups()
+            high = last[len(stem):]  # "3.1" to "3.4" are four equations, and none of them is 2.
+            if last.startswith(stem) and low and high.isdigit() and int(low) < int(high) <= int(low) + 200:
+                numbers.update(_plain_number(f"{stem}{value}") for value in range(int(low), int(high) + 1))
     return numbers
 
 
@@ -2834,7 +2875,9 @@ def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool
         )
     if all(re.search("[章장]", place) for place in (str(value), anchor_locator)):
         # "第二章第二节" and "第三章第二节" have only the number inside the chapter in common.
-        stated, anchor = (re.sub(r"(section \w+\.(\w+)), section \2\b", r"\1", text) for text in (stated, anchor))
+        stated, anchor = (
+            re.sub(r"(section \w+\.(\w+)(?:-\w+\.(\w+))?), section \2(?:-\3)?\b", r"\1", text) for text in (stated, anchor)
+        )
     if re.search(rf"[A-Za-z]{{3}}|[{EAST_ASIAN}]{{2}}", stated) and re.search(
         re.escape(stated.casefold()) + r"(?!\d)", anchor.casefold(),  # "Section 1" is not in "Section 11".
     ):

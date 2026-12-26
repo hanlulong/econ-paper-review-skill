@@ -139,17 +139,18 @@ Poppler can emit XML 1.0-forbidden control characters in its bounding-box XHTML 
 
 The canonical page transcription keeps Poppler's block order. It does not
 impose a global top-to-bottom/left-to-right sort, because that interleaves
-lines from two-column papers. Poppler itself interleaves them when the lines
-are widely spaced; the ingester then puts the left column before the right one.
+lines from two-column papers. Poppler itself sometimes interleaves their lines
+or paragraphs; the ingester then puts the left column before the right one.
 It moves nothing in a one-column paper, or directly above or below the caption
 of a table that spans both columns, where two columns of text can be the cells
-of a table. When the order of such a page may still be wrong, the page record
-usually carries a warning: read that page from its render. Columns that stand
-very close together can be mixed without a warning, so read a passage that makes
-no sense from the render as well. A wide table without a
-caption can pass for two columns of text, so read its rows from the render too.
-Geometry-sensitive table and figure operations sort locally for their own
-purpose without changing reading order.
+of a table. A note or source line, or one such as `* p < .1`, ends the table,
+and the text below it is put in order. When the order of such a page may still
+be wrong, the page record usually carries a warning: read that page from its
+render. Columns that stand very close together can be mixed without a warning,
+so read a passage that makes no sense from the render as well. A wide table
+without a caption can pass for two columns of text, so read its rows from the
+render too. Geometry-sensitive table and figure operations sort locally for
+their own purpose without changing reading order.
 
 ## Tables
 

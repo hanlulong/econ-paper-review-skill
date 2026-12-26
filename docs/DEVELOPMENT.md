@@ -156,6 +156,10 @@ ReportLab's own fonts have the letters of Western Europe. Other characters take
 the fonts in `econ-review/assets/fonts`. When no font has a letter, both
 renderers stop and name the place; any other missing sign gives a note.
 
+The ReportLab report prints a simple formula as one (`formula_text.py`) and
+leaves any other, such as a fraction, as typed. Never let that module guess: a
+formula that differs from the one in the review is worse than its LaTeX code.
+
 Every current finalization requires a clean, nonempty `run.json.paper_title`
 verified against the manuscript. The cover contains only that title, “Referee
 Report,” and the assessment date. It contains no execution-mode, audience,

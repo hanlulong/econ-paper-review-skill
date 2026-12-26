@@ -357,6 +357,11 @@ class EastAsianSourceTextTests(unittest.TestCase):
         self.assertTrue(validate_review.same_transcription("观测值 123 456", "观测值 １２３ ４５６"))
         self.assertTrue(validate_review.same_transcription("自2019年起", "自２０\n１９年起"))
 
+    def test_half_width_kana_are_the_same_words(self) -> None:
+        self.assertTrue(validate_review.same_transcription("データを使う", "ﾃﾞｰﾀを使う"))
+        self.assertTrue(validate_review.term_occurs("パネル", "ﾊﾟﾈﾙ分析"))
+        self.assertFalse(validate_review.same_transcription("テータ", "ﾃﾞｰﾀ"))
+
     def test_a_wide_comma_at_a_line_end_is_followed_by_nothing(self) -> None:
         passage, reading = "企业增长，\nGDP上升", "企业增长，GDP上升"
         self.assertEqual(validate_review.normalize_quote(passage), validate_review.normalize_quote(reading))
@@ -434,6 +439,12 @@ class LocatorAgreementTests(unittest.TestCase):
             ("page", 7, "第8页", True), ("page", 7, "7쪽", False), ("page", 7, "8ページ", True),
             ("section", "4.2 稳健性检验", "四、实证结果，4.2 稳健性检验", False), ("section", "Ⅲ. 실증분석", "제4장", True),
             ("section", "Ⅲ. 실증분석", "제3장", False), ("equation", "(3)", "第3節 (4)式", True),
+            ("equation", "2", "式（3.1）～（3.4）", True), ("equation", "3.3", "式（3.1）～（3.4）", False), ("equation", "2", "Equations 1-3", False),
+            ("equation", "2", "Equations (3.1)-(3.4)", True), ("equation", "A.2", "Equations (A.1) to (A.3)", False),
+            ("section", "第2章第2节", "第2章第2节至第4节", False), ("section", "第2章第3节", "第2章第2节至第4节", False),
+            ("section", "第3章第4节", "第2章第2节至第4节", True), ("section", "第2章第5节", "第2章第2节至第4节", True),
+            ("section", "第2章第2节至第4节", "第3章第4节", True), ("section", "第2章第2节至第4节", "第2章第3节", False),
+            ("equation", "2", "Equations (1)–(3a)", False), ("equation", "3a", "Equations (1)–(3a)", False), ("equation", "4", "Equations (1)–(3a)", True),
             ("page", 6, "第5—6页", False), ("page", 7, "第5—6页", True), ("equation", "第(3)式", "第3节，式(4)", True),
             ("section", "第一节", "第十一节", True),
             ("section", "第二章第二节", "第三章第二节", True), ("section", "第二章", "第三章第二节", True), ("section", "제2장 제2절", "제3장 제2절", True),

@@ -3849,7 +3849,22 @@ class ValidateReviewTests(unittest.TestCase):
             ("Table 1", "表1的标准误", True), ("表1", "Table 1", True), ("Table 1", "表10的标准误", False), ("描述性统计", "表1描述性统计", True),
         ):
             self.assertEqual(MODULE.table_identity_key_matches(key, text), expected, (key, text))
-        for key, text, expected in (("图2", "Figure 2", True), ("그림 2", "[그림 2]의 추이", True), ("图2", "图22", False)):
+        for key, text, expected in (
+            # Another exhibit with the same number, and the number of a column.
+            ("表1", "图1", False), ("Table 1", "Figure 1", False), ("表1", "表2 第1列", False), ("Table 1", "Table 2, column 1", False),
+            # A text that names several exhibits, and an appendix table that calls itself Table 1.
+            ("Table 2", "Table 1 and 2", True), ("Table 2", "Tables 1 and 2", True), ("表2", "表1、表2", True),
+            ("Table 2", "表1、2", True), ("Table 2", "表1和2", True), ("Table 2", "表1と2", True), ("Table 2", "표 1 및 2", True),
+            ("Table 2", "Table 1 or 2", True), ("Table 1", "Table 2 with 1 lag", False),
+            ("Table 2", "Table 1: Effects at t+2", False), ("Table 2", "Table 1, columns 1 through 2", False), ("Table 2", "Table 1, 2", True),
+            ("Table A2", "Tables A1 and A2", True), ("Table 2", "Table 1, Panel A, and Table 2", True), ("Table 2", "Table 1 to 2.1", False),
+            ("Table 1", "Figure 1 and Table 1", True), ("Table 1", "Table 1. See Figure 2", True), ("附表1", "表1", True),
+        ):
+            self.assertEqual(MODULE.table_identity_key_matches(key, text), expected, (key, text))
+        for key, text, expected in (
+            ("图2", "Figure 2", True), ("그림 2", "[그림 2]의 추이", True), ("图2", "图22", False), ("Figure 1", "Table 1", False),
+            ("Figure 3", "Figures 2 and 3", True), ("Fig. 2", "Figure 2", True),
+        ):
             self.assertEqual(MODULE.identity_key_matches(key, text), expected, (key, text))
         self.assertEqual(MODULE.explicit_table_identifier("附表A1：变量定义"), "a1")
         self.assertEqual(MODULE.explicit_figure_identifier("第2図 推定結果"), "2")
