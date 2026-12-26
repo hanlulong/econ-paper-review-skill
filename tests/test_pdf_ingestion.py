@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -636,6 +638,36 @@ class EastAsianLineTests(unittest.TestCase):
             [(72, 80, 100, "2"), (200, 300, 100, "推定方法")],
         ):
             self.assertEqual(self.joined(*row), [text for *_, text in row])
+
+
+class ManuscriptGuardTests(unittest.TestCase):
+    def test_a_page_whose_fonts_name_no_characters_is_found(self) -> None:
+        nonsense = ["(cid:1234)", "(cid:77)", "(cid:3100)"] * 10
+        self.assertEqual(MODULE.pages_without_unicode({1: nonsense, 2: ["数", "字"] * 10, 3: ["(cid:77)"] * 10}), {1, 3})
+        # Older English papers: Poppler reads these codes.
+        self.assertEqual(MODULE.pages_without_unicode({1: ["(cid:12)", *"office"] * 10}), set())
+
+    def test_the_script_of_a_page_is_compared_with_the_ocr_language(self) -> None:
+        def tesseract(script: str, confidence: int) -> Any:
+            table = f"level\tconf\ttext\n1\t-1\t\n5\t{confidence}\tword\n"
+            return lambda command, **_: mock.Mock(stdout=f"Script: {script}\n" if "0" in command else table)
+
+        for script, confidence, language, expected in (
+            ("Han", 30, "eng", "Han"), ("Han", 30, "chi_sim+eng", None), ("Japanese", 30, "jpn_vert", None),
+            ("Korean", 30, "chi_sim", "Korean"), ("Latin", 30, "eng", None),
+            # The script was mistaken: English OCR is sure of its reading.
+            ("Han", 92, "eng", None),
+        ):
+            with self.subTest(script=script, language=language), \
+                    mock.patch.object(MODULE, "run", side_effect=tesseract(script, confidence)):
+                self.assertEqual(MODULE.unread_script(Path("page.png"), language), expected)
+        with mock.patch.object(MODULE, "run", side_effect=MODULE.IngestionError("too few characters")):
+            self.assertIsNone(MODULE.unread_script(Path("page.png"), "eng"))
+
+    def test_installed_ocr_languages_are_read_from_tesseract(self) -> None:
+        listing = mock.Mock(stdout='List of available languages in "/data/" (2):\nchi_sim\nscript/HanS\n', stderr="")
+        with mock.patch.object(MODULE, "run", return_value=listing):
+            self.assertEqual(MODULE.installed_ocr_languages(), ["chi_sim", "script/HanS"])
 
 
 class PdfPageGeometryTests(unittest.TestCase):
@@ -1411,6 +1443,16 @@ class PdfIngestionTests(unittest.TestCase):
             self.assertEqual(manifest["tables"][0]["status"], "bounded")
             self.assertLess(manifest["tables"][0]["bbox"][1], 60)
 
+    # ``run_cli`` starts another process; these tests replace one tool of the ingestion.
+    def ingest_here(self, pdf: Path, review: Path, *extra: str) -> dict[str, Any]:
+        arguments = MODULE.parser().parse_args([
+            "ingest", str(pdf), str(review), "--review-id", "PDF-TEST", "--source-id", "SRC-01", "--dpi", "150",
+            "--semantic-backend", "none", *extra,
+        ])
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            MODULE.ingest(arguments)
+        return self.manifest(package(review))
+
     CHINESE = (
         "本文利用中国地级市数字普惠金融指数与上市中小企业的匹配数据，考察数字金融",
         "对融资约束的影响。我们假定折现因子 β = 0.96，并在此基础上校准其余参数。结果",
@@ -1452,6 +1494,72 @@ class PdfIngestionTests(unittest.TestCase):
             manifest = self.manifest(self.ingest(pdf, root / "review"))
             self.assertEqual(len(manifest["pages"][0]["margin_line_numbers"]), 12)
             self.assertTrue(manifest["blocks"][0]["raw_text"].startswith("本文"))
+
+    def test_a_manuscript_in_a_right_to_left_script_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            arabic = root / "arabic.pdf"
+            lines = [(72, 700 - 20 * row, "تدرس هذه الورقة أثر الحد الأدنى للأجور") for row in range(5)]
+            make_unicode_pdf(arabic, [lines], font="DejaVuSans")
+            with self.assertRaisesRegex(MODULE.IngestionError, "right to left.*not supported"):
+                self.ingest_here(arabic, root / "review")
+            english = root / "english.pdf"
+            lines = [(72, 700 - 20 * row, text) for row, text in enumerate((*self.PROSE, "الأجور means wages."))]
+            make_unicode_pdf(english, [lines], font="DejaVuSans")
+            manifest = self.ingest_here(english, root / "review")
+            self.assertEqual(manifest["pages"][0]["text_method"], "pdf_text_layer")
+
+    def test_text_that_poppler_has_no_font_data_for_is_reported(self) -> None:
+        render = MODULE.render_pages
+
+        def without_data(*arguments: Any, warnings: list[str], **options: Any) -> Any:
+            rendered = render(*arguments, warnings=warnings, **options)
+            warnings.append("pdftoppm renderer: Syntax Error: Missing language pack for 'Adobe-GB1' mapping")
+            return rendered
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "synthetic.pdf"
+            make_pdf(pdf)
+            with mock.patch.object(MODULE, "render_pages", side_effect=without_data):
+                with mock.patch.object(MODULE, "glyph_texts", return_value={1: [*"written by ", "郭", "峰"]}):
+                    manifest = self.ingest_here(pdf, root / "review")
+                self.assertEqual(manifest["quality"]["status"], "ready_for_review")
+                self.assertTrue(any("2 character(s)" in row and "poppler-data" in row for row in manifest["pages"][0]["warnings"]))
+                with mock.patch.object(MODULE, "glyph_texts", return_value={1: ["数"] * 900}), \
+                        self.assertRaisesRegex(MODULE.IngestionError, "poppler-data"):
+                    self.ingest_here(pdf, root / "second")
+
+    def test_nonsense_from_fonts_without_a_character_map_is_not_used(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "synthetic.pdf"
+            make_pdf(pdf)
+            with mock.patch.object(MODULE, "glyph_texts", return_value={1: ["(cid:3021)"] * 300}):
+                manifest = self.ingest_here(pdf, root / "review", "--ocr", "never")
+            self.assertEqual(manifest["pages"][0]["status"], "bounded")
+            self.assertNotIn("synthetic economic", (package(root / "review") / "manuscript.md").read_text())
+            self.assertTrue(any("do not say which characters" in row for row in manifest["pages"][0]["warnings"]))
+
+    def test_ocr_in_the_wrong_language_is_not_accepted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "scan.pdf"
+            make_text_pdf(pdf, [([], "72 600 m 540 600 l S")])
+            find = MODULE.command_path
+            with mock.patch.object(MODULE, "command_path", side_effect=lambda name, *rest: find(name, *rest) or name), \
+                    mock.patch.object(MODULE, "installed_ocr_languages", return_value=["eng"]), \
+                    mock.patch.object(MODULE, "extract_ocr", return_value="SRO RE: BT HARA"):
+                with mock.patch.object(MODULE, "unread_script", return_value="Han"):
+                    manifest = self.ingest_here(pdf, root / "review")
+                self.assertEqual(manifest["pages"][0]["text_method"], "none")
+                self.assertTrue(any("chi_sim" in row for row in manifest["pages"][0]["warnings"]))
+                # Thirteen Chinese characters are not a page without text.
+                short = root / "short.pdf"
+                make_unicode_pdf(short, [[(72, 700, "附录：数据说明与变量的定义")]])
+                self.assertEqual(self.ingest_here(short, root / "third")["pages"][0]["text_method"], "pdf_text_layer")
+                with self.assertRaisesRegex(MODULE.IngestionError, "no data for the OCR language chi_tra; install"):
+                    self.ingest_here(pdf, root / "second", "--ocr-language", "eng+chi_tra")
 
 
 if __name__ == "__main__":

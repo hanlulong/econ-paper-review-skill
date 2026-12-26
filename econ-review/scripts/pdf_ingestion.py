@@ -81,6 +81,7 @@ from east_asian import (  # noqa: E402
     is_unspaced,
     is_unspaced_letter,
     join_lines,
+    mostly_right_to_left,
     one_width,
     place_in_english,
 )
@@ -279,6 +280,11 @@ def doctor_command_rows() -> list[tuple[str, str, bool]]:
         ]
 
 
+def installed_ocr_languages() -> list[str]:
+    listed = run(["tesseract", "--list-langs"], text=True)
+    return [line.strip() for line in (listed.stdout + listed.stderr).splitlines() if re.fullmatch(r"\s*[\w/-]+\s*", line)]
+
+
 def doctor() -> int:
     command_rows = doctor_command_rows()
     required_failure = False
@@ -287,6 +293,11 @@ def doctor() -> int:
         print(f"{name}: {version} ({state})")
         if required and version == "unavailable":
             required_failure = True
+    if command_path("tesseract"):
+        try:
+            print(f"OCR languages: {', '.join(installed_ocr_languages())} (choose with --ocr-language)")
+        except IngestionError as exc:
+            print(f"OCR languages: unknown ({exc})")
 
     try:
         core_checks = check_manifest(CORE_REQUIREMENTS)
@@ -1556,6 +1567,75 @@ def repeated_margin_blocks(blocks: list[dict[str, Any]], page_count: int) -> set
     return {key for key, count in counts.items() if count >= threshold}
 
 
+# The writing systems that Tesseract may find on a page, and the language data that can read them.
+OCR_LANGUAGES = {
+    "Han": ("chi_sim", "chi_tra", "jpn"), "Japanese": ("jpn", "chi_sim", "chi_tra"),
+    "Korean": ("kor",), "Hangul": ("kor",), "Arabic": ("ara", "fas", "urd"), "Hebrew": ("heb",),
+}
+RIGHT_TO_LEFT_SCRIPTS = {"Arabic", "Hebrew"}
+NO_FONT_DATA = (
+    "a Chinese, Japanese, or Korean font of this PDF is not embedded, and Poppler has no data for it, so its text is "
+    "neither in the text layer nor on the page render. Install the data (conda install -c conda-forge poppler-data, "
+    "or apt install poppler-data) and run the ingestion again"
+)
+
+
+def unread_script(render: Path, language: str) -> str | None:
+    """Name the script of a page when the OCR language cannot read it."""
+    try:
+        found = run(["tesseract", str(render), "stdout", "--psm", "0"], text=True).stdout
+    except IngestionError:
+        return None  # Too few words on the page, or no data for script detection.
+    match = re.search(r"^Script: (\w+)", found, re.MULTILINE)
+    script = match.group(1) if match else ""
+    if script not in OCR_LANGUAGES or any(part.startswith(OCR_LANGUAGES[script]) for part in language.split("+")):
+        return None
+    # Script detection errs on a page with a few words, but there the OCR is
+    # sure of its reading. On a page in another script it is not.
+    table = run(
+        ["tesseract", str(render), "stdout", "-l", language, "--psm", "1", "-c", "tessedit_create_tsv=1"], text=True,
+    ).stdout
+    rows = csv.DictReader(io.StringIO(table), delimiter="\t", quoting=csv.QUOTE_NONE)
+    confidence = [float(row["conf"]) for row in rows if (row["text"] or "").strip()]
+    return script if not confidence or sum(confidence) / len(confidence) < 60 else None
+
+
+def glyph_texts(pdf: Path) -> dict[int, list[str]]:
+    """What pdfplumber reads for each glyph, page by page.
+
+    It marks a glyph with unknown meaning as (cid:N), where Poppler prints the
+    number as if it were a character. It also has its own data for Chinese,
+    Japanese, and Korean fonts, which Poppler may lack.
+    """
+    import pdfplumber
+
+    texts: dict[int, list[str]] = {}
+    try:
+        with pdfplumber.open(pdf) as document:
+            for number, page in enumerate(document.pages, 1):
+                texts[number] = [char["text"] for char in page.chars if char["text"].strip()]
+                page.close()
+    except Exception:
+        # pdfplumber cannot read every PDF that Poppler reads.
+        return texts
+    return texts
+
+
+def pages_without_unicode(glyphs: dict[int, list[str]]) -> set[int]:
+    """Find the pages whose fonts do not say which characters they print.
+
+    Numbers up to 255 also occur in the simple fonts of older English papers,
+    which Poppler reads correctly, so they count only beside larger ones.
+    """
+    def unknown(texts: list[str], above: int) -> bool:
+        codes = [int(code) for text in texts for code in re.findall(r"\(cid:(\d+)\)", text)]
+        return sum(code > above for code in codes) > MAX_DAMAGED_SHARE * len(texts)
+
+    if not any(unknown(texts, 255) for texts in glyphs.values()):
+        return set()
+    return {number for number, texts in glyphs.items() if unknown(texts, 0)}
+
+
 def extract_ocr(render: Path, language: str = "eng") -> str:
     result = run(["tesseract", str(render), "stdout", "-l", language, "--psm", "1"], timeout=300)
     return result.stdout.decode("utf-8", "replace").strip()
@@ -2711,6 +2791,15 @@ def ingest(args: argparse.Namespace) -> Path:
     for required in ("pdfinfo", "pdftotext", "pdftoppm"):
         if not command_path(required):
             raise IngestionError(f"{required} is required; install Poppler and run the doctor command")
+    if args.ocr != "never" and args.ocr_language != "eng" and command_path("tesseract"):
+        # Tesseract itself reads the page in the other languages and reports success.
+        missing = sorted(set(filter(None, args.ocr_language.split("+"))) - set(installed_ocr_languages()))
+        if missing:
+            raise IngestionError(
+                f"Tesseract has no data for the OCR language {', '.join(missing)}; install it (brew install "
+                "tesseract-lang, or a package such as tesseract-ocr-chi-sim with apt), or pass --ocr never when the "
+                "PDF has a sound text layer"
+            )
     source_id = validate_source_id(args.source_id)
     source = regular_file(args.pdf, "input PDF")
     if source.suffix.casefold() != ".pdf":
@@ -2799,6 +2888,13 @@ def ingest(args: argparse.Namespace) -> Path:
             page_count,
             warnings=renderer_warnings,
         )
+        no_font_data = any("Missing language pack" in warning for warning in renderer_warnings)
+        if no_font_data:
+            # Poppler adds one line for every piece of text that it left out.
+            renderer_warnings = [
+                warning for warning in renderer_warnings
+                if "No font in show" not in warning and "Unknown font tag" not in warning
+            ]
         preflight_warnings.extend(renderer_warnings)
         pages, raw_blocks, parser_repairs = parse_bbox_layout(source_copy, stage, source_id)
         if len(pages) != page_count:
@@ -2843,6 +2939,10 @@ def ingest(args: argparse.Namespace) -> Path:
         page_text: dict[int, tuple[str, str]] = {}
         page_records: list[dict[str, Any]] = []
         ocr_available = bool(command_path("tesseract"))
+        glyphs = glyph_texts(source_copy)
+        no_unicode = pages_without_unicode(glyphs)
+        lost_pages: list[int] = []
+        right_to_left: list[int] = []
         overall_warnings = list(preflight_warnings)
         for page in pages:
             number = page["page"]
@@ -2850,26 +2950,53 @@ def ingest(args: argparse.Namespace) -> Path:
             method = "pdf_text_layer"
             text = native
             ocr_text: str | None = None
+            script: str | None = None
             warnings: list[str] = []
             warnings.extend(page.get("layout_warnings", []))
             native_controls = controls(native)
             if native_controls:
                 warnings.append("native text contains control glyphs: " + ", ".join(native_controls))
-            visible = len(re.sub(r"\s+", "", native))
+            printed = re.sub(r"\s+", "", native)
+            visible = len(printed)
             damaged = sum(1 for char in native if damaged_glyph(char))
             # Symbols that Poppler dropped are not in the native text any more.
             dropped = sum(
                 1 for row in page["unreadable_glyphs"] for glyph in row["glyphs"]
                 if glyph["likely"] != LARGE_BRACKET and not xml_10_character_allowed(chr(int(glyph["codepoint"][2:], 16)))
             )
-            unusable_native = visible < MIN_NATIVE_CHARACTERS or (
+            if number in no_unicode:
+                text = ""
+                warnings.append(
+                    "the fonts of this page do not say which characters they print, so its text layer is nonsense "
+                    "and is not used"
+                )
+            lost = (
+                east_asian_letters("".join(glyphs.get(number, []))) - east_asian_letters(native) if no_font_data else 0
+            )
+            if lost > 0:
+                warnings.append(f"{lost} character(s) of this page are missing: {NO_FONT_DATA}")
+            if lost > (visible + lost) * MAX_DAMAGED_SHARE:
+                text = ""
+                lost_pages.append(number)
+            unusable_native = number in no_unicode or columns(printed) < MIN_NATIVE_CHARACTERS or (
                 damaged + dropped > (visible + dropped) * MAX_DAMAGED_SHARE
             )
             replace_native = args.ocr == "always" or (args.ocr == "auto" and unusable_native)
-            should_ocr = replace_native or (args.ocr == "auto" and damaged > 0)
+            # The render lacks the same characters, so OCR cannot find them.
+            should_ocr = number not in lost_pages and (replace_native or (args.ocr == "auto" and damaged > 0))
             if should_ocr and ocr_available:
                 ocr_text = extract_ocr(rendered[number - 1], args.ocr_language)
-                if ocr_text and replace_native:
+                script = unread_script(rendered[number - 1], args.ocr_language) if ocr_text and replace_native else None
+                if script:
+                    ocr_text = None
+                    warnings.append(
+                        f"this page is printed in {script} script, which the OCR language {args.ocr_language} cannot "
+                        "read, so the OCR text is not used" + (
+                            "" if script in RIGHT_TO_LEFT_SCRIPTS else "; run the ingestion again with --ocr-language "
+                            f"and the language of the paper ({' or '.join(OCR_LANGUAGES[script])})"
+                        )
+                    )
+                elif ocr_text and replace_native:
                     text = ocr_text
                     method = "ocr"
                     warnings.append("local OCR selected because native text was absent, sparse, damaged, or OCR was explicitly required")
@@ -2883,6 +3010,8 @@ def ingest(args: argparse.Namespace) -> Path:
                     warnings.append("local OCR returned no text; usable native text was retained when available")
             elif should_ocr and not ocr_available:
                 warnings.append("local OCR was indicated but Tesseract is unavailable")
+            if script in RIGHT_TO_LEFT_SCRIPTS or mostly_right_to_left(text or native):
+                right_to_left.append(number)
             if not text:
                 method = "none"
                 warnings.append("no usable page text was recovered; use the page render")
@@ -2920,6 +3049,14 @@ def ingest(args: argparse.Namespace) -> Path:
                 "unreadable_glyphs": page["unreadable_glyphs"], "margin_line_numbers": page["margin_line_numbers"],
             })
             overall_warnings.extend(f"page {number}: {warning}" for warning in warnings)
+        if 2 * len(lost_pages) > page_count:
+            raise IngestionError(f"most text of this PDF is missing: {NO_FONT_DATA}")
+        if 2 * len(right_to_left) > page_count:
+            raise IngestionError(
+                "this manuscript is mostly in Arabic, Hebrew, or another script written from right to left. These "
+                "languages are not supported: their text comes out of a PDF in reverse order, and the report cannot "
+                "print it. If the paper also exists in a language written from left to right, use that version"
+            )
         numbered_pages = [page["page"] for page in pages if page["margin_line_numbers"]]
         if numbered_pages:
             overall_warnings.append(
