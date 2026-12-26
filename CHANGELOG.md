@@ -5,7 +5,7 @@ All notable changes to Econ Review are recorded here. Versions follow
 `econ-review--vX.Y.Z`. The version is declared in both
 `econ-review/.claude-plugin/plugin.json` and `econ-review/.codex-plugin/plugin.json`.
 
-## 0.5.0 — not yet released
+## 0.5.0 — 2026-12-26
 
 ### Papers in Chinese, Japanese, and Korean
 
@@ -25,11 +25,14 @@ All notable changes to Econ Review are recorded here. Versions follow
   these languages, and the guide tells the agent not to rely on it.
 - Papers in Arabic or Hebrew are not supported, and the agent says so at the
   start.
+- A quotation from a Korean paper can still show a space inside a word where the
+  paper only ends a line.
 
 ### The report
 
 - The PDF report made without LaTeX now shows Greek letters and mathematical
   signs in every paper, English ones included. They were empty boxes before.
+  Formulas in LaTeX notation, such as `$\rho$`, still appear as they are typed.
 - If no font has a letter, the report stops and names the place instead of
   printing an empty box.
 - If LaTeX lacks a package or font, the report is made without LaTeX, and a note
@@ -42,8 +45,18 @@ All notable changes to Econ Review are recorded here. Versions follow
   column after the other. Before, the lines of both columns could be mixed. Most
   pages whose order is still uncertain have a warning.
 
+### Dependencies
+
+- `requirements-docling.txt` pins Docling 2.159.1 (was 2.148.0), the optional
+  local proposal backend.
+- Review Desk is rebuilt with minor updates to its build tools. What it shows
+  does not change.
+
 ### Upgrade notes
 
+- The core Python packages are the same as in 0.4.0, so setup keeps the private
+  environment. If you added Docling to it, install Docling again with the
+  commands in the 0.3.3 notes below; until then the older copy is not used.
 - The package is about 3 MB larger to download and takes about 6 MB more disk
   space, because it includes the fonts.
 - A review that an earlier version finished stays valid. You do not need to
