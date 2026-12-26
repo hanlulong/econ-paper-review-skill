@@ -1713,18 +1713,15 @@ def watermark(text: str, bbox: list[float]) -> bool:
 def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tuple[str, str]:
     text = block["raw_text"].strip()
     first = text.splitlines()[0]
-    y0, y1 = block["bbox"][1], block["bbox"][3]
-    page_height = block["page_height"]
     normalized = re.sub(r"\d+", "#", re.sub(r"\s+", " ", text.casefold())).strip()
-    zone = "top" if y1 < page_height * 0.12 else "bottom" if y0 > page_height * 0.88 else "body"
     caption_kind = caption_candidate_kind(text)
     if caption_kind is not None:
         return caption_kind, "high"
-    if (zone, normalized) in repeated or watermark(text, block["bbox"]):
+    if (margin_zone(block), normalized) in repeated or watermark(text, block["bbox"]):
         return "header_footer", "high"
     if equation_candidate(text):
         return "equation_candidate", "medium"
-    if y0 > page_height * 0.82 and columns(text) < 700:
+    if block["bbox"][1] > block["page_height"] * 0.82 and columns(text) < 700:
         # A page number such as "— 13 —" can stand above the bottom margin.
         if re.fullmatch(r"([-–—―·•])\s*\d{1,4}\s*\1", one_width(text)):
             return "header_footer", "high"
@@ -1846,18 +1843,32 @@ def object_detector_contract() -> dict[str, str]:
     return {"version": "1", "source_sha256": sha256_bytes(source.encode("utf-8"))}
 
 
+def margin_zone(block: dict[str, Any]) -> str:
+    y0, y1, height = block["bbox"][1], block["bbox"][3], block["page_height"]
+    if y1 < height * 0.12 or block.get("first_line"):
+        return "top"
+    return "bottom" if y0 > height * 0.88 else "body"
+
+
 def repeated_margin_blocks(blocks: list[dict[str, Any]], page_count: int) -> set[tuple[str, str]]:
-    counts: Counter[tuple[str, str]] = Counter()
+    """The running heads and page numbers, without their digits.
+
+    A LaTeX page on A4 paper, or a journal page on a larger sheet, prints its
+    running head below the usual margin, so the first line of each page counts.
+    """
+    for rows in page_blocks(blocks).values():
+        end = min(row["bbox"][3] for row in rows)
+        for row in rows:
+            row["first_line"] = row["bbox"][1] < end and "\n" not in row["raw_text"]
+    pages: dict[tuple[str, str], set[int]] = defaultdict(set)
     for block in blocks:
-        y0, y1 = block["bbox"][1], block["bbox"][3]
-        height = block["page_height"]
-        zone = "top" if y1 < height * 0.12 else "bottom" if y0 > height * 0.88 else "body"
+        zone = margin_zone(block)
         if zone == "body":
             continue
         value = re.sub(r"\d+", "#", re.sub(r"\s+", " ", block["raw_text"].casefold())).strip()
-        counts[(zone, value)] += 1
+        pages[(zone, value)].add(block["page"])
     threshold = max(3, math.ceil(page_count * 0.2))
-    return {key for key, count in counts.items() if count >= threshold}
+    return {key for key, found in pages.items() if len(found) >= threshold}
 
 
 # The writing systems that Tesseract may find on a page, and the language data that can read them.

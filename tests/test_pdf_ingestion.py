@@ -440,6 +440,20 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             "caption_table",
         )
 
+    def test_a_running_head_below_the_usual_margin_is_found(self) -> None:
+        def block(page: int, y0: float, text: str) -> dict[str, Any]:
+            return {"page": page, "raw_text": text, "bbox": [72.0, y0, 300.0, y0 + 10], "page_height": 842.0}
+
+        blocks = [row for page in range(2, 8) for row in (
+            block(page, 104.0, f"{page} Journal of Examples"), block(page, 140.0, f"The text of page {page} starts here."),
+        )]
+        cells = [block(7, 760.0, f"0.{number}") for number in range(20, 26)]
+        repeated = MODULE.repeated_margin_blocks([*blocks, *cells], 7)
+        kinds = [MODULE.classify_block(row, repeated)[0] for row in blocks]
+        self.assertEqual(kinds, ["header_footer", "paragraph"] * 6)
+        # The numbers in the last row of one table are not a running foot.
+        self.assertNotIn("header_footer", [MODULE.classify_block(row, repeated)[0] for row in cells])
+
     def test_narrative_cross_references_are_not_captions(self) -> None:
         prose = (
             "Table A.2 summarizes the ownership-spell dataset constructed from the matched records.",
