@@ -988,10 +988,26 @@ def halves(line: list[dict[str, Any]], gutter: float) -> tuple[list[dict[str, An
     return left, right
 
 
+def overlong(line: list[dict[str, Any]], gutter: float) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+    """The halves for a line of one column that runs a little into the other one, or None for any other line."""
+    before, after = gutter - line[0]["bbox"][0], line[-1]["bbox"][2] - gutter
+    if after <= 30 and before > 3 * after:
+        return line, []
+    if before <= 30 and after > 3 * before:
+        return [], line
+    return None
+
+
 def page_gutter(prose: list[list[float]]) -> float | None:
     """The middle between two columns of prose, or None when the page has one column."""
     few = len(prose) // 10
-    gutter = (sorted(box[0] for box in prose)[few] + sorted(box[2] for box in prose)[-1 - few]) / 2
+    middle = (sorted(box[0] for box in prose)[few] + sorted(box[2] for box in prose)[-1 - few]) / 2
+    # The numbers of a reference list can stand left of most lines, so look at the gap itself.
+    ends = sorted(box[2] for box in prose if box[2] <= middle + 30)
+    starts = [box[0] for box in prose if box[0] >= middle - 30]
+    if not ends or not starts:
+        return None
+    gutter = (ends[-1 - len(ends) // 10] + min(starts)) / 2
     left = sum(1 for box in prose if box[2] <= gutter + 5)
     right = sum(1 for box in prose if box[0] >= gutter - 5)
     return gutter if min(left, right) >= 6 and left + right >= 0.7 * len(prose) else None
@@ -1054,13 +1070,23 @@ def read_by_column(
         ):
             unclear = True
             continue
+        # Names side by side under a title stand well above the text and belong together.
+        start = min(box[1] for box in prose if between(box)) - 25 if top else 0.0
+        inside = {
+            id(block): [halves(line, gutter) or overlong(line, gutter) for line in lines[id(block)]]
+            for block in ordered if id(block) in lines and between(block["bbox"], start)
+        }
+        if any(None in parts and len({
+            box[0] >= gutter - 5 for line in lines[block] for box in prose_boxes(line) if box[2] - box[0] >= 0.8 * width
+        }) == 2 for block, parts in inside.items()):
+            # One block holds lines of both columns and a line across them, so its place is not known.
+            unclear = True
+            continue
         columns: tuple[list[dict[str, Any]], list[dict[str, Any]]] = ([], [])
         others: list[dict[str, Any]] = []
         place = -1
-        # Names side by side under a title stand well above the text and belong together.
-        start = min(box[1] for box in prose if between(box)) - 25 if top else 0.0
         for block in ordered:
-            parts = [halves(line, gutter) for line in lines.get(id(block), [])] if between(block["bbox"], start) else []
+            parts = inside.get(id(block), [])
             if not parts or None in parts:
                 others.append(block)
                 # A block with both columns and a line across them stays in one piece.

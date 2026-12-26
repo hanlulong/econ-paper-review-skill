@@ -714,6 +714,46 @@ class ColumnOrderTests(unittest.TestCase):
         order, _ = self.read([first, self.two_columns()])
         self.assertEqual(order[0], ["The", "Introduction", *self.LEFT[:28], "Data", *self.RIGHT[:28]])
 
+    def test_a_reference_list_with_its_numbers_in_the_margin_is_read_by_column(self) -> None:
+        def references(x: float, name: str) -> list[tuple[Any, ...]]:
+            return [
+                (x + 22, y, text, 8.5) if index % 5 else (x, y, f"[{index:02d}] {text}", 8.5)
+                for index, (_, y, text, _) in enumerate(self.column(x, name, 740, 30))
+            ]
+
+        order, _ = self.read([references(60, "left") + references(288, "right")])
+        self.assertEqual(order[0], [
+            f"{name}{index:02d}" if index % 5 else f"[{index:02d}]" for name in ("left", "right") for index in range(30)
+        ])
+
+    def test_a_line_that_is_too_long_for_its_column_stays_in_it(self) -> None:
+        lines = self.two_columns()
+        x, y, text, size = lines[10]
+        lines[10] = (x, y, text + " again", size)
+        order, records = self.read([lines])
+        self.assertEqual(order[0], self.LEFT + self.RIGHT)
+        self.assertEqual(records[0]["layout_warnings"], [])
+
+    @staticmethod
+    def block(*lines: tuple[float, float, float]) -> dict[str, Any]:
+        """A block with a full line of prose at each (left edge, right edge, top)."""
+        text = "zones with a higher wage floor lose some jobs"
+        return {
+            "bbox": MODULE.word_box([{"bbox": [x0, y, x1, y + 10]} for x0, x1, y in lines]),
+            "lines": [[{"text": text, "bbox": [x0, y, x1, y + 10]}] for x0, x1, y in lines],
+        }
+
+    def test_a_page_with_a_block_that_cannot_be_divided_is_reported_and_not_changed(self) -> None:
+        left, right = (60, 295), (316, 550)
+        rows = [self.block((*side, 100 + 20 * row)) for row in range(10) for side in (left, right)]
+        # Poppler joined the last two lines across the gap between the columns.
+        mixed = self.block(*((*side, 300 + 20 * row) for row in range(10) for side in (left, right)), (60, 550, 500))
+        for blocks in ([mixed, *rows], [*rows, mixed]):
+            lines = {id(block): block["lines"] for block in blocks}
+            ordered, unclear = MODULE.read_by_column(blocks, lines, 305)
+            self.assertEqual([id(block) for block in ordered], [id(block) for block in blocks])
+            self.assertTrue(unclear)
+
     def test_columns_in_the_right_order_stay_as_they_are(self) -> None:
         pages = [self.two_columns(count=50, leading=12)] * 2
         self.assertEqual(self.read(pages)[0], self.as_poppler_reads(pages))
