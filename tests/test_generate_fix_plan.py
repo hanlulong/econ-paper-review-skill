@@ -266,6 +266,15 @@ class GenerateFixPlanTests(unittest.TestCase):
                 MODULE.replacement_text({"patch": {"before": "34 percent", "after": "3.4 percent"}}, action), "",
             )
 
+    def test_plan_reads_chinese_text(self) -> None:
+        self.assertEqual(MODULE.without_self_reference("先解决LOGIC-01再修改", "LOGIC-01"), "先解决this finding再修改")
+        patch = {"before": "均衡行动是\n唯一的。", "after": "均衡行动在边界处不唯一。"}
+        self.assertEqual(
+            MODULE.replacement_text({"patch": patch}, "Limit the claim."), "“均衡行动是唯一的。” with “均衡行动在边界处不唯一。”",
+        )
+        # The action gives the new wording already, without quotation marks.
+        self.assertEqual(MODULE.replacement_text({"patch": patch}, "Write: 均衡行动在边界处不唯一。"), "")
+
     def test_plan_warns_that_replacement_wording_may_not_fit_the_result(self) -> None:
         patch = {"before": "The action is unique.", "after": "The action is unique away from the boundary."}
         warning = "Use such wording only if it is still right once the repairs are done."

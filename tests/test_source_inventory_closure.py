@@ -22,6 +22,7 @@ SPEC = importlib.util.spec_from_file_location("source_inventory_validator", VALI
 assert SPEC and SPEC.loader
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
+import propose_source_inventory  # noqa: E402
 
 
 def write_json(path: Path, value: object) -> None:
@@ -545,6 +546,11 @@ class SourceInventoryClosureTests(unittest.TestCase):
                 with self.subTest(object_id=object_id):
                     self.assertEqual(rows[object_id]["state"], "covered")
                     self.assertTrue(rows[object_id]["anchor_ids"])
+
+    def test_a_heading_of_short_words_is_not_mathematics(self) -> None:
+        for label, expected in (("数据 与 方法 (2)", False), ("자료 및 방법, 결과", False), ("α, β (i)", True), ("x, y (i)", True)):
+            row = {"object_type": "outline_heading", "locator": f"Heading 1 (level 2): {label}"}
+            self.assertEqual(propose_source_inventory.math_dominated_heading(row), expected, label)
 
     def test_candidate_command_is_read_only(self) -> None:
         before_manifest = (FIXTURE / "evidence/source-manifest.json").read_bytes()

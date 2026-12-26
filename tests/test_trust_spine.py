@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,6 +32,27 @@ import trust_spine as TRUST  # noqa: E402
 
 
 class TrustSpineTests(unittest.TestCase):
+    def test_a_chinese_excerpt_is_compared_without_its_line_ends(self) -> None:
+        captured, reading = "企业增长，\nGDP上升促进\n创新。", "企业增长，GDP上升促进创新。"
+        mode = "unicode_nfkc_whitespace"
+        self.assertEqual(TRUST._normalized(captured, mode), TRUST._normalized(reading, mode))
+        self.assertNotEqual(TRUST._normalized(captured, mode), TRUST._normalized(reading.replace("促进", "抑制"), mode))
+        self.assertEqual(TRUST._normalized("the ﬁrst\nresult", mode), "the first result")
+        self.assertEqual(TRUST._normalized("a \u2329x\u232a b", mode), TRUST._normalized("a \u3008x\u3009 b", mode))
+
+    def test_the_page_of_an_anchor_may_be_named_in_chinese(self) -> None:
+        for locator, page in (("第12页，第三节", 12), ("7쪽", 7), ("第３ページ", 3), ("PDF p. 5, 第三节", 5), ("第三节", None)):
+            self.assertEqual(TRUST._anchor_page({"locator": locator}), page, locator)
+
+    def test_a_decomposed_file_name_is_reported_with_the_name_to_use(self) -> None:
+        for composed in ("논문.pdf", "データ.pdf", "café.pdf"):
+            decomposed = unicodedata.normalize("NFD", composed)
+            self.assertNotEqual(decomposed, composed)
+            with self.assertRaises(ValueError) as caught:
+                SAFE_IO.canonical_portable_path(decomposed)
+            self.assertIn(f"Name the file {composed!r}", str(caught.exception))
+            self.assertEqual(SAFE_IO.canonical_portable_path(composed), composed)
+
     def copy_fixture(self, temporary: str) -> Path:
         target = Path(temporary) / "review"
         shutil.copytree(FIXTURE, target)

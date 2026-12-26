@@ -12,12 +12,22 @@ from pathlib import Path
 from typing import Any, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import (  # noqa: E402
+    EAST_ASIAN,
+    HANGUL,
+    UNSPACED,
+    has_east_asian,
+    mostly_east_asian,
+    one_line,
+    one_width,
+)
 from safe_io import (  # noqa: E402
     canonical_portable_path,
     safe_read_bytes,
     sha256_bytes,
     strict_json_loads,
 )
+from source_text import drop_pdf_markers  # noqa: E402
 
 
 DEFAULT_CONTEXT_CHARS = 160
@@ -50,6 +60,11 @@ _EQUIVALENT_CHARACTERS = {
     '"': '["\u201c\u201d]', "\u201c": '["\u201c\u201d]', "\u201d": '["\u201c\u201d]',
 }
 _HYPHENS = "-\u2010\u2011\u2013"
+# Chinese and Japanese put no space between words, so any gap there comes from the
+# layout. A Korean line may end inside a word, without a hyphen.
+_UNSPACED = re.compile(f"[{UNSPACED}]")
+_KOREAN = re.compile(f"[{HANGUL}]")
+_KOREAN_DIVISION = rf"(?:[ \t]*(?=\r?\n){_GAP})?"
 _LIGATURES = {"ffi": "\ufb03", "ffl": "\ufb04", "ff": "\ufb00", "fi": "\ufb01", "fl": "\ufb02"}
 
 ZERO_HIT_NOTE = (
@@ -57,12 +72,25 @@ ZERO_HIT_NOTE = (
     "and the notation, and look at any table or figure that exists only as an image."
 )
 
+LANGUAGE_NOTE = (
+    "Every search term is in Latin letters, but most of the paper is not. "
+    "Search for the words that the paper itself uses."
+)
+
 
 def _word_pattern(word: str) -> str:
     parts: list[str] = []
+    # Papers differ on the space inside a compound: "표준오차", "표준 오차". A
+    # shorter word would also match the end of one word and the start of the next.
+    korean_gap = f"(?:{_GAP})?" if len(_KOREAN.findall(word)) >= 4 else _KOREAN_DIVISION
     index = 0
     while index < len(word):
-        if index and word[index - 1].isalpha() and word[index].isalpha():
+        pair = word[index - 1:index + 1] if index else ""
+        if _UNSPACED.search(pair):
+            parts.append(f"(?:{_GAP})?")
+        elif _KOREAN.search(pair):
+            parts.append(korean_gap)
+        elif pair.isalpha():
             parts.append(_DIVISION)
         ligature = next((key for key in _LIGATURES if word[index:].casefold().startswith(key)), None)
         if ligature:
@@ -83,19 +111,32 @@ def _word_pattern(word: str) -> str:
 
 
 def phrase_pattern(phrase: str, *, ignore_case: bool = True) -> re.Pattern[str]:
-    """Match a phrase as printed, across line breaks, blocks, and divided words."""
-    return re.compile(
-        _GAP.join(_word_pattern(word) for word in phrase.split()),
-        re.IGNORECASE if ignore_case else 0,
-    )
+    """Match a phrase as printed, across line breaks, blocks, and divided words.
+
+    Search ``one_width(text)``, in which every character keeps its position.
+    """
+    words = one_width(phrase).split()
+    pattern = "".join(map(_word_pattern, words[:1]))
+    for before, word in zip(words, words[1:]):
+        sides = before[-1] + word[0]
+        # "表 1" and a Korean compound may be written with or without the space.
+        optional = _UNSPACED.search(sides) or len(_KOREAN.findall(sides)) == 2
+        pattern += (f"(?:{_GAP})?" if optional else _GAP) + _word_pattern(word)
+    return re.compile(pattern, re.IGNORECASE if ignore_case else 0)
 
 
 def absence_term_pattern(term: str) -> re.Pattern[str]:
-    """Match a searched term anywhere, but a short one such as ``SE`` only as a word."""
+    """Match a searched term anywhere, but a short one such as ``SE`` only as a word.
+
+    A Chinese word has two or three characters and stands inside a sentence
+    without spaces. "SE" may touch such characters, as in "采用SE值".
+    """
+    term = one_width(term).strip()
     pattern = phrase_pattern(term)
-    if len(term.strip()) <= 3 and term.strip().isalnum():
+    if len(term) <= 3 and term.isalnum() and not has_east_asian(term):
+        letter = rf"[^\W_{EAST_ASIAN}]"
         return re.compile(
-            rf"(?<![^\W_])(?:{pattern.pattern})(?![^\W_]|-[ \t]*\r?\n)", pattern.flags
+            rf"(?<!{letter})(?:{pattern.pattern})(?!{letter}|-[ \t]*\r?\n)", pattern.flags
         )
     return pattern
 
@@ -103,7 +144,7 @@ def absence_term_pattern(term: str) -> re.Pattern[str]:
 def _excerpt(text: str, start: int, end: int, width: int = 60) -> str:
     """Return a match with a little context and without ingestion comments."""
     def clean(value: str) -> str:
-        return " ".join(re.sub(_INGESTION_MARKER, " ", value).split())
+        return one_line(re.sub(rf"\s*{_INGESTION_MARKER}\s*", "\n", value))
 
     before = clean(text[max(0, start - 500):start]).rsplit("-->", 1)[-1]
     after = clean(text[end:end + 500]).split("<!--", 1)[0]
@@ -111,12 +152,15 @@ def _excerpt(text: str, start: int, end: int, width: int = 60) -> str:
         before = before[-width:].split(" ", 1)[-1]
     if len(after) > width:
         after = after[:width].rsplit(" ", 1)[0]
-    gap_before = " " if text[start - 1:start].isspace() else ""
-    gap_after = " " if text[end:end + 1].isspace() else ""
-    return f"{before}{gap_before}{clean(text[start:end])}{gap_after}{after}".strip()
+    gap_before = "\n" if text[start - 1:start].isspace() else ""
+    gap_after = "\n" if text[end:end + 1].isspace() else ""
+    return one_line(f"{before}{gap_before}{clean(text[start:end])}{gap_after}{after}")
 
 
-_MARKDOWN_HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
+# Chinese, Japanese, and Korean authors often leave out the space after "##".
+_MARKDOWN_HEADING = re.compile(
+    rf"^#{{1,6}}(?:[ \t]+|(?=[{EAST_ASIAN}]))(.+?)[ \t#]*$", re.MULTILINE,
+)
 _LATEX_HEADING = re.compile(
     r"^[ \t]*\\(?:part|chapter|section|subsection|subsubsection|paragraph)\*?"
     r"(?:\[[^\]\n]*\])?\{([^\n]*)\}",
@@ -199,7 +243,7 @@ class SourceQuery:
         try:
             safe_relative = canonical_portable_path(relative)
         except ValueError as exc:
-            raise ValueError(f"unsafe {label} path: {relative!r}") from exc
+            raise ValueError(f"unsafe {label} path: {exc}") from exc
         for part in safe_relative.split("/"):
             basename = part.split(".", 1)[0].casefold()
             if (
@@ -765,7 +809,7 @@ class SourceQuery:
         stop = False
         for source_id in selected_source_ids:
             text, integrity, ingestion = self.authenticate(source_id)
-            for match in expression.finditer(text):
+            for match in expression.finditer(text if exact else one_width(text)):
                 if skipped < offset:
                     skipped += 1
                     continue
@@ -773,6 +817,7 @@ class SourceQuery:
                     has_more = True
                     stop = True
                     break
+                found = text[match.start():match.end()]
                 containing = next((
                     row for row in anchors_by_source.get(source_id, [])
                     if row["start_char"] <= match.start() and row["end_char"] >= match.end()
@@ -804,10 +849,10 @@ class SourceQuery:
                     "source": self.compact_source(self._source(source_id)),
                     "anchor": anchor_reference,
                     "overlapping_anchor_ids": overlapping[:MAX_OVERLAPPING_ANCHORS],
-                    "crosses_block": re.search(_INGESTION_MARKER, match.group(0)) is not None,
+                    "crosses_block": re.search(_INGESTION_MARKER, found) is not None,
                     "locator": locator,
-                    "content": match.group(0),
-                    "content_char_count": len(match.group(0)),
+                    "content": found,
+                    "content_char_count": len(found),
                     "content_complete": True,
                     "content_omission": None,
                     "context": {
@@ -820,7 +865,7 @@ class SourceQuery:
                     "verification": {
                         **integrity,
                         "literal_match_in_authenticated_source": (
-                            literal.fullmatch(match.group(0)) is not None
+                            literal.fullmatch(found) is not None
                         ),
                         "canonical_anchor_exact_span_sha256": anchor_verified,
                         "pdf_locator_from_authenticated_block": locator_binding,
@@ -882,7 +927,7 @@ class SourceQuery:
             })
             if term in group["terms"]:
                 return
-            found = " ".join(text[start:end].split())
+            found = one_line(text[start:end])
             if len(group["examples"]) < 3 and not any(
                 found in example for example in group["examples"]
             ):
@@ -921,9 +966,10 @@ class SourceQuery:
                     units.append((position, order, f"{source_id}: {title}"))
             positions = [unit[0] for unit in units]
             first = (0, 0, f"{source_id}: opening" if units else source_id)
+            searched = one_width(text)
             for term, pattern in patterns:
                 places: dict[tuple[int, str], list[re.Match[str]]] = {}
-                for match in pattern.finditer(text):
+                for match in pattern.finditer(searched):
                     index = bisect.bisect_right(positions, match.start()) - 1
                     _position, order, label = units[index] if index >= 0 else first
                     places.setdefault((order, label), []).append(match)
@@ -937,7 +983,7 @@ class SourceQuery:
                     for term, pattern in patterns:
                         if term in groups.get((source_id, number), {}).get("terms", []):
                             continue
-                        matches = list(pattern.finditer(page_text))
+                        matches = list(pattern.finditer(one_width(page_text)))
                         if matches:
                             add(
                                 source_id, number, f"{source_id} p. {number}", term, len(matches),
@@ -948,6 +994,19 @@ class SourceQuery:
             [groups[key] for key in sorted(groups, key=lambda key: (order[key[0]], key[1]))],
             unsearched,
         )
+
+    def terms_in_another_language(self, terms: list[str]) -> bool:
+        """Say whether every term is in Latin letters, but the paper is in Chinese, Japanese, or Korean."""
+        if any(has_east_asian(term) or not re.search("[A-Za-z]", term) for term in map(one_width, terms)):
+            return False
+        paper = ""
+        for source_id, source in self.sources.items():
+            if source.get("role") == "manuscript":
+                try:
+                    paper += drop_pdf_markers(self.authenticate(source_id)[0])
+                except ValueError:
+                    continue  # absence_hits reports a source that it cannot search.
+        return mostly_east_asian(paper)
 
     def query_absence(self, terms: list[str], *, offset: int, limit: int) -> dict[str, Any]:
         for term in terms:
@@ -962,7 +1021,9 @@ class SourceQuery:
             "Read every place listed. If one of them answers the point, drop or narrow the finding. "
             "Otherwise copy the locations into absence_probe.explained; one reason may cover several."
         )
-        if not groups:
+        if self.terms_in_another_language(terms):
+            payload["note"] = LANGUAGE_NOTE
+        elif not groups:
             payload["note"] = ZERO_HIT_NOTE
         payload["pagination"] = pagination
         return payload

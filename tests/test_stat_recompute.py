@@ -83,6 +83,14 @@ class StatRecomputeTests(unittest.TestCase):
                     self.assertEqual(self.check(**check)["status"], expected)
         self.assertEqual(self.check(**correct[0])["interval"], ["2.68", "3"])
 
+    def test_full_width_digits_are_numbers(self) -> None:
+        check = {"type": "difference", "first": "－０．１５", "second": "１，２００．０", "reported": "－１２００．１５"}
+        self.assertEqual(self.check(**check)["status"], "match")
+        self.assertEqual(self.check(type="p_from_t", t="4.03", df="normal", reported="p＜0.01")["status"], "match")
+        for wrong in ("0.05²", "一万", "12.5％"):
+            with self.assertRaisesRegex(ValueError, "must be numeric"):
+                self.check(**{**check, "reported": wrong})
+
     def test_explicit_tolerance_still_decides(self) -> None:
         check = {"type": "t_from_beta_se", "beta": "0.034", "se": "0.012", "reported": "2.91"}
         self.assertEqual(self.check(**check, tolerance="0.01")["status"], "mismatch")

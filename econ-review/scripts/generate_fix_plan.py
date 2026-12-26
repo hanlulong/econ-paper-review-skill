@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import one_line, word_count  # noqa: E402
 from safe_io import atomic_write_text, strict_json_load  # noqa: E402
 from generate_reports import (  # noqa: E402
     comment_location,
@@ -193,7 +194,7 @@ def without_self_reference(value: Any, finding_id: str) -> str:
         rf"\b{re.escape(finding_id)}\b",
         "this finding",
         str(value or ""),
-        flags=re.IGNORECASE,
+        flags=re.IGNORECASE | re.ASCII,
     )
 
 
@@ -329,7 +330,7 @@ def replacement_text(fix: dict[str, Any], action: str) -> str:
     patch = fix.get("patch")
     if not isinstance(patch, dict):
         return ""
-    before, after = (" ".join(str(patch.get(name) or "").split()) for name in ("before", "after"))
+    before, after = (one_line(str(patch.get(name) or "")) for name in ("before", "after"))
     if not before or not after:
         return ""
     # A short replacement such as "the" also occurs in actions that do not give it.
@@ -337,7 +338,7 @@ def replacement_text(fix: dict[str, Any], action: str) -> str:
         rf"[“\"]{re.escape(after)}[”\"]"
         rf"|(?<!\w){re.escape(before)}[”\"]? (?:to|with|by|for) [“\"]?{re.escape(after)}(?!\w|\.\d)"
     )
-    if re.search(given, action) or (len(after.split()) > 3 and after in action):
+    if re.search(given, action) or (word_count(after) > 3 and after in action):
         return ""
     return f"“{before}” with “{after}”"
 

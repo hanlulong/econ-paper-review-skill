@@ -869,6 +869,29 @@ class FailingStateTests(PreflightTestCase):
                 if noted:
                     self.assertIn("LOGIC-01 and WRT-01", notes[0])
 
+    def test_a_chinese_paper_title_is_accepted(self) -> None:
+        run, ledger = read(FIXTURE / "run.json"), read(FIXTURE / "findings.json")
+        for title, accepted in (("数字金融与企业创新", True), ("환율 변동과 수출", True), ("金融", False)):
+            errors = FINALIZER.readiness_errors(FIXTURE, {**run, "paper_title": title}, ledger)
+            self.assertEqual(not any("clean run.json.paper_title" in error for error in errors), accepted, errors)
+
+    def test_replacement_notes_read_a_chinese_paper(self) -> None:
+        def notes(before: str, after: str, quote: str = "", correction: str = "") -> list[str]:
+            return FINALIZER.replacement_notes(
+                [{"id": "LOGIC-01", "fix": {"patch": {"before": before, "after": after}}}],
+                {"mechanics": [{"finding_ids": ["WRT-01"], "occurrences": [{"quote": quote, "correction": correction}]}]},
+            )
+
+        passage = "对于任意参数取值，均衡行动都是唯一的。"
+        self.assertEqual(notes(passage, "Unique away from the boundary."), [
+            f"LOGIC-01: the replacement for '{passage}' is in English; write it in the language of the paper",
+        ])
+        for before, after in ((passage, "内部均衡唯一。"), (passage, "GDP"), ("The 户口 system matters.", "The system matters.")):
+            self.assertEqual(notes(before, after), [], (before, after))
+        two_texts = notes(passage, "均衡行动可能不唯一。", "均衡行动都是\n唯一的", "均衡行动皆唯一")
+        self.assertEqual(len(two_texts), 1, two_texts)
+        self.assertIn("LOGIC-01 and WRT-01: the review offers two different texts", two_texts[0])
+
     def test_preflight_notes_a_closing_sentence_that_becomes_a_refrain(self) -> None:
         target = self.draft()
         ledger = read(target / "findings.json")

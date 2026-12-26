@@ -290,6 +290,82 @@ class PdfSourceTextTests(unittest.TestCase):
                 self.assertEqual(validate_review.term_occurs(term, passage), expected)
 
 
+def printed(*lines: str) -> str:
+    """Lines of a spaced manuscript as PDF ingestion writes them, one block each."""
+    marker = "<!-- SRC-01-PDF-B{:04d}; page=1; bbox=72,72,300,84; method=pdf_text_layer -->"
+    return "\n\n".join(f"{marker.format(number)}\n\n{line}" for number, line in enumerate(lines, start=1))
+
+
+class EastAsianSourceTextTests(unittest.TestCase):
+    CHINESE = printed("研究发现，数字金融", "发展显著促进创新。企业", "专利数量增加约 12.5%，标准误聚", "类到省份。采用 GMM", "estimator 估计")
+    JAPANESE = printed("標本は４７都道府県、２０１０年から２０", "１９年までであり、クラスタ", "ーを用いた。")
+    KOREAN = printed("고용은 가장 중요한 쟁점 가운데 하나이", "다. 그러나 선행", "연구들의 견해는 GDP", "와 다르다.")
+
+    def check(self, passage: str, cases: tuple[tuple[str, bool], ...]) -> None:
+        for quoted, expected in cases:
+            with self.subTest(quoted=quoted):
+                self.assertEqual(source_text.matches_source_text(quoted, passage), expected)
+                self.assertEqual(validate_review.same_transcription(quoted, passage), expected)
+
+    def test_a_chinese_line_end_is_nothing(self) -> None:
+        full = "研究发现，数字金融发展显著促进创新。企业专利数量增加约 12.5%，标准误聚类到省份。采用 GMM estimator 估计"
+        self.check(self.CHINESE, (
+            (full, True),
+            (source_text.drop_pdf_markers(self.CHINESE), True),
+            (full.replace("显著", "不显著"), False),
+            (full.replace("数字金融", "数字经济"), False),
+            (full.replace("12.5", "125"), False),
+            (full.replace("GMM estimator", "GMMestimator"), False),
+        ))
+        self.check(printed("基于2011", "—2020年数据"), (("基于2011—2020年数据", True), ("基于20112020年数据", False)))
+        # A hyphen at the end of a line divides no Chinese word.
+        self.check(printed("比较供给-", "需求"), (("比较供给-需求", True), ("比较供给需求", False)))
+        # Some PDFs store a radical in place of the character that looks the same.
+        self.check(printed("企业的⼯", "业产值"), (("企业的工业产值", True), ("企业的土业产值", False)))
+        self.check(printed("企业的工", "业产值"), (("企业的⼯业产值", True),))
+
+    def test_a_japanese_line_end_is_nothing(self) -> None:
+        full = "標本は４７都道府県、２０１０年から２０１９年までであり、クラスターを用いた。"
+        self.check(self.JAPANESE, ((full, True), (full.replace("９年", "８年"), False), (full.replace("ター", "タ"), False)))
+
+    def test_a_korean_word_may_be_divided_only_at_a_line_end(self) -> None:
+        full = "고용은 가장 중요한 쟁점 가운데 하나이다. 그러나 선행 연구들의 견해는 GDP와 다르다."
+        self.check(self.KOREAN, (
+            (full, True),
+            (full.replace("선행 연구", "선행연구"), True),
+            (full.replace("가장 중요한", "가장중요한"), False),
+            (full.replace("고용은", "고 용은"), False),
+            (full.replace("중요한", "주요한"), False),
+        ))
+        self.check(printed("가계부채(DSR 기준", ")가 소비에"), (("가계부채(DSR 기준)가 소비에", True),))
+        self.check(printed("고용은 감소하였다.", "그러나 연구개발", "(R&D)은 늘었다."), (
+            ("고용은 감소하였다. 그러나 연구개발(R&D)은 늘었다.", True), ("고용은 감소하였다.그러나 연구개발(R&D)은 늘었다.", False),
+        ))
+
+    def test_a_quotation_inside_one_block_is_still_exact(self) -> None:
+        self.assertFalse(source_text.matches_source_text("约12.5%", "约 12.5%"))
+        self.assertFalse(source_text.matches_source_text("研究发现,创新", "研究发现，创新"))
+
+    def test_a_wide_comma_at_a_line_end_is_followed_by_nothing(self) -> None:
+        passage, reading = "企业增长，\nGDP上升", "企业增长，GDP上升"
+        self.assertEqual(validate_review.normalize_quote(passage), validate_review.normalize_quote(reading))
+        self.assertTrue(validate_review.same_transcription(reading, passage))
+
+    def test_two_codes_of_one_angle_bracket_are_equal(self) -> None:
+        # Some English PDFs store "〈x, y〉" with U+2329, which Unicode replaces by U+3008.
+        stored, typed = "the norm \u2329x, y\u232a is", "the norm \u3008x, y\u3009 is"
+        self.assertEqual(validate_review.normalize_quote(stored), validate_review.normalize_quote(typed))
+        self.assertTrue(validate_review.same_transcription(typed, stored))
+
+    def test_a_term_is_found_across_a_line_end(self) -> None:
+        for term, passage, expected in (
+            ("企业专利数量", self.CHINESE, True), ("聚类", self.CHINESE, True), ("平行趋势", self.CHINESE, False),
+            ("クラスター", self.JAPANESE, True), ("하나이다", self.KOREAN, True), ("GMMestimator", self.CHINESE, False),
+        ):
+            with self.subTest(term=term):
+                self.assertEqual(validate_review.term_occurs(term, passage), expected)
+
+
 class LocatorAgreementTests(unittest.TestCase):
     INGESTED = "PDF p. 7, bbox 110.854,125.806,120.538,141.093, block SRC-01-PDF-B0004"
 
@@ -334,6 +410,20 @@ class LocatorAgreementTests(unittest.TestCase):
             ("page", 1, "PDF p. 12"),
         ):
             self.assertTrue(self.conflict(field, value, locator), (field, value, locator))
+
+    def test_places_are_compared_across_languages(self) -> None:
+        for field, value, locator, expected in (
+            ("section", "第三节", "第四节，第2段", True), ("section", "3", "第三节，第2段", False),
+            ("section", "4", "PDF p. 1, 第3節、第1段落", True), ("section", "第3章", "第三章第二节", False),
+            ("section", "附录A", "附录B", True), ("section", "引言", "结论", True), ("section", "引言", "Introduction", False),
+            ("section", "제3장", "제4장", True), ("section", "3", "제3장 제2절", False), ("section", "4", "第3至5节", False),
+            ("paragraph", "2", "第3节，第4段", True), ("equation", "(3)", "第3节，式(4)", True), ("equation", "3", "式（3）", False),
+            ("page", 7, "第8页", True), ("page", 7, "7쪽", False), ("page", 7, "8ページ", True),
+            ("section", "4.2 稳健性检验", "四、实证结果，4.2 稳健性检验", False), ("section", "Ⅲ. 실증분석", "제4장", True),
+            ("section", "Ⅲ. 실증분석", "제3장", False), ("equation", "(3)", "第3節 (4)式", True),
+        ):
+            with self.subTest(value=value, locator=locator):
+                self.assertEqual(self.conflict(field, value, locator), expected)
 
 
 if __name__ == "__main__":

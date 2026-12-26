@@ -46,9 +46,23 @@ _HAN = re.compile(f"[{HAN}]")
 _KANA = re.compile(f"[{KANA}]")
 _HANGUL = re.compile(f"[{HANGUL}]")
 _LATIN_LETTER = re.compile("[A-Za-z\u00c0-\u024f\u0370-\u052f]")
-_SPACE_BESIDE_UNSPACED = re.compile(f" (?=[{UNSPACED}])|(?<=[{UNSPACED}]) ")
+# Curly quotation marks also belong to Latin text, so they count only around these characters.
+_AFTER_UNSPACED = f"(?:(?<=[{UNSPACED}])|(?<=[{UNSPACED}][”’]))"
+_BEFORE_UNSPACED = f"(?=[“‘]?[{UNSPACED}])"
 _LINE_END = r"[ \t]*(?<!\n)\n(?!\n)[ \t]*"
-_LINE_END_BESIDE_UNSPACED = re.compile(f"(?<=[{UNSPACED}]){_LINE_END}|{_LINE_END}(?=[{UNSPACED}])")
+_LINE_END_BETWEEN_UNSPACED = re.compile(_AFTER_UNSPACED + _LINE_END + _BEFORE_UNSPACED)
+
+
+def _made_by_layout(gap: str) -> re.Pattern[str]:
+    """Find each *gap* that says nothing: beside a Chinese character, and in "2011—2020" or "3~5"."""
+    return re.compile(
+        f"{_AFTER_UNSPACED}{gap}|{gap}{_BEFORE_UNSPACED}"
+        rf"|(?<=[\d%]){gap}(?=[—~]\d)|(?<=[\d%][—~]){gap}(?=\d)"
+    )
+
+
+_SPACE_FROM_LAYOUT = _made_by_layout(" ")
+_LINE_END_FROM_LAYOUT = _made_by_layout(_LINE_END)
 
 # Characters that a reader cannot tell apart, such as the radicals and the
 # compatibility forms in the text layer of some PDFs. Each becomes one other
@@ -86,6 +100,14 @@ def mostly_unspaced(value: str) -> bool:
     return unspaced > max(len(_LATIN_LETTER.findall(value)), len(_HANGUL.findall(value)))
 
 
+def mostly_east_asian(value: str) -> bool:
+    """Whether *value* reads as Chinese, Japanese, or Korean, as a paper with English references still does.
+
+    One such letter says as much as two or more Latin letters.
+    """
+    return 2 * len(_EAST_ASIAN_LETTER.findall(value)) > len(_LATIN_LETTER.findall(value))
+
+
 # --- Comparing and searching -------------------------------------------------
 
 
@@ -100,15 +122,34 @@ def running_text(value: str) -> str:
     For comparing two passages. A space beside such a character comes from the
     layout, so it says nothing about the words.
     """
-    return _SPACE_BESIDE_UNSPACED.sub("", " ".join(value.split()))
+    return _SPACE_FROM_LAYOUT.sub("", " ".join(value.split()))
+
+
+def whole_phrase(phrase: str) -> str:
+    """Return a pattern that finds *phrase*, but not as a part of a longer word or number.
+
+    An East Asian character marks no limit, so the phrase may touch one: "表1的标准误".
+    """
+    before = "" if is_east_asian(phrase[:1]) else f"(?<!{WORD_CHARACTER})"
+    after = "" if is_east_asian(phrase[-1:]) else f"(?!{WORD_CHARACTER})"
+    return before + re.escape(phrase) + after
 
 
 # --- Reading a printed passage -----------------------------------------------
 
 
 def join_lines(value: str) -> str:
-    """Undo the line breaks of a printed passage; a blank line still ends a paragraph."""
-    return re.sub(_LINE_END, " ", _LINE_END_BESIDE_UNSPACED.sub("", value))
+    """Undo the line breaks of a printed passage; a blank line still ends a paragraph.
+
+    An English passage keeps the space beside a Chinese word: "the 户口 system".
+    """
+    nothing = _LINE_END_FROM_LAYOUT if mostly_east_asian(value) else _LINE_END_BETWEEN_UNSPACED
+    return re.sub(_LINE_END, " ", nothing.sub("", value))
+
+
+def one_line(value: str) -> str:
+    """Write a printed passage on one line, for display. Spaces inside its lines stay."""
+    return " ".join(join_lines(value.replace("\r\n", "\n")).split())
 
 
 # --- Counting ----------------------------------------------------------------
@@ -147,14 +188,16 @@ def title_problem(title: str) -> bool:
 
 def ends_sentence(text: str) -> bool:
     """Whether *text* ends with a full stop, question mark, or exclamation mark of any script."""
-    return re.search(r"[.?!。！？｡][”’\"')\]」』）]*$", text) is not None
+    return re.search(r"[.?!。！？｡][”’\"')」』）]*$", text) is not None
 
 
 def with_full_stop(text: str) -> str:
     """End a sentence with the full stop of its script, unless it has one."""
     if not text or ends_sentence(text):
         return text
-    return text + ("。" if mostly_unspaced(text) else ".")
+    # An English sentence may end with a long Chinese quotation or title.
+    own_words = re.sub("“[^”]*”|\"[^\"]*\"|「[^」]*」|『[^』]*』|《[^》]*》", "", text) or text
+    return text + ("。" if mostly_unspaced(own_words) else ".")
 
 
 def join_sentences(parts: Iterable[str]) -> str:
@@ -170,12 +213,14 @@ def join_sentences(parts: Iterable[str]) -> str:
 
 _NUMERALS = {name: value for value, name in enumerate("零一二三四五六七八九")} | {"〇": 0, "两": 2}
 _NUMBER_WORD = r"[〇零一二三四五六七八九十]{1,3}"
-_PLACE_NUMBER = rf"(?:[A-Za-z]?\.?\d+(?:\.\d+)*[a-z]?|{_NUMBER_WORD})"
+# "Ⅳ" is one character, and common in Korean and Japanese papers.
+_ROMAN_NUMERALS = {code: unicodedata.normalize("NFKC", chr(code)) for code in range(0x2160, 0x2180)}
+_PLACE_NUMBER = rf"(?:[A-Za-z]?\.?\d+(?:\.\d+)*[a-z]?|[IVX]+(?![A-Za-z])|{_NUMBER_WORD})"
 # "3至5" and "3、4". Not a comma: "p. 1, 第3节" is a page and a section.
 _PLACE_NUMBERS = (
     rf"{_PLACE_NUMBER}(?:\s*(?:[-–—~〜、と和与及및]|(?:至|到|から)第?)\s*{_PLACE_NUMBER})*"
 )
-_EXHIBIT_NUMBER = rf"(?:[A-Za-z]{{0,2}}[.-]?\d+(?:[.-]\d+)*[a-z]?|{_NUMBER_WORD})"
+_EXHIBIT_NUMBER = rf"(?:[A-Za-z]{{0,4}}[.-]?\d+(?:[.-]\d+)*[a-z]?|[IVX]+(?![A-Za-z])|{_NUMBER_WORD})"
 _EXHIBIT = rf"(?:[表图圖図]|표|그림)\s*{_EXHIBIT_NUMBER}"
 # What a reader writes for a place in the paper, and the English that the rest
 # of the program compares. A chapter and its section are one number, "3.2".
@@ -183,17 +228,18 @@ _PLACES = [(re.compile(pattern), english) for pattern, english in (
     (rf"第?\s*({_PLACE_NUMBER})\s*章\s*第?\s*({_PLACE_NUMBER})\s*[节節]", r" section \1.\2, section \2, "),
     (rf"제?\s*({_PLACE_NUMBER})\s*장\s*제?\s*({_PLACE_NUMBER})\s*절", r" section \1.\2, section \2, "),
     (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:页|頁|ページ|쪽|페이지)", r" page \1, "),
-    (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:段落|段|문단|단락)", r" paragraph \1, "),
+    (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:段落|段(?![階阶])|문단|단락)", r" paragraph \1, "),
     (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:章|[节節]|장|절)", r" section \1, "),
     (rf"第\s*({_PLACE_NUMBERS})\s*部分", r" section \1, "),
-    (rf"^\s*({_NUMBER_WORD})、", r" section \1, "),
-    (rf"(?:[附付][录錄録]?|부록?)\s*(?={_EXHIBIT})", " appendix "),
+    (rf"^\s*({_NUMBER_WORD}(?=、)|[IVX]+(?=\.))[、.]", r" section \1, "),
+    (rf"[<〈《\[【]?\s*(?:[附付][录錄録]?|부록?)\s*(?={_EXHIBIT})", " appendix "),
     (rf"[<〈《\[【]?\s*(?<![代列发発])(?:表|표)\s*({_EXHIBIT_NUMBER})\s*[>〉》\]】]?", r" table \1 "),
     (rf"[<〈《\[【]?\s*(?:[图圖図]|그림)\s*({_EXHIBIT_NUMBER})\s*[>〉》\]】]?", r" figure \1 "),
     (rf"第\s*({_EXHIBIT_NUMBER})\s*表", r" table \1 "),
     (rf"第\s*({_EXHIBIT_NUMBER})\s*[图圖図]", r" figure \1 "),
     (rf"(?:公式|方程式?|等式|[数數]式|방정식|수식|(?<![{EAST_ASIAN}])[式식])\s*(\(?{_PLACE_NUMBER}\)?)", r" equation \1, "),
-    (rf"[附付][录錄録]|부록", " appendix "),
+    (rf"(\({_PLACE_NUMBER}\))\s*[式식]", r" equation \1, "),
+    (rf"(?:[附付][录錄録]|부록)(?:\s*({_NUMBER_WORD})(?!\w))?", r" appendix \1 "),
     (r"摘要|要旨|요약|초록", " abstract "),
     (r"引言|[导導]论|導論|[绪緒]论|緒論|序論|はじめに|서론", " introduction "),
     (r"[结結]论|結論|[结結][语語]|おわりに|むすび|결론", " conclusion "),
@@ -215,7 +261,7 @@ def place_in_english(value: str) -> str:
     """
     if not has_east_asian(value):
         return value
-    value = one_width(value)
+    value = one_width(value).translate(_ROMAN_NUMERALS)
     for pattern, english in _PLACES:
         def write(match: re.Match[str], english: str = english) -> str:
             place = re.sub(r"[~〜]|(?:至|到|から)第?", "-", match.expand(english))

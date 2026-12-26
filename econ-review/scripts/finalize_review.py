@@ -15,6 +15,14 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import (  # noqa: E402
+    has_east_asian,
+    mostly_east_asian,
+    one_line,
+    running_text,
+    title_problem,
+    word_count,
+)
 from safe_io import (  # noqa: E402
     atomic_write_bytes,
     atomic_write_json,
@@ -270,9 +278,6 @@ def readiness_errors(review_dir: Path, run: dict[str, Any], ledger: dict[str, An
     if run.get("schema_version") == "0.4":
         raw_title = run.get("paper_title")
         title = raw_title.strip() if isinstance(raw_title, str) else ""
-        words = re.findall(r"[^\W\d_][^\s]*", title, flags=re.UNICODE)
-        letters = re.findall(r"[^\W\d_]", title, flags=re.UNICODE)
-        equation_marks = sum(title.count(mark) for mark in "=<>∑∫√±×÷{}[]_")
         generic = title.casefold() in {
             "untitled manuscript", "manuscript", "paper", "source",
             "original", "referee report", "paper review",
@@ -282,14 +287,7 @@ def readiness_errors(review_dir: Path, run: dict[str, Any], ledger: dict[str, An
             or "<!--" in title
             or "pdf page" in title.casefold()
         )
-        if (
-            not 8 <= len(title) <= 240
-            or generic
-            or extraction_artifact
-            or len(letters) < 6
-            or len(words) < 2
-            or equation_marks > max(2, len(words) // 2)
-        ):
+        if generic or extraction_artifact or title_problem(title):
             errors.append(
                 "v0.4 finalization requires a clean run.json.paper_title; "
                 "verify it from the manuscript title page"
@@ -493,10 +491,10 @@ def wording_notes(review_dir: Path) -> list[str]:
 
 
 def replacement_notes(comments: list[dict[str, Any]], writing: dict[str, Any]) -> list[str]:
-    """Point to one manuscript passage for which the review offers two different texts."""
+    """Point to a new text that is not in the paper's language, and to a passage with two different new texts."""
 
     def plain(text: Any) -> str:
-        return " ".join(str(text or "").replace("$", "").replace("−", "-").split()).casefold()
+        return running_text(str(text or "").replace("$", "").replace("−", "-")).casefold()
 
     patches = [(row.get("id"), (row.get("fix") or {}).get("patch") or {}) for row in comments]
     offers = [(finding_id, patch.get("before"), patch.get("after")) for finding_id, patch in patches]
@@ -504,7 +502,12 @@ def replacement_notes(comments: list[dict[str, Any]], writing: dict[str, Any]) -
         ("/".join(row.get("finding_ids") or [str(row.get("id"))]), place.get("quote"), place.get("correction"))
         for row in writing.get("mechanics") or [] for place in row.get("occurrences") or []
     ]
-    notes: list[str] = []
+    notes = [
+        f"{first}: the replacement for '{one_line(before)[:80]}' is in English; write it in the language of the paper"
+        for first, before, after in offers
+        if isinstance(before, str) and isinstance(after, str) and mostly_east_asian(before)
+        and not has_east_asian(after) and re.search(r"[A-Za-z]{2,} [A-Za-z]{2,}", after)
+    ]
     for index, (first, before, after) in enumerate(offers):
         for second, other_before, other_after in offers[index + 1:]:
             (short, short_after), (long, long_after) = sorted(
@@ -512,10 +515,10 @@ def replacement_notes(comments: list[dict[str, Any]], writing: dict[str, Any]) -
                 key=lambda pair: len(pair[0]),
             )
             # A shorter excerpt could stand in several places of the manuscript.
-            if len(short.split()) < 3 or short not in long:
+            if word_count(short) < 3 or short not in long:
                 continue
             if (short_after != long_after) if short == long else (short_after not in long_after):
-                passage = " ".join(str(before if plain(before) == short else other_before).split())
+                passage = one_line(str(before if plain(before) == short else other_before))
                 notes.append(
                     f"{first if first == second else f'{first} and {second}'}: the review offers two different "
                     f"texts for '{passage if len(passage) <= 80 else passage[:77] + '...'}'; keep one"

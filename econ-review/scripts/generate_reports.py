@@ -13,6 +13,7 @@ from typing import Any, Iterable
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import join_lines, one_line, place_in_english, whole_phrase, with_full_stop  # noqa: E402
 from round_reconciliation import (  # noqa: E402
     printed_literature,
     printed_writing_audit,
@@ -63,7 +64,8 @@ PDF_PAGE_LOCATOR = re.compile(
 )
 # Canonical source locators deliberately retain exact ingestion provenance.
 # These tokens are useful to validators and later review rounds, but are not
-# meaningful author-facing locations.
+# meaningful author-facing locations. ASCII matching finds a token that touches
+# a Chinese letter, as in "见SRC-01".
 # "Household block: equations" and "block = 4 quarters" are ordinary economics, so
 # a bare "block:" counts only before a value that looks like an ingestion ID. In
 # "exogenous block: AR1 processes", AR1 does not.
@@ -82,7 +84,7 @@ AUDIT_LOCATOR_TOKEN = re.compile(
     r"|\bpage\s*=\s*[0-9]+\b"
     r"|<!--|-->"
     r")",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 VISIBLE_AUDIT_PROVENANCE = re.compile(
     r"(?:"
@@ -97,7 +99,7 @@ VISIBLE_AUDIT_PROVENANCE = re.compile(
     # The ingestion marker reads "...; page=3; bbox=...".
     r"|;\s*page\s*=\s*[0-9]+\b|\bpage\s*=\s*[0-9]+\s*;"
     r")",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 
 
@@ -286,7 +288,7 @@ def finding_context(row: dict[str, Any]) -> str:
 def clean_join(*values: Any) -> str:
     parts: list[str] = []
     for value in values:
-        text = " ".join(drop_pdf_markers(str(value or "")).split()).strip()
+        text = one_line(drop_pdf_markers(str(value or "")))
         if text and text not in parts:
             parts.append(text)
     return " ".join(parts)
@@ -329,8 +331,10 @@ _DEDUP_SYNONYMS = {
 # A sentence ends at ., ! or ? (optionally followed by a closing quote or
 # bracket) and whitespace, when the next sentence starts with a capital letter,
 # an opening quote or a bracket. Sentences rarely start with a digit, so a
-# locator such as "Sec. 3" or "p. 7" is never split.
-_SENTENCE_BREAK_CANDIDATE = re.compile(r"[.!?][”’\"')\]]*\s+(?=[A-Z“‘\"(\[])")
+# locator such as "Sec. 3" or "p. 7" is never split. An English sentence may end
+# with a Chinese quotation ("…唯一。” Then …"). The sentences inside a quotation
+# stay together, because the paper's words must not be merged.
+_SENTENCE_BREAK_CANDIDATE = re.compile(r"[.!?。！？][”’\"')\]」』）]*\s+(?=[A-Z“‘\"(\[])")
 # Abbreviations that end with a period but do not end a sentence (compared
 # case-insensitively, without the final period).
 _NON_TERMINAL_ABBREVIATIONS = frozenset("""
@@ -609,7 +613,7 @@ def displayed_passage(row: dict[str, Any]) -> str:
         # the text layer cannot tell a compound from a soft hyphen.
         content = content.replace("\r\n", "\n").replace("\r", "\n")
         content = re.sub(r"(?<=\w-)[ \t]*(?<!\n)\n(?!\n)[ \t]*(?=[a-z])", "", content)
-        content = re.sub(r"[ \t]*(?<!\n)\n(?!\n)[ \t]*", " ", content)
+        content = join_lines(content)
     return quote(content)
 
 
@@ -625,7 +629,7 @@ def heading_location(value: str) -> str:
     normalized = " ".join(value.split()).strip(" :")
     if re.fullmatch(r"\d+(?:\.\d+)*", normalized):
         normalized = f"Section {normalized}"
-    return re.sub(r"\s*:\s*", " — ", normalized)
+    return re.sub(r"\s*[:：]\s*", " — ", normalized)
 
 
 def reader_facing_locator(
@@ -824,8 +828,9 @@ def closes_on_contrast(row: dict[str, Any]) -> bool:
 
 
 def names_location(text: str, location: str) -> bool:
-    """Say whether *text* names *location*: "Table 1", but not "Table 10" or "Table 1.2"."""
-    return bool(re.search(rf"(?<!\w){re.escape(location)}(?!\w|\.\d)", text, re.IGNORECASE))
+    """Say whether *text* names *location*: "Table 1" or "表1", but not "Table 10" or "Table 1.2"."""
+    named = whole_phrase(place_in_english(location)) + r"(?!\.\d)"
+    return bool(re.search(named, place_in_english(text), re.IGNORECASE))
 
 
 _NUMBERED_SECTION = re.compile(r"\b(?:Section|Appendix) (?:\d+|[A-Z]+)(?:\.\d+)*\b(?!\.\d)")
@@ -901,7 +906,7 @@ def comment_location(row: dict[str, Any]) -> list[str]:
         if not isinstance(exhibit, str):
             raise ValueError(f"{context} values must be strings")
         try:
-            label = re.sub(r"\s*:\s*", " — ", reader_facing_locator(exhibit, context))
+            label = re.sub(r"\s*[:：]\s*", " — ", reader_facing_locator(exhibit, context))
         except ValueError:
             if not parts:
                 raise
@@ -924,11 +929,12 @@ def comment_heading(row: dict[str, Any], title: str) -> str:
     A page alone is a poor start, so it keeps the place that the title repeats.
     """
     location = comment_location(row)
-    parts = [
-        part for part in location
-        if not names_location(title, part)
-        or not (part.lower() in _PLAIN_PLACES or any(character.isdigit() for character in part))
-    ]
+    parts = []
+    for part in location:
+        place = place_in_english(part).lower()
+        says_where = place in _PLAIN_PLACES or any(character.isdigit() for character in place)
+        if not (says_where and names_location(title, part)):
+            parts.append(part)
     if len(parts) == 1 and re.fullmatch(r"p\. \d+", parts[0]):
         parts = location
     return f"{', '.join(parts)}: {title}" if parts else title
@@ -1579,10 +1585,7 @@ def _markdown_label(value: str) -> str:
 
 
 def _sentence(value: Any) -> str:
-    text = " ".join(str(value or "").split()).strip()
-    if text and not re.search(r"[.?!][”’\"')]*$", text):
-        text += "."
-    return text
+    return with_full_stop(one_line(str(value or "")))
 
 
 def _source_citation(source: dict[str, Any]) -> str:
@@ -1659,7 +1662,7 @@ AUTHOR_FACING_LITERATURE_DISPOSITIONS = {
 LITERATURE_REQUESTS = {"add_citation", "compare_directly"}
 
 INTERNAL_LITERATURE_ID = re.compile(
-    r"\b(?:EXT|WORK|QRYF?|ANC|CLM|SRC|LIT-(?:CMP|CLM|SCR|RND))-[0-9]{2,}\b"
+    r"\b(?:EXT|WORK|QRYF?|ANC|CLM|SRC|LIT-(?:CMP|CLM|SCR|RND))-[0-9]{2,}\b", re.ASCII,
 )
 
 LITERATURE_RELATION_PRIORITY = {
@@ -1720,7 +1723,7 @@ def _author_facing_sentence(value: Any, internal_ids: set[str], context: str) ->
     sentence = _sentence(value)
     leaked_ids = {
         internal_id for internal_id in sorted(internal_ids)
-        if re.search(rf"\b{re.escape(internal_id)}\b", sentence)
+        if re.search(rf"\b{re.escape(internal_id)}\b", sentence, re.ASCII)
     }
     leaked_ids.update(INTERNAL_LITERATURE_ID.findall(sentence))
     if leaked_ids:
@@ -2457,8 +2460,7 @@ def render_current_writing_report(
                 )
             context = finding_context(row)
             title = optional_text(row, "title", context) or required_text(row, "issue", context)
-            punctuated_title = title if title.endswith((".", "?", "!")) else title + "."
-            lines.append(f"{index}. **{punctuated_title}** {constructive_feedback(row)}")
+            lines.append(f"{index}. **{_sentence(title)}** {constructive_feedback(row)}")
     else:
         lines.append("No active editing finding currently requires a prioritized revision.")
 
