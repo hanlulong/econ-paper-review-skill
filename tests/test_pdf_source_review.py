@@ -403,6 +403,18 @@ class LocatorAgreementTests(unittest.TestCase):
         ):
             self.assertTrue(self.conflict(field, value, locator), (field, value, locator))
 
+    def test_places_are_compared_across_languages(self) -> None:
+        for field, value, locator, expected in (
+            ("section", "第三节", "第四节，第2段", True), ("section", "3", "第三节，第2段", False),
+            ("section", "4", "PDF p. 1, 第3節、第1段落", True), ("section", "第3章", "第三章第二节", False),
+            ("section", "附录A", "附录B", True), ("section", "引言", "结论", True), ("section", "引言", "Introduction", False),
+            ("section", "제3장", "제4장", True), ("section", "3", "제3장 제2절", False), ("section", "4", "第3至5节", False),
+            ("paragraph", "2", "第3节，第4段", True), ("equation", "(3)", "第3节，式(4)", True), ("equation", "3", "式（3）", False),
+            ("page", 7, "第8页", True), ("page", 7, "7쪽", False), ("page", 7, "8ページ", True),
+        ):
+            with self.subTest(value=value, locator=locator):
+                self.assertEqual(self.conflict(field, value, locator), expected)
+
 
 if __name__ == "__main__":
     unittest.main()

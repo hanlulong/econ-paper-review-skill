@@ -1851,7 +1851,7 @@ def _anchor_page(anchor: dict[str, Any]) -> int | None:
     locator = anchor.get("locator")
     if not isinstance(locator, str):
         return None
-    match = re.search(r"(?i)\b(?:pdf\s+)?p(?:age)?\.?\s*(\d+)\b", locator)
+    match = re.search(r"(?i)\b(?:pdf\s+)?p(?:age)?\.?\s*(\d+)\b", place_in_english(locator))
     return int(match.group(1)) if match else None
 
 

@@ -15,6 +15,14 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import (  # noqa: E402
+    has_east_asian,
+    mostly_east_asian,
+    one_line,
+    running_text,
+    title_problem,
+    word_count,
+)
 from safe_io import (  # noqa: E402
     atomic_write_bytes,
     atomic_write_json,
@@ -270,9 +278,6 @@ def readiness_errors(review_dir: Path, run: dict[str, Any], ledger: dict[str, An
     if run.get("schema_version") == "0.4":
         raw_title = run.get("paper_title")
         title = raw_title.strip() if isinstance(raw_title, str) else ""
-        words = re.findall(r"[^\W\d_][^\s]*", title, flags=re.UNICODE)
-        letters = re.findall(r"[^\W\d_]", title, flags=re.UNICODE)
-        equation_marks = sum(title.count(mark) for mark in "=<>∑∫√±×÷{}[]_")
         generic = title.casefold() in {
             "untitled manuscript", "manuscript", "paper", "source",
             "original", "referee report", "paper review",
@@ -282,14 +287,7 @@ def readiness_errors(review_dir: Path, run: dict[str, Any], ledger: dict[str, An
             or "<!--" in title
             or "pdf page" in title.casefold()
         )
-        if (
-            not 8 <= len(title) <= 240
-            or generic
-            or extraction_artifact
-            or len(letters) < 6
-            or len(words) < 2
-            or equation_marks > max(2, len(words) // 2)
-        ):
+        if generic or extraction_artifact or title_problem(title):
             errors.append(
                 "v0.4 finalization requires a clean run.json.paper_title; "
                 "verify it from the manuscript title page"

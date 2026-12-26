@@ -365,7 +365,7 @@ def normalized_figure_identity(value: Any) -> str:
     """Normalize a declared visual cue without assuming numbered figures."""
     if not isinstance(value, str):
         return ""
-    normalized = unicodedata.normalize("NFC", value).casefold()
+    normalized = unicodedata.normalize("NFC", place_in_english(value)).casefold()
     normalized = re.sub(r"\s+", " ", normalized).strip()
     return re.sub(r"^(?:appendix\s+)?fig(?:ure)?\.?\s+", "", normalized)
 
@@ -376,17 +376,14 @@ def identity_key_matches(key: Any, text: Any) -> bool:
     normalized_text = normalized_figure_identity(text)
     if not normalized_key or not normalized_text:
         return False
-    return bool(re.search(
-        rf"(?<!\w){re.escape(normalized_key)}(?!\w)",
-        normalized_text,
-    ))
+    return bool(re.search(whole_phrase(normalized_key), normalized_text))
 
 
 def explicit_figure_identifier(value: Any) -> str | None:
     """Extract an explicit Figure/Fig. identifier when the label supplies one."""
     if not isinstance(value, str):
         return None
-    normalized = unicodedata.normalize("NFC", value).casefold().strip()
+    normalized = unicodedata.normalize("NFC", place_in_english(value)).casefold().strip()
     match = re.match(
         r"^(?:appendix\s+)?fig(?:ure)?\.?\s+([^\s:;,()]+)",
         normalized,
@@ -398,7 +395,7 @@ def normalized_table_identity(value: Any) -> str:
     """Normalize a declared table cue without assuming numbered exhibits."""
     if not isinstance(value, str):
         return ""
-    normalized = unicodedata.normalize("NFC", value).casefold()
+    normalized = unicodedata.normalize("NFC", place_in_english(value)).casefold()
     normalized = re.sub(r"\s+", " ", normalized).strip()
     return re.sub(r"^(?:appendix\s+)?table\.?\s+", "", normalized)
 
@@ -409,17 +406,14 @@ def table_identity_key_matches(key: Any, text: Any) -> bool:
     normalized_text = normalized_table_identity(text)
     if not normalized_key or not normalized_text:
         return False
-    return bool(re.search(
-        rf"(?<!\w){re.escape(normalized_key)}(?!\w)",
-        normalized_text,
-    ))
+    return bool(re.search(whole_phrase(normalized_key), normalized_text))
 
 
 def explicit_table_identifier(value: Any) -> str | None:
     """Extract an explicit Table identifier when the label supplies one."""
     if not isinstance(value, str):
         return None
-    normalized = unicodedata.normalize("NFC", value).casefold().strip()
+    normalized = unicodedata.normalize("NFC", place_in_english(value)).casefold().strip()
     match = re.match(r"^(?:appendix\s+)?table\.?\s+([^\s:;,()]+)", normalized)
     return match.group(1).rstrip(".") if match else None
 
@@ -544,7 +538,7 @@ def load_exhibit_source_bindings(
 def normalized_exhibit_label(kind: str, label: Any) -> str:
     if not isinstance(label, str):
         return ""
-    value = re.sub(r"\s+", " ", label).strip().lower()
+    value = re.sub(r"\s+", " ", place_in_english(label)).strip().lower()
     if kind == "table":
         return re.sub(r"^(appendix\s+)?table\s+", "", value)
     if kind == "figure":
@@ -564,10 +558,11 @@ _EXHIBIT_LABEL = {
 
 
 def exhibit_identity(kind: str, label: Any) -> tuple[bool, str, str] | None:
-    """Read "Appendix Table 2, Panel B" as (in the appendix, "2", "b")."""
+    """Read "Appendix Table 2, Panel B" as (in the appendix, "2", "b"). "附表2" is an appendix table too."""
     if not isinstance(label, str):
         return None
-    match = _EXHIBIT_LABEL[kind].match(" ".join(label.translate(_QUOTE_FOLD).casefold().split()))
+    label = place_in_english(label).translate(_QUOTE_FOLD).casefold()
+    match = _EXHIBIT_LABEL[kind].match(" ".join(label.split()))
     if not match:
         return None
     number = re.sub(r"^([a-z]+)[.-]", r"\1", match["number"])
@@ -676,7 +671,10 @@ def load_json(path: Path, errors: list[str]) -> Any:
     return None
 
 
-_MARKDOWN_ATX_HEADING = re.compile(r"^[ \t]{0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
+# Chinese, Japanese, and Korean authors often leave out the space after "##".
+_MARKDOWN_ATX_HEADING = re.compile(
+    rf"^[ \t]{{0,3}}(#{{1,6}})(?:(?:[ \t]+|(?=[{EAST_ASIAN}]))(.*)|[ \t]*)$"
+)
 _MARKDOWN_SETEXT = re.compile(r"^[ \t]*(=+|-+)[ \t]*$")
 _LATEX_HEADING = re.compile(
     r"\\(?P<kind>part|chapter|section|subsection|subsubsection|paragraph|subparagraph)"
@@ -2816,8 +2814,8 @@ def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool
     finding has nothing to agree or disagree with there. A field is compared
     only when the anchor locator states it.
     """
-    stated = " ".join(str(value).split())
-    anchor = " ".join(anchor_locator.split())
+    stated = " ".join(place_in_english(str(value)).split())
+    anchor = " ".join(place_in_english(anchor_locator).split())
     if field != "section":
         numbers = _locator_numbers(field, anchor)
         prefix = _LOCATOR_WORDS[field]

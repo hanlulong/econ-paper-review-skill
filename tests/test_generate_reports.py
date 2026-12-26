@@ -1228,6 +1228,16 @@ class GenerateReportsTests(unittest.TestCase):
                 MODULE.load(FIXTURE / "run.json"),
             )
 
+    def test_a_place_is_recognized_in_either_language(self) -> None:
+        for text, location, expected in (
+            ("表1的标准误未聚类", "表1", True), ("Table 1 reports the means", "表1", True), ("表1的标准误", "Table 1", True),
+            ("表10的标准误", "表1", False), ("第三节的推导", "Section 3", True), ("Table 1.2", "Table 1", False),
+        ):
+            self.assertEqual(MODULE.names_location(text, location), expected, (text, location))
+        self.assertEqual(MODULE.heading_location("表1：描述性统计"), "表1 — 描述性统计")
+        row = {"evidence": [{"locator": {"exhibit": "表1：描述性统计"}}]}
+        self.assertEqual(MODULE.comment_location(row), ["表1 — 描述性统计"])
+
     def test_quick_canonical_writer_does_not_retroactively_require_addon_inventory(self) -> None:
         run = MODULE.load(FIXTURE / "run.json")
         run["mode"] = "quick"

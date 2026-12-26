@@ -38,6 +38,10 @@ class TrustSpineTests(unittest.TestCase):
         self.assertNotEqual(TRUST._normalized(captured, mode), TRUST._normalized(reading.replace("促进", "抑制"), mode))
         self.assertEqual(TRUST._normalized("the ﬁrst\nresult", mode), "the first result")
 
+    def test_the_page_of_an_anchor_may_be_named_in_chinese(self) -> None:
+        for locator, page in (("第12页，第三节", 12), ("7쪽", 7), ("第３ページ", 3), ("PDF p. 5, 第三节", 5), ("第三节", None)):
+            self.assertEqual(TRUST._anchor_page({"locator": locator}), page, locator)
+
     def copy_fixture(self, temporary: str) -> Path:
         target = Path(temporary) / "review"
         shutil.copytree(FIXTURE, target)

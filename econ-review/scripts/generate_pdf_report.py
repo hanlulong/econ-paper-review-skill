@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import title_problem  # noqa: E402
 from safe_io import (  # noqa: E402
     atomic_write_bytes,
     canonical_portable_path,
@@ -787,19 +788,12 @@ def _plausible_paper_title(value: str) -> str | None:
     """
     candidate = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", value)
     candidate = re.sub(r"\s+", " ", candidate).strip(" #*`")
-    if not 8 <= len(candidate) <= 240:
-        return None
     if candidate.casefold() in {
         "abstract", "introduction", "manuscript", "paper", "source",
         "references", "appendix",
     }:
         return None
-    letters = re.findall(r"[^\W\d_]", candidate, flags=re.UNICODE)
-    words = re.findall(r"[^\W\d_][^\s]*", candidate, flags=re.UNICODE)
-    equation_marks = sum(candidate.count(mark) for mark in "=<>∑∫√±×÷{}[]_")
-    if len(letters) < 6 or len(words) < 2 or equation_marks > max(2, len(words) // 2):
-        return None
-    if candidate.startswith(("$", "\\[", "\\(", "#")):
+    if title_problem(candidate) or candidate.startswith(("$", "\\[", "\\(", "#")):
         return None
     return candidate
 

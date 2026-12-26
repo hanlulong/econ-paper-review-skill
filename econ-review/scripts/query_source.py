@@ -153,7 +153,10 @@ def _excerpt(text: str, start: int, end: int, width: int = 60) -> str:
     return running_text(f"{before}{gap_before}{clean(text[start:end])}{gap_after}{after}")
 
 
-_MARKDOWN_HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
+# Chinese, Japanese, and Korean authors often leave out the space after "##".
+_MARKDOWN_HEADING = re.compile(
+    rf"^#{{1,6}}(?:[ \t]+|(?=[{EAST_ASIAN}]))(.+?)[ \t#]*$", re.MULTILINE,
+)
 _LATEX_HEADING = re.compile(
     r"^[ \t]*\\(?:part|chapter|section|subsection|subsubsection|paragraph)\*?"
     r"(?:\[[^\]\n]*\])?\{([^\n]*)\}",

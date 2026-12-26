@@ -869,6 +869,12 @@ class FailingStateTests(PreflightTestCase):
                 if noted:
                     self.assertIn("LOGIC-01 and WRT-01", notes[0])
 
+    def test_a_chinese_paper_title_is_accepted(self) -> None:
+        run, ledger = read(FIXTURE / "run.json"), read(FIXTURE / "findings.json")
+        for title, accepted in (("数字金融与企业创新", True), ("환율 변동과 수출", True), ("金融", False)):
+            errors = FINALIZER.readiness_errors(FIXTURE, {**run, "paper_title": title}, ledger)
+            self.assertEqual(not any("clean run.json.paper_title" in error for error in errors), accepted, errors)
+
     def test_preflight_notes_a_closing_sentence_that_becomes_a_refrain(self) -> None:
         target = self.draft()
         ledger = read(target / "findings.json")

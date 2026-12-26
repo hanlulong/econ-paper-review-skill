@@ -13,6 +13,7 @@ from typing import Any, Iterable
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import join_lines, one_line, place_in_english, whole_phrase, with_full_stop  # noqa: E402
 from round_reconciliation import (  # noqa: E402
     printed_literature,
     printed_writing_audit,
@@ -625,7 +626,7 @@ def heading_location(value: str) -> str:
     normalized = " ".join(value.split()).strip(" :")
     if re.fullmatch(r"\d+(?:\.\d+)*", normalized):
         normalized = f"Section {normalized}"
-    return re.sub(r"\s*:\s*", " — ", normalized)
+    return re.sub(r"\s*[:：]\s*", " — ", normalized)
 
 
 def reader_facing_locator(
@@ -824,8 +825,9 @@ def closes_on_contrast(row: dict[str, Any]) -> bool:
 
 
 def names_location(text: str, location: str) -> bool:
-    """Say whether *text* names *location*: "Table 1", but not "Table 10" or "Table 1.2"."""
-    return bool(re.search(rf"(?<!\w){re.escape(location)}(?!\w|\.\d)", text, re.IGNORECASE))
+    """Say whether *text* names *location*: "Table 1" or "表1", but not "Table 10" or "Table 1.2"."""
+    named = whole_phrase(place_in_english(location)) + r"(?!\.\d)"
+    return bool(re.search(named, place_in_english(text), re.IGNORECASE))
 
 
 _NUMBERED_SECTION = re.compile(r"\b(?:Section|Appendix) (?:\d+|[A-Z]+)(?:\.\d+)*\b(?!\.\d)")
@@ -901,7 +903,7 @@ def comment_location(row: dict[str, Any]) -> list[str]:
         if not isinstance(exhibit, str):
             raise ValueError(f"{context} values must be strings")
         try:
-            label = re.sub(r"\s*:\s*", " — ", reader_facing_locator(exhibit, context))
+            label = re.sub(r"\s*[:：]\s*", " — ", reader_facing_locator(exhibit, context))
         except ValueError:
             if not parts:
                 raise

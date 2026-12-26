@@ -290,6 +290,10 @@ class QuerySourceTests(unittest.TestCase):
                 note = MODULE.SourceQuery(root).query_absence(terms, offset=0, limit=5).get("note")
                 self.assertEqual(note == MODULE.LANGUAGE_NOTE, expected)
 
+    def test_headings_without_a_space_name_the_place(self) -> None:
+        text = "#标题\n\n##　一、引言\n\n## 二、数据\n\n#1 is not a heading\n"
+        self.assertEqual([title for _start, title in MODULE._headings("paper.md", text)], ["标题", "一、引言", "二、数据"])
+
     def test_zero_hits_warn_that_absence_is_not_shown(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = self.make_text_review(temporary, {"paper.md": ("manuscript", "One line.\n")})

@@ -603,6 +603,12 @@ class GeneratePdfReportTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("clean run.json.paper_title", result.stderr)
 
+    def test_a_title_without_spaces_is_a_title(self) -> None:
+        for title in ("数字金融与企业创新", "人口減少と地域経済", "환율 변동과 수출", "数字金融、信贷约束与企业创新：来自中国 A 股上市公司的证据"):
+            self.assertEqual(MODULE._plausible_paper_title(f"# {title}"), title)
+        for text in ("引言", "金融", "Results", "α_k [k -1] α_l"):
+            self.assertIsNone(MODULE._plausible_paper_title(text), text)
+
     def test_clean_delivery_surfaces_round_progress_when_present(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             target = self.copy_fixture(temporary, "supporting")
