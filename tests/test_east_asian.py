@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import sys
+import time
 import unicodedata
 import unittest
 from pathlib import Path
@@ -110,6 +111,13 @@ class PassageTests(unittest.TestCase):
         text = "表１，（３）列　⼯业︑产业︒"
         self.assertEqual(one_width(text), "表1,(3)列 工业、产业。")
         self.assertEqual(len(one_width(text)), len(text))
+
+    def test_a_long_run_of_spaces_takes_no_time(self) -> None:
+        start = time.process_time()
+        for text in ("数" + " " * 50_000 + "1", "a" + " " * 50_000 + "b"):
+            self.assertEqual(one_line(text), " ".join(text.split()))
+            place_in_english(text)
+        self.assertLess(time.process_time() - start, 2)
 
 
 class CountingTests(unittest.TestCase):

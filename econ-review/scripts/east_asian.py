@@ -49,7 +49,8 @@ _LATIN_LETTER = re.compile("[A-Za-z\u00c0-\u024f\u0370-\u052f]")
 # Curly quotation marks also belong to Latin text, so they count only around these characters.
 _AFTER_UNSPACED = f"(?:(?<=[{UNSPACED}])|(?<=[{UNSPACED}][”’]))"
 _BEFORE_UNSPACED = f"(?=[“‘]?[{UNSPACED}])"
-_LINE_END = r"[ \t]*(?<!\n)\n(?!\n)[ \t]*"
+# The first part looks at each space once, so that a very long run of them takes no time.
+_LINE_END = r"(?:(?<![ \t])[ \t]+)?(?<!\n)\n(?!\n)[ \t]*"
 _LINE_END_BETWEEN_UNSPACED = re.compile(_AFTER_UNSPACED + _LINE_END + _BEFORE_UNSPACED)
 
 
@@ -272,7 +273,7 @@ def place_in_english(value: str) -> str:
         return value
     value = re.sub(
         rf"{FORMAL_NUMBER_WORD}(?=、|\s*[章节節])", lambda match: match[0].translate(_FORMAL_NUMERALS),
-        one_width(value).translate(_ROMAN_NUMERALS),
+        " ".join(one_width(value).translate(_ROMAN_NUMERALS).split()),
     )
     for pattern, english in _PLACES:
         def write(match: re.Match[str], english: str = english) -> str:
