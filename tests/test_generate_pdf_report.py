@@ -527,7 +527,7 @@ class GeneratePdfReportTests(unittest.TestCase):
                 ("ก", rf"\n- report\.md, {finding}: the PDF cannot show ก \(U\+0E01\)", 1),
                 ("ص", rf"\n- report\.md, {finding}: .*ص \(U\+0635\); Arabic and Hebrew are not supported", 1),
                 ("[0, 1](see ก)", rf"\n- report\.md, {finding}: the PDF cannot show ก \(U\+0E01\)", 1),
-                ("㊙ [link](https://example.org/ก)", rf"note: report\.md, {finding}: .*㊙ \(U\+3299\)", 0),
+                ("㊙ [a](https://example.org/ก) [b](<https://example.org/ก>)", rf"note: report\.md, {finding}: .*㊙ \(U\+3299\)", 0),
             ):
                 with self.subTest(text=text):
                     report.write_text(original.replace("**Issue**: ", f"**Issue**: {text} ", 1), encoding="utf-8")

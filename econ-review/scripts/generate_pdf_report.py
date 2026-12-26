@@ -103,7 +103,7 @@ HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 # Letters such as an italic beta, which PDF files use in formulas.
 MATH_LETTER = re.compile("[\U0001d400-\U0001d7ff]")
 # The address of a link is not printed. ``[0.01, 0.05](see Table 3)`` has none.
-LINK_ADDRESS = re.compile(r"\]\(https?://[^)\s]*\)")
+LINK_ADDRESS = re.compile(r"\]\(<?https?://[^)\s]*\)")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]\s+|(\d+)[.)]\s+)(.+)$")
 TABLE_DIVIDER_CELL = re.compile(r"^:?-{3,}:?$")
 WINDOWS_RESERVED = {
