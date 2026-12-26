@@ -682,6 +682,18 @@ _SYMBOL_FONT = {
     0xF0A3: "≤", 0xF0A5: "∞", 0xF0B1: "±", 0xF0B3: "≥", 0xF0B4: "×", 0xF0B6: "∂",
     0xF0B7: "•", 0xF0B9: "≠", 0xF0BB: "≈", 0xF0CE: "∈", 0xF0E5: "∑", 0xF0F2: "∫",
 }
+# The equation font of the Hangul word processor, in which most Korean papers set their formulas.
+_HANGUL_EQUATION_FONT = {
+    **dict(zip(range(0xE000, 0xE01A), "ABCDEFGHIJKLMNOPQRSTUVWXYZ")),
+    **dict(zip(range(0xE034, 0xE03E), "1234567890")),
+    **dict(zip(range(0xE043, 0xE04E), "*()−=+[]{}|")),
+    **dict(zip(range(0xE052, 0xE057), ",./<>")),
+    **dict(zip(range(0xE085, 0xE09D), "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ")),
+    **dict(zip(range(0xE09D, 0xE0B5), "αβγδεζηθικλμνξοπρστυφχψω")),
+    **dict(zip(range(0xE0E5, 0xE0FF), "abcdefghijklmnopqrstuvwxyz")),
+    0xE04F: ":", 0xE05C: "√", 0xE063: "wide hat", 0xE067: "∑", 0xE10E: "ε",
+    **dict.fromkeys(range(0xE07C, 0xE082), LARGE_BRACKET),
+}
 
 
 # Names that TeX fonts use and the standard glyph list does not know.
@@ -764,6 +776,8 @@ def likely_glyph(char: str, font: str | None, names: dict[int, str] | None = Non
         return _TEX_MATH_SYMBOLS.get(ord(char))
     if name.startswith("symbol"):
         return _SYMBOL_FONT.get(ord(char))
+    if name in {"hyhwpeq", "hancomeqn"}:
+        return _HANGUL_EQUATION_FONT.get(ord(char))
     return None
 
 
@@ -1359,6 +1373,11 @@ def unreadable_glyph_warnings(rows: list[dict[str, Any]]) -> list[str]:
             likely = list(dict.fromkeys(
                 glyph["likely"] for glyph in row["glyphs"] if glyph["likely"] not in {None, LARGE_BRACKET}
             ))
+            single = [glyph["likely"] for glyph in row["glyphs"] if len(glyph["likely"] or "") == 1]
+            if len(likely) > 3 and len(single) == len(row["glyphs"]) == row["text"].count(GLYPH_PLACEHOLDER):
+                # A formula is easier to read in its place than as a list of symbols.
+                parts = zip(row["text"].split(GLYPH_PLACEHOLDER), [*single, ""])
+                likely = [f"'{short_excerpt(''.join(text + symbol for text, symbol in parts), 80)}'"]
             readings = [f"probably {', '.join(likely)}"] if likely else []
             if row["ocr_text"]:
                 readings.append(f"OCR reads '{short_excerpt(row['ocr_text'], 80)}'")
@@ -1552,7 +1571,12 @@ def without_east_asian_prose(text: str) -> str:
             re.search(r"[，、。；：！？︐︑︒]|[다요]\.", line) or (letters >= 6 and not EQUATION_OPERATOR.search(line))
         )
 
-    return "\n".join(line for line in text.split("\n") if not prose(line))
+    return "\n".join(line for line in readable_equation(text).split("\n") if not prose(line))
+
+
+def readable_equation(text: str) -> str:
+    """The text with the symbols that the Hangul equation font draws at its private-use codes."""
+    return text.translate({code: char for code, char in _HANGUL_EQUATION_FONT.items() if len(char) == 1})
 
 
 def equation_candidate(text: str) -> bool:
@@ -1707,7 +1731,7 @@ def numbered_equations(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]]
     row of several numbers, and superscripts such as K^(1) stand inside the
     text; both are left alone.
     """
-    numbers = [row for row in rows if EQUATION_NUMBER.fullmatch(row["raw_text"].strip())]
+    numbers = [row for row in rows if EQUATION_NUMBER.fullmatch(readable_equation(row["raw_text"]).strip())]
 
     def beside(a: dict[str, Any], b: dict[str, Any]) -> bool:
         top, bottom = max(a["bbox"][1], b["bbox"][1]), min(a["bbox"][3], b["bbox"][3])
@@ -1735,7 +1759,7 @@ def numbered_equations(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]]
             }:
                 break
             parts.append(row)
-        if any(EQUATION_OPERATOR.search(part["raw_text"]) for part in parts):
+        if any(EQUATION_OPERATOR.search(readable_equation(part["raw_text"])) for part in parts):
             joined.append({"number": number, "parts": [row for row in rows if any(row is part for part in parts)]})
         else:
             alone.append(number)
@@ -1756,6 +1780,7 @@ def object_detector_contract() -> dict[str, str]:
         clear_prose_with_incidental_math,
         categorical_legend_with_assignments,
         without_east_asian_prose,
+        readable_equation,
         equation_candidate,
         math_dominated_heading_text,
         east_asian_heading,

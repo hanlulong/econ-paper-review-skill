@@ -1549,8 +1549,21 @@ class PdfIngestionTests(unittest.TestCase):
         self.assertEqual(MODULE.likely_glyph("\x00", "ABCDEF+CMSY10"), "−")
         self.assertEqual(MODULE.likely_glyph("\x12", "ABCDEF+CMEX10"), MODULE.LARGE_BRACKET)
         self.assertEqual(MODULE.likely_glyph("\uf062", "ABCDEF+SymbolMT"), "β")
+        self.assertEqual(MODULE.likely_glyph("\ue09e", "ABCDEF+HyhwpEQ"), "β")
+        self.assertEqual(MODULE.likely_glyph("\ue017", "ABCDEF+HancomEQN"), "X")
+        self.assertIsNone(MODULE.likely_glyph("\ue09e", "ABCDEF+Helvetica"))
         self.assertIsNone(MODULE.likely_glyph("\x0f", "ABCDEF+Helvetica"))
         self.assertIsNone(MODULE.likely_glyph("\x0f", None))
+
+    def test_a_formula_from_the_hangul_word_processor_is_found_and_read(self) -> None:
+        formula = "\ue016\ue0f8 \ue047 \ue09d \ue048 \ue09e\ue007\ue0f8 \ue048 \ue0f9\ue0f8"
+        self.assertTrue(MODULE.equation_candidate(formula + " (2)"))
+        self.assertFalse(MODULE.equation_candidate("여기서 \ue09e는 추정할 계수이고 \ue0f9는 오차항을 나타낸다"))
+        glyphs = [
+            {"codepoint": "", "likely": MODULE.likely_glyph(char, "HyhwpEQ")} for char in formula if char != " "
+        ]
+        row = {"block_id": "B1", "text": re.sub(r"[^ ]", "□", formula), "glyphs": glyphs, "ocr_text": None}
+        self.assertIn("(probably 'Wt = α + βHt + ut')", MODULE.unreadable_glyph_warnings([row])[0])
 
     LINES = (
         "We estimate the effect of the minimum wage on employment using a panel",
