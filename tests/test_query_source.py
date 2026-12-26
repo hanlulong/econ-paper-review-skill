@@ -300,7 +300,7 @@ class QuerySourceTests(unittest.TestCase):
     def test_a_decomposed_file_name_is_explained(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = self.make_text_review(temporary, {unicodedata.normalize("NFD", "논문.txt"): ("manuscript", "본문")})
-            with self.assertRaisesRegex(ValueError, "Rename the file to '논문.txt'"):
+            with self.assertRaisesRegex(ValueError, "Name the file '논문.txt'"):
                 self.search(root, "본문")
 
     def test_headings_without_a_space_name_the_place(self) -> None:

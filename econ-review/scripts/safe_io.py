@@ -114,8 +114,9 @@ def canonical_portable_path(value: str) -> str:
     composed = unicodedata.normalize("NFC", value)
     if value != composed:
         raise ValueError(
-            f"package path is not canonical Unicode text: {value!r} stores an accent or a Korean or Japanese "
-            f"letter in separate parts. Rename the file to {composed!r}, which looks the same but is composed (NFC)"
+            f"package path is not canonical Unicode text: {value!r} stores an accent or a Korean or Japanese letter "
+            f"in separate parts. Name the file {composed!r}, which looks the same but is composed (NFC), and write "
+            "that name in the review records"
         )
     if value != value.strip():
         raise ValueError(f"package path is not canonical Unicode text: {value!r}")

@@ -50,7 +50,7 @@ class TrustSpineTests(unittest.TestCase):
             self.assertNotEqual(decomposed, composed)
             with self.assertRaises(ValueError) as caught:
                 SAFE_IO.canonical_portable_path(decomposed)
-            self.assertIn(f"Rename the file to {composed!r}", str(caught.exception))
+            self.assertIn(f"Name the file {composed!r}", str(caught.exception))
             self.assertEqual(SAFE_IO.canonical_portable_path(composed), composed)
 
     def copy_fixture(self, temporary: str) -> Path:
