@@ -14,6 +14,10 @@ updates:
       # .nvmrc pins Node 22; keep the type definitions on the same major.
       - dependency-name: "@types/node"
         versions: [">=23"]
+      # typescript-eslint supports TypeScript only below 6.1. Remove this when it
+      # supports a later one.
+      - dependency-name: "typescript"
+        versions: [">=6.1"]
   - package-ecosystem: pip
     directory: /
     schedule:
