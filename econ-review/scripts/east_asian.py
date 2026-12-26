@@ -247,6 +247,28 @@ def printable_form(value: str) -> str:
     return _VARIANT_MARK.sub("", value.translate(SAME_GLYPH))
 
 
+def missing_characters(place: str, characters: Iterable[str]) -> tuple[str, str]:
+    """Say what the PDF cannot show at one place: an error for letters, a note for other signs.
+
+    A passage without its letters cannot be read. A text is empty when there is
+    nothing to say.
+    """
+    letters: list[str] = []
+    signs: list[str] = []
+    for character in dict.fromkeys(characters):
+        (letters if unicodedata.category(character).startswith("L") else signs).append(character)
+
+    def message(missing: list[str], advice: str) -> str:
+        shown = ", ".join(f"{character} (U+{ord(character):04X})" for character in missing[:5])
+        more = f", and {len(missing) - 5} more" if len(missing) > 5 else ""
+        return f"{place}: the PDF cannot show {shown}{more}; {advice}" if missing else ""
+
+    advice = "quote a passage without it, and in your own sentences write it in Latin letters"
+    if any(map(is_right_to_left, letters)):
+        advice = "Arabic and Hebrew are not supported; " + advice
+    return message(letters, advice), message(signs, "write this in words")
+
+
 _SMALL_KANA = "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶー"
 # Closing marks and small kana do not start a line; opening marks do not end one.
 NOT_FIRST = frozenset("，。、．；：！？）》〉」』】〕〗〙〛］｝｡｣､･”’％‰℃…‥—～〜・·々ゝゞヽヾ゛゜,.;:!?)]}%'\"\u00a0\u2060" + _SMALL_KANA)

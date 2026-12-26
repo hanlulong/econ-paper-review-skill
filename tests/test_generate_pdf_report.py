@@ -491,21 +491,27 @@ class GeneratePdfReportTests(unittest.TestCase):
                 self.assertIn(f"PART{number:02}", page)
                 self.assertIn(f"START{number:02}", page)
 
-    def test_characters_that_the_portable_fonts_lack_are_named(self) -> None:
+    def test_a_missing_letter_stops_the_portable_pdf_and_a_missing_sign_does_not(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             target = self.copy_fixture(temporary)
+            output = Path(temporary) / "out.pdf"
             report = target / "report.md"
-            finding = re.search(r"finding_id: (\S+)", report.read_text(encoding="utf-8")).group(1)
-            report.write_text(
-                report.read_text(encoding="utf-8").replace("**Issue**: ", "**Issue**: ㊙ ", 1),
-                encoding="utf-8",
-            )
+            original = report.read_text(encoding="utf-8")
+            finding = re.search(r"finding_id: (\S+)", original).group(1)
             command = [
-                sys.executable, str(SCRIPT), str(target),
-                "--renderer", "reportlab", "--output", str(Path(temporary) / "out.pdf"),
+                sys.executable, str(SCRIPT), str(target), "--renderer", "reportlab", "--output", str(output),
             ]
-            result = subprocess.run(command, capture_output=True, encoding="utf-8", check=True)
-        self.assertRegex(result.stdout, rf"note: report\.md: .*㊙ \(U\+3299, first in {finding}\)")
+            for text, place, code in (
+                ("ก", rf"\n- report\.md, {finding}: the PDF cannot show ก \(U\+0E01\)", 1),
+                ("ص", rf"\n- report\.md, {finding}: .*ص \(U\+0635\); Arabic and Hebrew are not supported", 1),
+                ("㊙ [link](https://example.org/ก)", rf"note: report\.md, {finding}: .*㊙ \(U\+3299\)", 0),
+            ):
+                with self.subTest(text=text):
+                    report.write_text(original.replace("**Issue**: ", f"**Issue**: {text} ", 1), encoding="utf-8")
+                    result = subprocess.run(command, capture_output=True, encoding="utf-8")
+                    self.assertEqual(result.returncode, code)
+                    self.assertRegex(result.stdout + result.stderr, place)
+                    self.assertEqual(output.exists(), code == 0)
 
     def test_text_after_a_one_line_equation_keeps_its_format_in_the_reportlab_pdf(self) -> None:
         for equation in ("$$Y_t = C_t$$", "\\[Y_t = C_t\\]", "$$\nY_t = C_t\n$$"):

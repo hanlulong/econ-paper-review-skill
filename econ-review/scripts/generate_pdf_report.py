@@ -28,7 +28,7 @@ from safe_io import (  # noqa: E402
 )
 import generate_reports  # noqa: E402
 from east_asian import (  # noqa: E402
-    has_east_asian, is_right_to_left, join_lines, may_break, printable_form,
+    has_east_asian, is_right_to_left, join_lines, may_break, missing_characters, printable_form,
 )
 from latex_pdf_renderer import (  # noqa: E402
     LatexRenderError,
@@ -101,6 +101,8 @@ RENDERED_TRANSCRIPTION_PREFIX = re.compile(
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 # Letters such as an italic beta, which PDF files use in formulas.
 MATH_LETTER = re.compile("[\U0001d400-\U0001d7ff]")
+# The address of a link is not printed.
+LINK_ADDRESS = re.compile(r"\]\([^)\n]*\)")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]\s+|(\d+)[.)]\s+)(.+)$")
 TABLE_DIVIDER_CELL = re.compile(r"^:?-{3,}:?$")
 WINDOWS_RESERVED = {
@@ -1046,6 +1048,9 @@ def build_pdf(review_dir: Path, output: Path, *, page_size: str, font_dir: Path 
     review_dir = review_dir.resolve(strict=True)
     HEADING_SERIAL = 0
     FONT_STATE = register_fonts(font_dir)
+    errors, _notes = unprintable_text(review_dir)
+    if errors:
+        raise ValueError("\n- ".join(["the PDF cannot show some letters", *errors]))
     style_map = styles(FONT_STATE)
     pagesize = LETTER if page_size == "letter" else A4
     left = right = 0.72 * inch
@@ -1115,32 +1120,23 @@ def build_pdf(review_dir: Path, output: Path, *, page_size: str, font_dir: Path 
     return data
 
 
-def missing_glyph_notes(review_dir: Path) -> list[str]:
-    """Name the characters that the portable renderer's fonts print as empty boxes."""
-    notes: list[str] = []
-    title = _load_object(review_dir / "run.json").get("paper_title")
-    texts = [("cover page (run.json.paper_title)", title if isinstance(title, str) else "")]
-    texts.extend(
-        (entry.path, _portable_document_path(review_dir, entry.path).read_text(encoding="utf-8"))
-        for entry in document_entries(review_dir)
-    )
-    for name, markdown in texts:
-        places: dict[str, str] = {}
-        for place, section in document_sections(markdown):
-            for character in _clean_text(section):
-                if character.isprintable() and not _font_of(character, FONT_STATE.body):
-                    places.setdefault(character, place)
-        if places:
-            shown = ", ".join(
-                f"{character} (U+{ord(character):04X}, first in {place})"
-                for character, place in list(places.items())[:5]
-            )
-            more = f", and {len(places) - 5} more" if len(places) > 5 else ""
-            notes.append(
-                f"{name}: the fonts of the portable PDF renderer print these characters as "
-                f"empty boxes: {shown}{more}; install LuaLaTeX for this report, or write them in words"
-            )
-    return notes
+def unprintable_text(review_dir: Path) -> tuple[list[str], list[str]]:
+    """Name the characters that no font has: errors for letters, notes for other signs."""
+    title, _review_id, _date = paper_identity(review_dir, _load_object(review_dir / "run.json"))
+    texts = [("cover page (run.json.paper_title)", title)]
+    for entry in document_entries(review_dir):
+        markdown = _portable_document_path(review_dir, entry.path).read_text(encoding="utf-8")
+        texts.extend(
+            (f"{entry.path}, {place}" if place else entry.path, LINK_ADDRESS.sub("]", section))
+            for place, section in document_sections(markdown)
+        )
+    messages = [
+        missing_characters(place, (
+            character for character in _clean_text(text) if not _font_of(character, FONT_STATE.body)
+        ))
+        for place, text in texts
+    ]
+    return [error for error, _note in messages if error], [note for _error, note in messages if note]
 
 
 def _review_date(raw: str | None, override: date | None) -> date:
@@ -1324,7 +1320,7 @@ def main() -> int:
     ) as exc:
         parser.exit(1, f"PDF report generation failed: {exc}\n")
     if profile is None:
-        for note in missing_glyph_notes(review_dir):
+        for note in unprintable_text(review_dir)[1]:
             print(f"note: {note}")
     print(f"PDF report ready: {output}")
     return 0
