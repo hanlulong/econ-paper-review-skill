@@ -246,7 +246,13 @@ class QuerySourceTests(unittest.TestCase):
 
     def test_absence_search_reads_east_asian_text_as_a_reader_does(self) -> None:
         lines = "标准误聚\n类到省份。\n\n<!-- PDF page 2 -->\n\n采用双重\n差分"
+        page = (
+            "本文检验平行\n\n<!-- SRC-01-PDF-B0002; page=2; kind=header_footer -->\n\n本刊经济研究\n\n"
+            "<!-- SRC-01-PDF-B0003; page=2 -->\n\n趋势假设。"
+        )
         cases = (
+            # A sentence runs on below the running head of the next page.
+            ("平行趋势", page, 1),
             # A word of two characters stands inside a sentence without spaces.
             ("聚类", "其中标准误聚类到省份层面", 1), ("雇用", "若年雇用者数", 1), ("고용", "청년 고용은 감소", 1),
             ("聚类", lines, 1), ("双重差分", lines, 1), ("省份采用", lines, 0), ("하나이다", "가운데 하나이\n다", 1),

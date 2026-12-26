@@ -218,6 +218,12 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         note = "**p<0.05; the estimate is 0.03** (0.01)"
         self.assertEqual(MODULE.render_inline(note, quoted=True), note)
 
+    def test_a_product_in_a_chinese_quotation_keeps_its_stars(self) -> None:
+        for quotation in ("地区*年份*行业固定效应", "省份*年份"):
+            tokens = MODULE.inline_tokens(quotation, quoted=True)
+            self.assertEqual([(token.kind, token.text) for token in tokens], [("text", quotation)])
+        self.assertEqual([token.kind for token in MODULE.inline_tokens("这是*重点*内容")], ["text", "emphasis", "text"])
+
     def test_emphasis_never_crosses_a_quotation_mark(self) -> None:
         for text in (
             "Replace “the price p_t^*” with “the price p_t^*” in both places.",

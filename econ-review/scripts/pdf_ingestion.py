@@ -595,11 +595,14 @@ def joined_pieces(words: list[dict[str, Any]]) -> list[str]:
     """The words of a line, with the pieces of a stretched Chinese or Japanese line put together.
 
     Poppler splits such a line where its characters stand a little apart. A
-    wider gap separates the cells of a table or two names, and stays. So does the
-    space between two English words in full-width letters.
+    wider gap separates the cells of a table or two names, and stays. So do the
+    space between two English words in full-width letters, and a narrow gap
+    between two numbers.
     """
-    def between_words(before: str, after: str) -> bool:
-        return bool(re.search("[Ａ-Ｚａ-ｚ][．，：；？）]?$", before) and re.match("[Ａ-Ｚａ-ｚ]", after))
+    def widest(before: str, after: str) -> float:
+        if re.search("[Ａ-Ｚａ-ｚ][．，：；？）]?$", before) and re.match("[Ａ-Ｚａ-ｚ]", after):
+            return 0.08
+        return 0.25 if re.search("[０-９]$", before) and re.match("[０-９]", after) else 0.5
 
     pieces: list[str] = []
     end: float | None = None
@@ -609,7 +612,7 @@ def joined_pieces(words: list[dict[str, Any]]) -> list[str]:
             continue
         if (
             pieces and bbox and end is not None and is_unspaced(pieces[-1][-1]) and is_unspaced(text[0])
-            and bbox[0] - end < (0.08 if between_words(pieces[-1][-2:], text) else 0.5) * (bbox[3] - bbox[1])
+            and bbox[0] - end < widest(pieces[-1][-2:], text) * (bbox[3] - bbox[1])
         ):
             pieces[-1] += text
         else:
@@ -1215,9 +1218,9 @@ def join_labels(blocks: list[dict[str, Any]], skip: set[int]) -> list[dict[str, 
 
     titles: dict[int, dict[str, Any]] = {}
     for label in blocks:
-        if len(label["lines"]) != 1 or not DETACHED_LABEL.fullmatch(text(label)):
+        if len(label["lines"]) != 1 or not DETACHED_LABEL.fullmatch(text(label)) or not (row := right_of(label)):
             continue
-        title, *others = right_of(label) or [label]
+        title, *others = row
         words, (x0, y0, x1, y1) = text(title), label["bbox"]
         bracketed = text(label)[0] in "<["
         centered = bracketed and any(

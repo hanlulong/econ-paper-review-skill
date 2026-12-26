@@ -39,6 +39,11 @@ _OPEN_LINE_END = re.compile(
 )
 
 
+def blank_running_heads(value: str) -> str:
+    """Return *value* with spaces for its running heads, so that every position still holds."""
+    return _RUNNING_TEXT.sub(lambda head: re.sub(r"\S", " ", head.group(0)), value)
+
+
 def drop_pdf_markers(value: str) -> str:
     """Return *value* without ingestion markers and running heads."""
     if not PDF_MARKER.search(value):

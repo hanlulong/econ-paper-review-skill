@@ -657,6 +657,10 @@ class EastAsianLineTests(unittest.TestCase):
             MODULE.joined_pieces(self.words((72, 110, "变量"), (140, 180, "均值"), (184, 220, "한국"), (223, 250, "경제"))),
             ["变量", "均值", "한국", "경제"],
         )
+        # Two numbers in narrow columns stay two numbers; the digits of one number stay together.
+        self.assertEqual(
+            MODULE.joined_pieces(self.words((130, 170, "２０１７"), (175, 215, "２０１８"), (217, 227, "年"))), ["２０１７", "２０１８年"],
+        )
 
     @staticmethod
     def read(*blocks: list[list[tuple[float, float, float, float, str]]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -690,7 +694,8 @@ class EastAsianLineTests(unittest.TestCase):
         self.assertEqual(rows[0]["raw_text"], "系数为０．０６６９，见《规划》。ＰＳＭ-ＤＩＤ")
         self.assertEqual(page["unreadable_glyphs"], [])
         # French quotation marks, and these signs in other text, stay.
-        self.assertEqual(self.read([[(72, 100, 300, 112, "«effet» a￣b 数")]])[0][0]["raw_text"], "«effet» a￣b 数")
+        for text in ("«effet» a￣b 数", "Ｙ＝￣Ｘ＋β"):
+            self.assertEqual(self.read([[(72, 100, 300, 112, text)]])[0][0]["raw_text"], text)
         self.assertEqual(MODULE.likely_glyph("\ue012", "ABCDEF+O3-PK748602"), "*")
 
     def test_a_line_divided_between_its_digits_is_put_together(self) -> None:
@@ -730,6 +735,9 @@ class EastAsianLineTests(unittest.TestCase):
         self.assertEqual(self.joined((72, 90, 100, "II."), (105, 200, 100, "선행연구")), ["II. 선행연구"])
         self.assertEqual(self.joined((64, 96, 100, "（一）"), (106, 148, 100, "计量模型")), ["（一） 计量模型"])
         self.assertEqual(self.joined((64, 88, 100, "貳、"), (106, 148, 100, "研究方法")), ["貳、 研究方法"])
+        # A label alone in its line stays.
+        for label in ("表一", "図二", "제1장", "그림 2", "<표 1>", "<Table 1>"):
+            self.assertEqual(self.joined((200, 240, 100, label), (72, 400, 120, "地区与年份")), [label, "地区与年份"])
         self.assertEqual(
             self.joined((200, 225, 100, "表 1"), (72, 80, 300, "0.5"), (240, 330, 100, "描述性统计")),
             ["表 1 描述性统计", "0.5"],

@@ -695,7 +695,9 @@ def inline_tokens(text: str, *, quoted: bool = False) -> list[InlineToken]:
                 end += 1
             size = end - index
             closing = -1
-            if size <= (3 if character == "*" else 2) and _emphasis_opens(text, index, end):
+            # In a quotation, "地区*年份*行业" is a product and not emphasis.
+            product = in_quote and size == 1 and all(map(is_east_asian, text[max(index - 1, 0):index] + text[end:end + 1]))
+            if size <= (3 if character == "*" else 2) and not product and _emphasis_opens(text, index, end):
                 closing = _emphasis_end(
                     text, index, size, quoted=in_quote, curly=curly, straight=straight,
                 )

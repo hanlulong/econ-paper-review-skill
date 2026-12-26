@@ -62,7 +62,8 @@ def _made_by_layout(gap: str) -> re.Pattern[str]:
     )
 
 
-_SPACE_FROM_LAYOUT = _made_by_layout(" ")
+# Two full-width numbers, as in a row of a table, stay two numbers.
+_SPACE_FROM_LAYOUT = _made_by_layout("(?<![０-９](?= [０-９])) ")
 _LINE_END_FROM_LAYOUT = _made_by_layout(_LINE_END)
 
 # Characters that a reader cannot tell apart, such as the radicals, the vertical
@@ -148,7 +149,7 @@ def running_text(value: str) -> str:
     For comparing two passages. A space beside such a character comes from the
     layout, so it says nothing about the words.
     """
-    return _SPACE_FROM_LAYOUT.sub("", " ".join(value.split()))
+    return _SPACE_FROM_LAYOUT.sub("", " ".join(_LINE_END_BETWEEN_UNSPACED.sub("", value).split()))
 
 
 def whole_phrase(phrase: str) -> str:
@@ -175,8 +176,9 @@ _WIDE_LATIN = "０-９Ａ-Ｚａ-ｚ"
 def typeset_signs(value: str) -> str:
     """Give the signs of a Chinese journal the characters that its pages show."""
     signs = value.translate(_FOUNDER_SIGNS)
-    if signs != value:
-        signs = signs.replace("«", "《").replace("»", "》")
+    if signs == value:
+        return value
+    signs = signs.replace("«", "《").replace("»", "》")
     return re.sub(f"(?<=[{_WIDE_LATIN}])[￣⁃]|[￣⁃](?=[{_WIDE_LATIN}])", "-", signs)
 
 
@@ -245,7 +247,8 @@ def with_full_stop(text: str) -> str:
 # --- Places in a paper -------------------------------------------------------
 
 _NUMERALS = {name: value for value, name in enumerate("零一二三四五六七八九")} | {"〇": 0, "两": 2}
-NUMBER_WORD = r"[〇零一二三四五六七八九十]{1,3}"
+# Not the end of a longer number, such as 一百二十.
+NUMBER_WORD = r"(?<![百千〇零一二三四五六七八九十])[〇零一二三四五六七八九十]{1,3}"
 # Papers from Taiwan number their sections with these: "參、實證結果".
 _FORMAL_NUMERALS = str.maketrans("壹貳贰參叁肆伍陸陆柒捌玖拾", "一二二三三四五六六七八九十")
 FORMAL_NUMBER_WORD = f"[{''.join(map(chr, _FORMAL_NUMERALS))}]{{1,3}}"
@@ -256,13 +259,14 @@ _PLACE_NUMBER = rf"(?:[A-Za-z]?\.?(?<!\d)\d+(?:\.\d+){{0,9}}[a-z]?|[IVX]+(?![A-Z
 _PLACE_NUMBERS = (
     rf"{_PLACE_NUMBER}(?:\s*(?:[-–—~〜、と和与及및]|(?:至|到|から)第?)\s*{_PLACE_NUMBER}){{0,40}}"
 )
-EXHIBIT_NUMBER = rf"(?:[A-Za-z]{{0,4}}[.-]?\d+(?:[.-]\d+)*[a-z]?|[IVX]+(?![A-Za-z])|{NUMBER_WORD})"
+# "图1A" is a panel, but "图1A股" is a figure on A shares.
+EXHIBIT_NUMBER = rf"(?:[A-Za-z]{{0,4}}[.-]?\d+(?:[.-]\d+)*(?:[a-z]|[A-Z](?![A-Za-z股]))?|[IVX]+(?![A-Za-z])|{NUMBER_WORD})"
 _EXHIBIT = rf"(?:[表图圖図]|표|그림)\s*{EXHIBIT_NUMBER}"
 # What a reader writes for a place in the paper, and the English that the rest
 # of the program compares. A chapter and its section are one number, "3.2".
 _PLACES = [(re.compile(pattern), english) for pattern, english in (
-    (rf"第?\s*({_PLACE_NUMBER})\s*章\s*第?\s*({_PLACE_NUMBER})\s*[节節]", r" section \1.\2, section \2, "),
-    (rf"제?\s*({_PLACE_NUMBER})\s*장\s*제?\s*({_PLACE_NUMBER})\s*절", r" section \1.\2, section \2, "),
+    (rf"第?\s*({_PLACE_NUMBER})\s*章[\s,]*第?\s*({_PLACE_NUMBER})\s*[节節]", r" section \1.\2, section \2, "),
+    (rf"제?\s*({_PLACE_NUMBER})\s*장[\s,]*제?\s*({_PLACE_NUMBER})\s*절", r" section \1.\2, section \2, "),
     (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:页|頁|ページ|쪽|페이지)", r" page \1, "),
     (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:段落|段(?![階阶])|문단|단락)", r" paragraph \1, "),
     (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:章|[节節]|장|절)", r" section \1, "),

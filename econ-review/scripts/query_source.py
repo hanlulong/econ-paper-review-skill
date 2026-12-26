@@ -29,7 +29,7 @@ from safe_io import (  # noqa: E402
     sha256_bytes,
     strict_json_loads,
 )
-from source_text import drop_pdf_markers  # noqa: E402
+from source_text import blank_running_heads, drop_pdf_markers  # noqa: E402
 
 
 DEFAULT_CONTEXT_CHARS = 160
@@ -971,7 +971,7 @@ class SourceQuery:
                     units.append((position, order, f"{source_id}: {title}"))
             positions = [unit[0] for unit in units]
             first = (0, 0, f"{source_id}: opening" if units else source_id)
-            searched = one_width(text)
+            searched = one_width(blank_running_heads(text))
             for term, pattern in patterns:
                 places: dict[tuple[int, str], list[re.Match[str]]] = {}
                 for match in pattern.finditer(searched):

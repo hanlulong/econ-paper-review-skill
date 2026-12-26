@@ -352,6 +352,11 @@ class EastAsianSourceTextTests(unittest.TestCase):
         self.assertFalse(source_text.matches_source_text("约12.5%", "约 12.5%"))
         self.assertFalse(source_text.matches_source_text("研究发现,创新", "研究发现，创新"))
 
+    def test_two_full_width_numbers_are_not_one(self) -> None:
+        self.assertFalse(validate_review.same_transcription("观测值 123456", "观测值 １２３ ４５６"))
+        self.assertTrue(validate_review.same_transcription("观测值 123 456", "观测值 １２３ ４５６"))
+        self.assertTrue(validate_review.same_transcription("自2019年起", "自２０\n１９年起"))
+
     def test_a_wide_comma_at_a_line_end_is_followed_by_nothing(self) -> None:
         passage, reading = "企业增长，\nGDP上升", "企业增长，GDP上升"
         self.assertEqual(validate_review.normalize_quote(passage), validate_review.normalize_quote(reading))
