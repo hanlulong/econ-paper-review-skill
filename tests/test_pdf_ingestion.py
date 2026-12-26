@@ -558,6 +558,7 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             "代表3个地区的企业", "表面2层结构", "그림 4-(b)는 고용률의 추이이다", "<표 3> (4)열에서는 임금을 통제하였다", "(표 2 참조). 임금은 올랐다",
             "<Figure 2> 패널 B는 자영업자를 나타낸다", "<Table 1>은 기초통계량을 보여 준다", "<Table 2> shows the estimates",
             "(Table 2) and the text", "[Table 2]",
+            "表 2 A 部分报告了稳健性检验", "圖 3 為 2001 年至 2010 年的匯率",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.classify(text)[0], "paragraph")
@@ -761,6 +762,16 @@ class EastAsianLineTests(unittest.TestCase):
             self.joined((200, 225, 100, "表 1"), (72, 80, 300, "0.5"), (240, 330, 100, "描述性统计")),
             ["表 1 描述性统计", "0.5"],
         )
+        self.assertEqual(self.joined((200, 235, 100, "圖 4(b)"), (245, 330, 100, "動態效果")), ["圖 4(b) 動態效果"])
+        # The number at the left margin, and the title in the middle of the page.
+        self.assertEqual(
+            self.joined((72, 90, 100, "表２"), (250, 350, 100, "变量定义"), (72, 528, 200, "正文")), ["表２ 变量定义", "正文"],
+        )
+        # The box of a full-width digit can be twice as high as that of the title.
+        rows, _ = self.read(
+            [[(95, 205, 100, 215, "表"), (100, 202, 110, 224, "１")]], [[(270, 205, 342, 215, "样本分布")]], [[(76, 240, 536, 250, "正文")]],
+        )
+        self.assertEqual([row["raw_text"] for row in rows], ["表１ 样本分布", "正文"])
 
     def test_the_title_of_a_caption_may_be_centered_far_from_its_label(self) -> None:
         text = (72, 432, 60, "본문은 여기에서 시작한다")
@@ -779,11 +790,16 @@ class EastAsianLineTests(unittest.TestCase):
             [(72, 80, 100, "2"), (98, 200, 100, "Data")],
             [(72, 80, 100, "2"), (98, 140, 100, "东部地区"), (200, 230, 100, "0.52")],
             [(72, 80, 100, "2"), (200, 300, 100, "推定方法")],
+            [(72, 80, 100, "2"), (250, 350, 100, "推定方法"), (72, 528, 200, "本文")],
+            [(72, 90, 100, "表2"), (316, 528, 100, "本文的样本包括上市企业"), (72, 528, 200, "正文")],
         ):
             self.assertEqual(self.joined(*row), [text for *_, text in row])
         # A list whose numbers stand apart: no title is written twice.
-        numbers = [{"bbox": [72, y, 80, y + 12], "lines": [self.words((72, 80, n))]} for y, n in ((100, "1"), (114, "2"))]
-        titles = {"bbox": [98, 100, 180, 126], "lines": [self.words((98, 180, "样本选择")), self.words((98, 180, "变量定义"))]}
+        def line(x0: float, x1: float, y: float, text: str) -> list[dict[str, Any]]:
+            return [{"text": text, "bbox": [x0, y, x1, y + 12]}]
+
+        numbers = [{"bbox": [72, y, 80, y + 12], "lines": [line(72, 80, y, n)]} for y, n in ((100, "1"), (114, "2"))]
+        titles = {"bbox": [98, 100, 180, 126], "lines": [line(98, 180, 100, "样本选择"), line(98, 180, 114, "变量定义")]}
         self.assertEqual([len(block["lines"]) for block in MODULE.join_labels([*numbers, titles], set())], [2, 1])
 
 
