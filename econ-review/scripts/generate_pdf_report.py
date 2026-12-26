@@ -233,8 +233,7 @@ class Paragraph(BaseParagraph):
             room = widths[min(len(lines), len(widths) - 1)]
             end = _line_end(characters, start, room)
             used = sum(character.width for character in characters[start:end])
-            forced = hasattr(characters[end - 1].frag, "lineBreak")
-            lines.append(makeCJKParaLine(characters[start:end], room, used, room - used, forced, False))
+            lines.append(makeCJKParaLine(characters[start:end], room, used, room - used, False, False))
             start = end
         return ParaLines(kind=1, lines=lines)
 

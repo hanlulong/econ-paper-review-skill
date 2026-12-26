@@ -1013,9 +1013,10 @@ class OtherScriptTests(unittest.TestCase):
     def test_a_character_that_vera_lists_without_a_glyph_takes_another_font(self) -> None:
         self.assertEqual(MODULE.font_runs("a≡b", "ERBody"), [("ERBody", "a"), ("ERDejaVu", "≡"), ("ERBody", "b")])
         self.assertEqual(MODULE.font_runs("企β", "ERBold"), [("ERDroidBold", "企"), ("ERDejaVuBold", "β")])
+        self.assertEqual(MODULE.font_runs("企β", "ERItalic"), [("ERDroid", "企"), ("ERDejaVuItalic", "β")])
 
     def test_odd_characters_of_a_pdf_text_layer_become_ordinary_ones(self) -> None:
-        self.assertEqual(MODULE._clean_text("𝛽 𝑌 𝟙 ⼯資"), "β Y 𝟙 工資")
+        self.assertEqual(MODULE._clean_text("𝛽 𝑌 𝟙 ⼯資 a\u2011b"), "β Y 𝟙 工資 a-b")
 
     def test_a_heading_prints_the_same_in_the_contents(self) -> None:
         reader = self.build("## Is the R&D and p<0.05 argument convincing?\n\nText.\n", "Trade and Growth")
@@ -1062,6 +1063,7 @@ class OtherScriptTests(unittest.TestCase):
         self.assertEqual(lines[0], "if\u00a0x:")
         self.assertTrue(lines[1].startswith("\u00a0" * 4 + "企业"))
         self.assertGreater(len(lines), 2)
+        self.assertIsInstance(MODULE.code_block("if x:", self.styles["code"]), MODULE.Preformatted)
 
     def test_only_bold_text_is_outlined(self) -> None:
         for markdown, outlined in (("**企业** and 创新", 1), ("企业 and **bold**", 0)):
@@ -1069,7 +1071,12 @@ class OtherScriptTests(unittest.TestCase):
             paragraph = self.paragraph(markdown)
             paragraph.wrapOn(canvas, 300, 300)
             paragraph.drawOn(canvas, 0, 0)
-            self.assertEqual("".join(canvas._code).count(" 2 Tr"), outlined)
+            page = "".join(canvas._code)
+            self.assertEqual(page.count(" 2 Tr"), outlined)
+            self.assertEqual(page.count("0 Tr"), outlined)
+            # The outline has the color of the text.
+            colors = [re.findall(rf"(\S+ \S+ \S+) {operator}\b", page) for operator in ("rg", "RG")]
+            self.assertEqual(colors[1], colors[0][:outlined])
 
 
 if __name__ == "__main__":
