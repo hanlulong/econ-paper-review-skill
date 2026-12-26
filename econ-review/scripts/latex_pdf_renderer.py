@@ -180,6 +180,7 @@ SAFE_MATH_ENVIRONMENTS = frozenset(
 )
 MISSING_CHARACTER = re.compile(r"Missing character: There is no (\S+)(?: \(U\+[0-9A-F]+\))? in font")
 TEX_ERROR = re.compile(r"^(?:\./)?review\.tex:(?P<line>\d+): (?P<message>.+)$", re.MULTILINE)
+MISSING_FROM_TEX = re.compile(r"File `(?P<file>[^'\n]+)' not found|The font \"(?P<font>[^\"\n]+)\" cannot")
 MISSING_GLYPH_PATTERNS = (
     re.compile(r"Missing character: There is no .+ in font", re.IGNORECASE),
     re.compile(r"missing glyph", re.IGNORECASE),
@@ -217,6 +218,10 @@ BARE_MATH_TOKEN = re.compile(
 
 class LatexRenderError(RuntimeError):
     """Raised when no safe renderer produces an acceptable PDF."""
+
+
+class LatexInstallError(LatexRenderError):
+    """Raised when the TeX installation lacks a package or font that every report needs."""
 
 
 @dataclass(frozen=True)
@@ -1713,6 +1718,11 @@ def render_review_pdf(
             )
             pdf_path = build_dir / "review.pdf"
             if return_code != 0:
+                if absent := MISSING_FROM_TEX.search(final_log):
+                    raise LatexInstallError(
+                        f"{toolchain.name}: the TeX installation has no {absent['file'] or absent['font']}; "
+                        "install the TeX package that contains it"
+                    )
                 outcome = f"compile failed ({return_code})"
                 if error := TEX_ERROR.search(final_log):
                     place = _place(source.split("\n"), error.group("line"))

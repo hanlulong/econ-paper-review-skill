@@ -635,6 +635,18 @@ class LatexToolchainAndProfileTests(unittest.TestCase):
                     renderer="latexmk-lualatex",
                 )
 
+    def test_a_missing_font_is_a_problem_of_the_installation(self) -> None:
+        log = (
+            '! Package fontspec Error: \n(fontspec)                The font "TeX Gyre Pagella Math" cannot\n'
+            "(fontspec)                be found; this may be but usually is not a\n"
+        )
+        with mock.patch.object(MODULE.shutil, "which", side_effect=self.which_with_all_tex_tools), \
+                mock.patch.object(MODULE, "_run_toolchain", return_value=(1, log, 9)):
+            with self.assertRaisesRegex(MODULE.LatexInstallError, "has no TeX Gyre Pagella Math; install"):
+                MODULE.render_review_pdf(
+                    paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE, documents=[document()], renderer="auto",
+                )
+
     def test_render_profile_is_repeatable_and_contains_no_timing_fields(self) -> None:
         pdf_bytes = one_page_pdf()
 
@@ -1019,6 +1031,17 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
         self.assertEqual(
             last_page_containing(priority_sentinel), last_page_containing(action_sentinel)
         )
+
+    def test_a_small_installation_without_a_package_is_named(self) -> None:
+        template = MODULE.DEFAULT_TEMPLATE.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory(prefix="econ-review-template-") as temporary:
+            path = Path(temporary) / "template.tex"
+            path.write_text(template.replace("{titlesec}", "{absent-package}"), encoding="utf-8")
+            with self.assertRaisesRegex(MODULE.LatexInstallError, r"has no absent-package\.sty"):
+                MODULE.render_review_pdf(
+                    paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE, documents=[document()],
+                    renderer="lualatex", template_path=path, timeout=90,
+                )
 
     @unittest.skipUnless(shutil.which("latexmk"), "latexmk is not installed")
     def test_a_font_cache_that_another_job_changes_causes_no_failure(self) -> None:
