@@ -1,0 +1,53 @@
+{
+  "schema_version": "0.1",
+  "review_id": "example-full-001",
+  "prior_review_id": "example-full-001",
+  "prior_findings_sha256": "f4885191b827ac22d2342ae7716a2a24d40b5c6055f5de6eee21e477946bd897",
+  "review_actions_sha256": "34bb9cc69c1644793ebc94ad43e8dea44be4b138cd839226a00fbf3d67dd10ce",
+  "revision_tasks_sha256": "7513455d61fc8f5b5c6ae351806bddd73e3eb04e9e5ed740b642bfc459c70303",
+  "agent_response_sha256": null,
+  "plan_id": "9da01aa4-72bb-5b91-ab28-a7e1b4f9cd9c",
+  "records": [
+    {
+      "prior_finding_id": "WRT-01",
+      "adjudicated_by": "reviewer",
+      "outcome": "unchanged",
+      "successor_finding_ids": [
+        "WRT-01"
+      ],
+      "rationale": "The author put this correction off to the final copyedit, and the sentence still reads “characterize.”",
+      "checks": [
+        {
+          "type": "reread",
+          "result": "failed",
+          "anchor_ids": [
+            "ANC-02"
+          ],
+          "computation_ids": [],
+          "notes": "The proposition summary was reread in the revised paper. The verb is unchanged."
+        }
+      ]
+    },
+    {
+      "prior_finding_id": "LOGIC-01",
+      "adjudicated_by": "reviewer",
+      "outcome": "user_excluded",
+      "successor_finding_ids": [],
+      "rationale": "The proposition still claims uniqueness for every parameter value. This is the comment that the author set aside, with the same scope.",
+      "checks": [
+        {
+          "type": "reread",
+          "result": "passed",
+          "anchor_ids": [
+            "ANC-01"
+          ],
+          "computation_ids": [],
+          "notes": "The proposition was reread in the revised paper and compared with the earlier comment. Both concern the same sentence."
+        }
+      ]
+    }
+  ],
+  "successor_consolidations": [],
+  "new_finding_ids": [],
+  "closed_findings": []
+}

@@ -99,10 +99,13 @@ separately from the PDF doctor. Omit the flag when Review Desk is not wanted. Se
 
 The default `--semantic-backend auto` uses Docling only when its command and required model artifacts are already available; it does not download models unless `--allow-model-downloads` is supplied. Review the code and model licenses before enabling downloads in a distributed product. See `THIRD_PARTY_NOTICES.md` and `econ-review/references/pdf-backends.md` before adding, invoking, or distributing another conversion backend.
 
+Install them into the managed runtime, because reviews run every script with that interpreter. Packages in another Python are not seen.
+
 ```bash
-python3 -m pip install -r econ-review/requirements-docling.txt     # optional local semantic structure
-python3 -m pip install -r econ-review/requirements-markitdown.txt  # optional local comparison only
-python3 -m pip install -r econ-review/requirements-mathpix.txt     # hosted premium adapter (server-side only)
+REVIEW_PYTHON="$(python3 econ-review/scripts/setup_econ_review.py --runtime-path)"
+"$REVIEW_PYTHON" -m pip install -r econ-review/requirements-docling.txt     # optional local semantic structure
+"$REVIEW_PYTHON" -m pip install -r econ-review/requirements-markitdown.txt  # optional local comparison only
+"$REVIEW_PYTHON" -m pip install -r econ-review/requirements-mathpix.txt     # hosted premium adapter (server-side only)
 ```
 
 Hosted deployments may request a Mathpix proposal, but only after the user authorizes that specific manuscript upload and acknowledges the provider's retention policy. Credentials must come from server-side environment variables, never browser code or review artifacts:
@@ -110,7 +113,7 @@ Hosted deployments may request a Mathpix proposal, but only after the user autho
 ```bash
 export MATHPIX_APP_ID='...'
 export MATHPIX_APP_KEY='...'
-python3 econ-review/scripts/pdf_ingestion.py ingest manuscript.pdf review \
+"$REVIEW_PYTHON" econ-review/scripts/pdf_ingestion.py ingest manuscript.pdf review/supporting \
   --review-id REVIEW-ID --source-id SRC-01 --mathpix \
   --authorize-external-upload mathpix --accept-mathpix-retention
 ```
@@ -161,7 +164,7 @@ and do not install or modify TeX Live, MacTeX, MiKTeX, or Tectonic automatically
 
 Contract v0.4 retains the v0.3 two-report presentation and adds a source-grounded trust spine. New runs put canonical state under `review/supporting/`, leaving a clean reader root:
 
-- `review/paper-review.pdf` — primary professional report containing the author-facing referee report, editing comments, revision plan, and prior-round progress when present, with a restrained title page, balanced contents, bookmarks, quotes, tables, and page numbers.
+- `review/paper-review.pdf` — primary professional report containing the author-facing referee report, prior-round progress when present, editing comments, and revision plan, with a restrained title page, balanced contents, bookmarks, quotes, tables, and page numbers.
 - `review/README.md` and `review/reports/` — clean reader map plus Markdown copies of the referee report, editing comments, and revision plan.
 - `review/supporting/report.md` — substance-only referee report; a conventional referee assessment first, an optional deduplicated `## Closest literature and key differences` section after convincingness, then `## Detailed Comments (N)` for every active substance finding.
 - `review/supporting/editing-comments.md` — writing quality, mechanics, terminology, exhibit presentation, optional style improvements, and `## Detailed Editing Comments (N)`. Journal fit remains opt-in.
@@ -225,8 +228,20 @@ The source-inventory proposer may run immediately after the source manifest, bef
 create, the result marks it `planned`, and `coverage_unit_anchor_ids_to_add` lists
 the exact granular and scope anchors that unit must receive. If coverage already
 exists, the helper fails unless that unit exists and belongs to the selected source.
+The source-binding proposer also runs before `coverage.json` exists; it then treats
+each document source as one planned unit.
 
 Inspect every proposal against the retained source. Create a narrower anchor when a proposed span is broader than the quoted text, and record checked absence only after searching the complete declared scope.
+
+### Example packages
+
+`econ-review/assets/examples/quick` and `econ-review/assets/examples/full` are the
+packages a reviewing agent copies from. They hold only hand-written files, in the
+state just before finalization, and began as a copy of `tests/fixtures/valid-review`
+with one richer finding. `tests/test_written_instructions.py` finalizes both, so a
+new required field or a new validator rule fails there until the examples show it.
+Edit them by hand, keep their text free of audit vocabulary, and update the anchor
+offsets and hashes if you change `sources/paper.md`.
 
 ## Review Desk (development)
 
@@ -283,7 +298,7 @@ bash -n scripts/install.sh
 
 ## Benchmark harness
 
-A public-safe six-family synthetic benchmark supplies rubric-only manuscripts for testing core routing, connective issue recall, and clean false-positive traps; additional contract tests cover the newer conditional lenses. Review outputs are not shipped, so a clean checkout reports every case as `not_run` until those packages are generated. The harness is not evidence of superiority; strict end-to-end review results must be reported before making comparative quality claims.
+A public-safe six-family synthetic benchmark supplies rubric-only manuscripts for testing which audits a review runs. It also lists the comments whose words match a seeded problem or a clean trap, as a reading aid that never decides a pass; additional contract tests cover the newer conditional lenses. Review outputs are not shipped, so a clean checkout reports every case as `not_run` until those packages are generated. The harness is not evidence of superiority; strict end-to-end review results must be reported before making comparative quality claims.
 
 ## Release process
 
@@ -295,8 +310,13 @@ python3 scripts/build_public_release.py --output /path/to/release.zip
 
 The plugin version is declared in `econ-review/.claude-plugin/plugin.json` and
 `econ-review/.codex-plugin/plugin.json`. Bump both to the same semantic version
-for every plugin release, together with `version` and `date-released` in the
-root `CITATION.cff`; the test suite rejects drift. This source repository
+for every plugin release, together with `SKILL_VERSION` in
+`econ-review/scripts/skill_version.py` and `version` and `date-released` in the
+root `CITATION.cff`; the test suite rejects drift. Finalization records the
+version in `run.json`, so finalize the fixture and the demo package again after
+the bump. `finalize_review.py --check` compares a package with today's wording
+only when the same version wrote it. For a package from another version it
+checks the receipt hashes and the review contract. This source repository
 ships the native plugin package but no marketplace. Before the release commit,
 validate the package and both client manifests:
 

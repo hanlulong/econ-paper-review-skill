@@ -40,10 +40,10 @@ Group shared root causes into principal concerns. Count the root-cause concern o
 
 ## 2. Separate buckets
 
-- **Potentially dispositive:** could justify rejection if unresolved. State the affected central claim and repairability.
+- **Potentially dispositive:** could justify rejection if unresolved. State the affected central claim and repairability. A concern that narrowing a claim settles in full does not belong here unless little contribution would remain. A conflict of scale or units in the headline number belongs here when the paper leaves open which value is right; when its own tables settle that, the conflict is posture material. An error that removes the statistical support of the headline result belongs here too, however quickly it can be corrected.
 - **Posture material:** could change the recommendation independently or cumulatively.
 - **Revision value:** a verified improvement with a realistic repair path that does not determine the posture.
-- **Minor:** useful polish or clarification. Mark objective grammar, notation, and factual corrections as required polish; mark preference-based style alternatives as optional. Never hold the paper hostage over this bucket.
+- **Minor:** useful polish or clarification. Mark objective grammar, notation, and factual corrections as required polish; mark preference-based style alternatives as optional. Never hold the paper hostage over this bucket. An impossible value of a variable that enters the outcome or the treatment is never minor, because the estimates may rest on it.
 
 Do not repeat the same underlying issue across buckets.
 
@@ -75,28 +75,30 @@ Use this order:
 1. `Overall assessment`: question, approach, evidence, answer, verified contribution, and specific strengths.
 2. `Recommendation and main grounds`: assessment, rationale, repairability, and upgrade conditions.
 3. `Issues that could prevent publication`: principal concerns mapped to active findings.
-4. `Other major issues`: every posture-material finding not already grouped above.
+4. `Other major issues`: every posture-material finding not already grouped above. The generator prints the comment number and the title, and adds every remaining critical or major comment, so no major point is missing from the opening.
 5. `Is the argument convincing?`: which links work, which remain provisional, and what would change the assessment.
-6. `Closest literature and key differences`, when material verified comparisons exist: what each distinct prior work establishes, the meaningful overlap and difference, whether the manuscript's contribution claim survives, and the minimum fair reframing. Mention each intellectual work once and place this section immediately before the detailed comments.
+6. `Closest literature and key differences`, when material verified comparisons exist: what each distinct prior work establishes, the difference that remains, whether the manuscript's contribution claim survives, and the minimum fair reframing. Mention each intellectual work once and place this section immediately before the detailed comments. The section also names checked studies that contradict a claim, and works that could not be read.
+
+In the opening paragraph, name every comment that changes a headline number, however short its repair, with its effect and the assumptions behind it: the corrected p-value, or the 3.4 percent that the abstract gives as 34. Mention every other principal concern there too. When two comments push the main estimate in opposite directions, say which way the balance goes, or which check would settle it. When published studies disagree with the paper, or with each other, on its main question, make that a principal concern or a sentence of its own, never part of the point about a claim to be first. When a critical finding puts a result in doubt, no strength, assessment, or comment may say that the paper "establishes" or "shows" that result; write that it reports it. Let the length follow the paper: a manuscript of a few hundred words gets a short review that leads with what changes its conclusion, explains each problem once, in its comment, and elsewhere gives only its consequence.
 
 Do not imitate any one journal's stock opening or word limit. The transferable standard is accurate reconstruction, decisive prioritization, constructive specificity, and a clear claim-evidence judgment.
 
 ## 5. Set a posture
 
-If both the target venue and broad tier are unspecified, set the publication posture to `Not assessed`. Still give a clear technical and contribution assessment, identify the revision path, and state what evidence would resolve each concern. Do not translate technical severity into an acceptance or revise-and-resubmit label without a publication bar. A named venue is not required when the user supplies a broad tier.
+If both the target venue and broad tier are unspecified, set the publication posture to `Not assessed`. The report then leads with a plain verdict, generated from the principal concerns: whether the main claim is supported, and whether the paper needs rewording, new analysis, a new solution, or more. Write `posture_rationale` to explain that verdict and the revision path; do not spend it on the missing venue. Do not translate technical severity into an acceptance or revise-and-resubmit label without a publication bar. A named venue is not required when the user supplies a broad tier.
 
 Use:
 
-- `Reject`: one or more essential problems are not realistically repairable within the present design, or the contribution falls materially short of the target bar.
+- `Reject`: one or more essential problems are not realistically repairable within the present design, the central result may not survive the analysis it needs, or the contribution falls materially short of the target bar. Name the ground in `posture_rationale` and record it as a principal concern; [step 7 of the next-round intake](review-actions-handoff.md#next-round-intake) gives the one exception. A sound paper can fall short of the bar. Record that as an ordinary `contribution_or_positioning` finding, supported by the paper's own claim and, where the ground is earlier work, by the closest work you verified. Do not look for an error to justify the recommendation.
 - `Weak R&R`: substantial uncertainty remains, but a specified revision could produce a publishable paper.
 - `Strong R&R`: the paper is promising and the remaining essential work is clear and feasible.
 - `Accept`: no essential or major issue remains; use rarely in pre-submission review.
 
-Present this as the reviewer's recommendation, not a prediction. Do not imply that an editor has decided the paper. State what evidence or revision would upgrade the recommendation.
+Argue the recommendation from the paper, not from what another recommendation would need. Name the paper's own attempts at the main problem, if it makes any, such as a column with more controls or a placebo table. Say how far each one goes, and what part of the result survives. Present this as the reviewer's recommendation, not a prediction. Do not imply that an editor has decided the paper. State what evidence or revision would upgrade the recommendation.
 
 ## 6. Apply the signature test
 
-Ask: flaws and all, is there a real paper here that advances understanding? State what is genuinely strong. Do not use a token compliment; identify the actual asset, insight, design, data, or result worth preserving.
+Ask: flaws and all, is there a real paper here that advances understanding? State what is genuinely strong. Do not use a token compliment; identify the actual asset, insight, design, data, or result worth preserving. A strength is a reason to value the paper. That an equation or a number is stated clearly enough for its error to be found is not a strength. If the paper has only one, name one.
 
 ## 7. Enforce publication value
 

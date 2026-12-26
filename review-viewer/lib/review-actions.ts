@@ -735,6 +735,23 @@ export function updateReviewAction(
   }, `action ${findingId}`);
 }
 
+/**
+ * Record what the author just did. An imported comment can carry a time ahead
+ * of this computer's clock; the new action then takes that time, so the click
+ * still counts and the event chain stays in order. updateReviewAction keeps the
+ * strict check for data that comes from files.
+ */
+export function recordAuthorAction(
+  current: ReviewActionEntry | undefined,
+  findingId: string,
+  patch: Parameters<typeof updateReviewAction>[2],
+  eventOptions: Parameters<typeof updateReviewAction>[4] = {},
+  now = new Date().toISOString(),
+): ReviewActionEntry {
+  const at = current && Date.parse(current.updated_at) > Date.parse(now) ? current.updated_at : now;
+  return updateReviewAction(current, findingId, patch, at, eventOptions);
+}
+
 /** Add provenance for an imported entry without changing its replayed state. */
 export function recordReviewActionImport(entry: ReviewActionEntry, at = new Date().toISOString()): ReviewActionEntry {
   const checked = cloneEntry(entry, `action ${entry.finding_id}`);
@@ -791,6 +808,11 @@ export function rolloverReviewActionForNextRound(
   );
 }
 
+/** Say how many comments with saved work have no counterpart in the open review. */
+export function unmatchedActionsMessage(count: number): string {
+  return `${count} comment${count === 1 ? "" : "s"} with saved notes or decisions ${count === 1 ? "is" : "are"} not in this round of the review.`;
+}
+
 /** Reconcile exact canonical IDs. A different review ID is never applied; a revised fingerprint starts a safe new-round rollover. */
 export function reconcileReviewActions(
   payloadValue: unknown,
@@ -818,7 +840,7 @@ export function reconcileReviewActions(
     warnings.push({
       code: "fingerprint_mismatch",
       message: reviewIdMatches
-        ? "The review ledger changed after these actions were exported. Notes and personal priorities were carried forward for exact surviving finding IDs, but current comments must be reviewed again; active workflow states were reopened. Explicit not-relevant or not-addressable exclusions remain reviewed if their exact IDs still survive."
+        ? "The comments have changed since these decisions were made. Notes and personal priorities were carried forward, but the comments must be reviewed again, and any you had marked ready are open again. Comments you set aside as “does not apply” or “cannot address” stay set aside."
         : "The action file also has a different review fingerprint. No actions were applied because its review ID does not match the current review.",
     });
   }
@@ -834,7 +856,7 @@ export function reconcileReviewActions(
   if (unmatchedEntryIds.length) {
     warnings.push({
       code: "unmatched_entries",
-      message: `${unmatchedEntryIds.length} action ${unmatchedEntryIds.length === 1 ? "entry does" : "entries do"} not match an exact current finding ID.`,
+      message: unmatchedActionsMessage(unmatchedEntryIds.length),
     });
   }
   const reconciledEntries = matchedEntries.map((entry) => (
@@ -978,4 +1000,69 @@ export function mergeReviewActionEntries(
     conflict_finding_ids: conflicts,
     warnings,
   };
+}
+
+/** True when two action maps hold the same comments with the same state and history. */
+export function reviewActionMapsEqual(
+  left: Readonly<Record<string, ReviewActionEntry>>,
+  right: Readonly<Record<string, ReviewActionEntry>>,
+): boolean {
+  if (left === right) return true;
+  const ids = Object.keys(left);
+  return ids.length === Object.keys(right).length
+    && ids.every((id) => Boolean(right[id]) && entriesAreIdentical(left[id], right[id]));
+}
+
+const UNTOUCHED_STATE: Pick<ReviewActionEntry, "disposition" | "reviewed" | "response_note" | "user_priority" | "changed_locations"> = {
+  disposition: "open", reviewed: false, response_note: "", user_priority: null, changed_locations: [],
+};
+
+/** Repeat this tab's changes since `original` on top of the other tab's entry. */
+function replayOnto(
+  theirs: ReviewActionEntry,
+  mine: ReviewActionEntry,
+  original: ReviewActionEntry | undefined,
+): { entry: ReviewActionEntry; conflict: boolean } {
+  const from = original || UNTOUCHED_STATE;
+  const patch: Parameters<typeof updateReviewAction>[2] = {};
+  let conflict = false;
+  // Decision and reviewed flag move together: some decisions require the flag.
+  for (const fields of [["disposition", "reviewed"], ["response_note"], ["user_priority"], ["changed_locations"]] as const) {
+    const state = (entry: typeof from) => JSON.stringify(fields.map((field) => entry[field]));
+    if (state(mine) === state(from)) continue;
+    Object.assign(patch, Object.fromEntries(fields.map((field) => [field, mine[field]])));
+    if (state(theirs) !== state(from) && state(theirs) !== state(mine)) conflict = true;
+  }
+  return { entry: recordAuthorAction(theirs, mine.finding_id, patch, {}, mine.updated_at), conflict };
+}
+
+/**
+ * Combine the actions of two tabs that work on the same review.
+ *
+ * `base` is what this tab last read or saved, `mine` is what it holds now, and
+ * `theirs` is what the browser stores now. A comment changed in one tab only is
+ * taken from that tab. A comment changed in both keeps both sets of changes;
+ * only when both changed the same thing differently does this tab's value win,
+ * and the comment is reported so the caller can keep the other version.
+ */
+export function mergeConcurrentReviewActions(
+  base: Readonly<Record<string, ReviewActionEntry>>,
+  mine: Readonly<Record<string, ReviewActionEntry>>,
+  theirs: Readonly<Record<string, ReviewActionEntry>>,
+): { entries: Record<string, ReviewActionEntry>; conflict_finding_ids: string[] } {
+  const entries: Record<string, ReviewActionEntry> = { ...theirs };
+  const conflicts: string[] = [];
+  for (const [findingId, local] of Object.entries(mine)) {
+    const stored = theirs[findingId];
+    if (!stored || eventsArePrefix(stored.events, local.events)) {
+      entries[findingId] = local;
+      continue;
+    }
+    const unchangedHere = Boolean(base[findingId]) && entriesAreIdentical(base[findingId], local);
+    if (unchangedHere || eventsArePrefix(local.events, stored.events)) continue;
+    const { entry, conflict } = replayOnto(stored, local, base[findingId]);
+    entries[findingId] = entry;
+    if (conflict) conflicts.push(findingId);
+  }
+  return { entries, conflict_finding_ids: conflicts.sort() };
 }

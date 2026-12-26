@@ -578,6 +578,10 @@ class InstallerTests(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("refusing unsafe Codex", result.stderr)
+            self.assertIn(f"is a link to {outside}", result.stderr)
+            heading = "A linked settings or skills folder"
+            self.assertIn(heading, result.stderr)
+            self.assertIn(f"### {heading}", (ROOT / "INSTALL.md").read_text(encoding="utf-8"))
             self.assertFalse((outside / "skills").exists())
 
     def test_shell_case_only_codex_alias_never_removes_current(self) -> None:

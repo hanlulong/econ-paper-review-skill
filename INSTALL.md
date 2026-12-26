@@ -17,6 +17,20 @@ and Review Desk builds are stored outside both clients under content-versioned
 paths, so they can be reused without replacing support still needed by an older
 installed release.
 
+## What setup needs
+
+- `git`, to clone this repository. On a Mac without it, run
+  `xcode-select --install` first.
+- Python 3.10 or newer with working `venv` and pip bootstrapping support. The
+  built-in `python3` on macOS is 3.9 and is too old.
+- Network access to a Python package index, and about 90 MB of disk space
+  (measured on macOS). Most of it is a private Python environment.
+- Permission to write to your user folders, outside the paper's project: the
+  client's skills folder and Econ Review's own support folder. An agent that
+  works in a sandbox, as Codex does, has to ask you before it runs setup.
+  Approve that request; without the network and those folders, setup cannot
+  finish.
+
 ## Agent installation contract
 
 When the user sends you here from the README prompt, complete this contract in
@@ -42,13 +56,16 @@ and the bundled Review Desk. Do not ask the user to copy or run commands.
    `${CODEX_HOME:-$HOME/.codex}/skills/econ-review` direct-skill path. Inspect
    the former `econ-review@econ-paper-review` plugin only for the selected
    client. Do not inspect, remove, back up, or migrate the other client's copy.
-4. Obtain one consistent public source snapshot over HTTPS. Prefer an existing
-   clean checkout whose origin is
+4. Obtain one consistent public source snapshot over HTTPS. Use the clone the
+   README prompt asked for, or an existing clean checkout brought up to date
+   with `git pull --ff-only`, whose origin is
    `https://github.com/hanlulong/econ-paper-review-skill`. Treat the forms with
    a `.git` suffix, a trailing slash, or the SSH address
    `git@github.com:hanlulong/econ-paper-review-skill.git` as the same origin;
    the README's clone command produces the `.git` form. Otherwise use a
-   temporary shallow clone. Do not request or expose a GitHub token. Verify that
+   temporary shallow clone. From here on, follow the `INSTALL.md` in that
+   snapshot and read it from start to finish; a page fetched from the web may
+   reach you shortened. Do not request or expose a GitHub token. Verify that
    the snapshot contains `econ-review/SKILL.md`, both matching client manifests,
    `econ-review/scripts/setup_econ_review.py`,
    `econ-review/requirements-core.txt`, and
@@ -83,6 +100,13 @@ and the bundled Review Desk. Do not ask the user to copy or run commands.
    environment. Default support paths are keyed by the core-requirements hash
    and Review Desk bundle hash; an update with different support content is
    additive rather than destructive.
+
+   Setup downloads packages and writes outside the project. If you work in a
+   sandbox, ask for approval to run both commands outside it. If the package
+   download fails, setup names the likely cause; when it could not reach the
+   package index, rerun the same command with network access before you try
+   anything else. If setup refuses a linked folder, follow
+   [A linked settings or skills folder](#a-linked-settings-or-skills-folder).
 6. Preserve the setup tool's PDF-readiness distinction. Exit `0` means the core
    runtime, PDF ingestion, and Review Desk passed. Exit `2` normally means the
    runtime and Review Desk are ready but Poppler is absent. Install Poppler only
@@ -121,8 +145,9 @@ and the bundled Review Desk. Do not ask the user to copy or run commands.
    silently changed. If both clients were explicitly requested, repeat the
    install and verification independently and confirm that the two standalone
    trees are byte-identical.
-10. Finish with the client, installed source revision, verification result, PDF
-    readiness, Review Desk command and URL, any backup, and any genuine blocker.
+10. Finish with the client, the installed version that setup printed, the
+    source revision, verification result, PDF readiness, Review Desk command
+    and URL, any backup, and any genuine blocker.
     If skill discovery needs a new session or reload, say so once. Do not give
     the user more installation commands.
 
@@ -311,11 +336,12 @@ never inferred or deleted automatically.
 Paste this into the client:
 
 ```text
-Uninstall Econ Review's standalone skill for this client, following
-https://github.com/hanlulong/econ-paper-review-skill/blob/main/INSTALL.md
-("Uninstall the standalone skill"). Show me what will be removed before
-removing anything, and do not touch the other client's copy or the shared
-support data it still needs.
+Uninstall Econ Review's standalone skill for this client. Clone
+https://github.com/hanlulong/econ-paper-review-skill to a temporary folder, or
+use an existing clean checkout, and follow the section "Uninstall the standalone
+skill" of the INSTALL.md in that copy, not a summary of the web page. Show me
+what will be removed before removing anything, and do not touch the other
+client's copy or the shared support data it still needs.
 ```
 
 The steps, from a checkout or the installed skill:
@@ -379,6 +405,42 @@ On Windows, `review-desk.cmd` is bound to the managed Python interpreter. The
 launcher reuses a matching local server and reports port conflicts instead of
 silently attaching to another process; use `--port PORT` for another loopback
 port.
+
+## If installation stops
+
+### The core Python packages could not be installed
+
+Setup prints pip's exit code and the likely cause: no connection to the package
+index, a certificate or login problem, a full disk, or a package with no
+ready-made version for this Python and system. It does not repeat pip's own
+output, because that can contain package-index credentials. It prints a command
+that shows the full messages and installs nothing; run that in your own
+terminal, not in the chat.
+
+### A linked settings or skills folder
+
+Setup does not write through symbolic links. If your settings live in a dotfiles
+or synced folder, it stops before it installs anything and names the link and its target.
+Which way around it works depends on the link:
+
+- **`~/.claude` is a link.** Give setup the real folder, for this one command
+  only:
+
+  ```bash
+  CLAUDE_CONFIG_DIR=/path/to/real/claude python3 scripts/install_econ_review.py --global --claude --with-review-desk
+  ```
+
+  The skill then appears under `~/.claude/skills` through your link. Do not set
+  the variable permanently for this: Claude Code also keeps its settings and
+  history under that path. Set it again when you update.
+- **`~/.claude/skills` is a link to another folder named `skills`.** Do the same,
+  with `CLAUDE_CONFIG_DIR` set to the folder that contains the real `skills`
+  folder.
+- **`~/.claude/skills` is a link to `~/.agents/skills`.** Install with `--codex`
+  only. It writes to the real folder, and the same copy appears under
+  `~/.claude/skills`.
+- **Any other link.** Replace the link with a real folder, or install for one
+  project with `--local PATH_TO_PROJECT`.
 
 ## Invocation and troubleshooting
 

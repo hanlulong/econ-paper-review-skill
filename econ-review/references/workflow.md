@@ -17,12 +17,12 @@
 | Intake and boundary | Required, compact | Required, exhaustive inventory |
 | Reconstruction | Central claim, design, and key exhibit | Claim inventory, derivation ledger, methods map |
 | User checkpoint | Optional | Pause by default when interactive |
-| Literature frontier | Central contribution claims when safely searchable; otherwise state the narrower boundary | Core claim inventory, complementary search, candidate/version screening, attribution audit, and documented closure; `bounded` when safe search or decisive source access is unavailable; add venue evidence only when requested |
-| Candidate audit | Top risks only | Independent source-order and cross-unit discovery, rendered table/figure, analytical-ledger, and applicable object-specific passes; compact candidate ledger before full verification |
+| Literature frontier | Central contribution claims when safely searchable, with at least the searches listed at the start of [literature-frontier.md](literature-frontier.md); otherwise state the narrower boundary | Core claim inventory, complementary search, candidate/version screening, attribution audit, and documented closure; `bounded` when safe search or decisive source access is unavailable; add venue evidence only when requested |
+| Candidate audit | Top risks. Keep every critical and major finding that you verify, and only those minor ones that correct a number, a claim, or a definition the reader relies on | Independent source-order and cross-unit discovery, rendered table/figure, analytical-ledger, and applicable object-specific passes; compact candidate ledger before full verification |
 | Counterargument | Required for reported major risks | Independent refutation where available for critical/major; fairness check for every minor |
-| Synthesis | Up to 3 central risks in the bounded pass | Normally a few root-cause essentials, with every independently or cumulatively dispositive concern preserved, plus every surviving detailed comment ranked 1..N |
+| Synthesis | Up to 3 principal concerns; the report prints every finding you keep | Normally a few root-cause essentials, with every independently or cumulatively dispositive concern preserved, plus every surviving detailed comment ranked 1..N |
 | Verification | Required | Required for every detailed comment, line by line |
-| Outputs | Current-contract core (`run.json`, `findings.json`, `synthesis.json`, `report.md`, `fix-plan.md`); `editing-comments.md` when writing findings exist or writing analysis is requested | Complete current-contract package, including structured source/verification records, `synthesis.json`, and `editing-comments.md` |
+| Outputs | The quick column of [Files to write by hand](output-contracts.md#files-to-write-by-hand); the finalizer writes the reports from them | The full column of the same table; the finalizer writes the reports from them |
 
 Do not market `quick` as a low-quality review. Make it narrower and explicit about what was not assessed. Its categorical risk label is technical or revision risk when no venue or broad tier supplies a publication bar; in that case publication posture remains `Not assessed`.
 
@@ -34,7 +34,15 @@ Contract v0.4 adds a source-grounded trust spine and fail-closed finalization wi
 
 Record each stage as `pending`, `in_progress`, `passed`, `bounded`, `failed`, or `not_applicable`. Use `bounded` when the stage ran but missing inputs or tools limited its conclusion.
 
-For full mode, record `comment_policy.minimum_target`, deprecated aggregate `maximum: null`, `substance_maximum: 100`, `writing_maximum: 30`, and whether exhaustive coverage passed. The channel maxima are author-facing publication capacities, not discovery limits: continue candidate generation through source and burden closure even after reaching either number. Never pad toward a capacity or suppress a distinct survivor to stay below it. Merge only a true shared root cause while retaining every material location. If independently defensible survivors still exceed a channel capacity, preserve them, record the overflow, and pause completion for explicit user resolution.
+Which states the finalizer accepts depends on the mode:
+
+- full mode: `audit`, `counterargument`, `synthesis`, and `verification` must read `passed`. `intake`, `reconstruction`, and `frontier` may read `bounded`. A limit found during the audit, such as an unreadable exhibit or code that was not supplied, does not make the whole stage `bounded`. Record it in the affected `coverage.json` row and in `assessment_boundary`, and mark the stage `passed` once everything else is done.
+- quick mode: `verification` must read `passed`. Any other stage may read `bounded`, and `frontier` may read `not_applicable` when no literature search was agreed.
+- both modes: `frontier` follows `external-sources.json.frontier_audit.status`. `complete` needs `passed`, `bounded` needs `bounded`, and `not_assessed` needs `not_applicable`.
+
+Leave the `delivery` stage at `pending`, `verification_passed` at `false` and `status` at `draft`. The finalizer sets all three, and sets `verification_passed` only when the verification stage and every active finding have passed.
+
+For full mode, record `comment_policy.minimum_target` (an integer, `0` when the user asked for none), deprecated aggregate `maximum: null`, `substance_maximum: 100`, `writing_maximum: 30`, and whether exhaustive coverage passed. The channel maxima are author-facing publication capacities, not discovery limits: continue candidate generation through source and burden closure even after reaching either number. Never pad toward a capacity or suppress a distinct survivor to stay below it. Merge only a true shared root cause while retaining every material location. If independently defensible survivors still exceed a channel capacity, preserve them, record the overflow, and pause completion for explicit user resolution.
 
 Treat the second sweep as a saturation loop. Run a complete independent sweep when an explicit user target remains unmet, source-derived coverage is incomplete, an activated burden is thinly audited relative to the objects it contains, manuscript scale warrants another pass, or the first pass was visibly dominated by one issue class. Whenever a sweep produces a new retained finding, update the candidate ledger and repeat the complete sweep. A full review stops only after the final round revisits every non-excluded unit and active burden and produces zero new retained findings. If fewer comments survive than an explicit target, document the source-specific shortfall and never pad. Do not set `exhaustive=true` until every source-derived unit and activated burden appears in `evidence/coverage.json`, every candidate has a disposition, and the zero-yield round is recorded. Treat `paper_family`, `designs`, and coverage branches as descriptive routing metadata; none activates or suppresses a burden.
 
@@ -65,8 +73,8 @@ Record:
 - every internal source file supplied, including code and data dictionaries, joined by source ID, path, and hash to the source manifest;
 - whether each was fully read, partially read, unreadable, or not opened;
 - appendix and exhibit coverage;
-- whether figures were visually inspected, only captions/text were available, were not assessed, or were confirmed not present;
-- whether equations were preserved by extraction, render-verified, bounded, not assessed, or confirmed not present;
+- `figures`: `visually_inspected`, `captions_only`, `partial`, `not_present`, or `not_assessed`;
+- `equations`: `source_preserved` by the extraction, `render_verified`, `partial`, `not_present`, or `not_assessed`;
 - the claim-level literature frontier state, search availability, unresolved candidates, and any access or chronology boundary;
 - whether code was not supplied, supplied but review was not permitted, inspected statically, or executed with permission;
 - any page, token, OCR, access, or tool limitations.
@@ -99,6 +107,7 @@ For a confidential or unpublished manuscript, default outbound search to `deiden
 
 ## Parsing degradation
 
+- For a LaTeX paper in several files, the paper is the root file plus every file it pulls in through `\input`, `\include`, `\subfile`, or `\import`. Register each included file that holds text, tables, or equations as its own source, and read them in the order in which the root file includes them. Do not review text that is commented out, inside `\iffalse` or a `comment` environment, or in a `\todo{}` note, and leave out old drafts and response letters that the root file does not include. When a compiled PDF is available, it decides what is part of the paper.
 - For every PDF source, use the local verified-transcription workflow in [pdf-ingestion.md](pdf-ingestion.md). It creates the Markdown reading surface, complete page renders, candidate object crops, symbol warnings, hashes, and page/bounding-box provenance. Validate the package before using its source-manifest fragment.
 - Prefer source TeX or structured text when it preserves equations and tables better than PDF extraction.
 - If the manuscript is supplied only as `.docx`, keep it read-only and use a reliable Word-to-PDF conversion when available. Compare extracted text with the rendered PDF; if faithful rendering is unavailable, ask for a PDF export and mark equations, tables, figures, and layout as bounded rather than inferring them from document XML.

@@ -1,0 +1,87 @@
+{
+  "schema_version": "0.4",
+  "review_id": "example-full-001",
+  "assessment_summary": "The manuscript is concise and readable. One objective subject-verb agreement error requires correction; no broader prose problem is present.",
+  "terminology_summary": "The note uses its equilibrium and boundary terminology consistently. No notation variant requires harmonization.",
+  "exhibit_summary": "The note contains no tables or figures, so no exhibit-writing issue is applicable.",
+  "paper_type_lens": "Concise formal-theory paper with a proposition and boundary case.",
+  "strengths": ["The manuscript states its model and proposition compactly."],
+  "section_audit": [
+    {
+      "section": "Complete manuscript",
+      "current_job": "State the model, proposition, and boundary prediction.",
+      "what_works": "The economic object and boundary case are easy to locate.",
+      "reader_friction": "One subject-verb agreement error interrupts the proposition summary.",
+      "revision_direction": "Correct the verb while preserving the concise structure.",
+      "coverage_unit_ids": ["setup-result", "proposition"],
+      "evidence_refs": [{"kind": "finding_evidence", "id": "EVD-WRT-01-A", "purpose": "direct_support"}],
+      "finding_ids": ["WRT-01"]
+    }
+  ],
+  "redundancy_map": [],
+  "highest_return_finding_ids": ["WRT-01"],
+  "finding_links": [{"finding_id": "WRT-01", "sources": ["mechanics", "section"]}],
+  "scope": {
+    "inventory_complete_within_assessment_boundary": true,
+    "sources_checked": ["Complete manuscript, in its Markdown source"],
+    "source_ids": ["SRC-01"],
+    "scope_anchor_ids": ["ANC-03"],
+    "coverage_unit_ids": ["setup-result", "proposition"],
+    "render_checked": false,
+    "boundary_notes": "The note is one paragraph with no citations, bibliography, or submission context."
+  },
+  "mechanics": [
+    {
+      "id": "WRT-01",
+      "kind": "grammar",
+      "status": "issue",
+      "locator": "Section 3, paragraph 2",
+      "quote": "The proposition characterize the model's comparative static.",
+      "correction": "The proposition characterizes the model's comparative static.",
+      "occurrences": [
+        {
+          "locator": "Section 3, paragraph 2",
+          "quote": "The proposition characterize the model's comparative static.",
+          "correction": "The proposition characterizes the model's comparative static.",
+          "anchor_id": "ANC-02",
+          "representation": "verbatim",
+          "render_verification": "not_needed",
+          "source_provenance": "main_manuscript"
+        }
+      ],
+      "reader_consequence": "The sentence sums up the paper's main result, so readers are likely to notice the error.",
+      "priority": "required_copyedit",
+      "render_verification": "not_needed",
+      "notes": "The subject, “the proposition”, is singular.",
+      "coverage_unit_ids": ["proposition"],
+      "evidence_refs": [{"kind": "finding_evidence", "id": "EVD-WRT-01-A", "purpose": "direct_support"}],
+      "finding_ids": ["WRT-01"]
+    }
+  ],
+  "consistency_groups": [
+    {
+      "id": "CON-01",
+      "object": "equilibrium action",
+      "variants": ["equilibrium action"],
+      "preferred": "equilibrium action",
+      "status": "consistent",
+      "locations_checked": "Complete manuscript",
+      "coverage_unit_ids": ["setup-result", "proposition"],
+      "evidence_refs": [
+        {"kind": "anchor", "id": "ANC-01", "purpose": "direct_support"},
+        {"kind": "anchor", "id": "ANC-03", "purpose": "checked_absence"}
+      ],
+      "finding_ids": []
+    }
+  ],
+  "style_suggestions": [],
+  "venue_fit": {
+    "status": "not_requested",
+    "as_of_date": null,
+    "current_contribution_bar": "Venue analysis was not requested for this note.",
+    "revision_contingent_bar": "Venue analysis was not requested for this note.",
+    "recommended_strategy": "Do not infer or display journal fit unless a user requests it.",
+    "candidates": [],
+    "finding_ids": []
+  }
+}

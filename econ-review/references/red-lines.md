@@ -21,11 +21,11 @@ Use one or more typed evidence records. `type` names the source object:
 
 - `quote`: short verbatim text with a resolvable page, section, paragraph, or source-line locator.
 - `equation`: equation label or exact expression plus locator.
-- `table_cell`: exhibit, row, column, value, and page.
+- `table_cell`: exhibit, row, column, value, and page. Name the exhibit as the paper does, with a column or panel if useful (`Table 3, column 2`); keep the word `Appendix`, because `Table 1` and `Appendix Table 1` are two tables.
 - `figure`: figure/panel plus the visible feature relied upon; state when image resolution limits the read.
 - `code`: file, line or function, and relevant snippet or output.
 - `literature`: verified DOI or stable URL plus the precise proposition supported.
-- `absence_scope`: the exact sections, appendix items, exhibits, and search terms checked before claiming something is missing.
+- `absence_scope`: the exact sections, appendix items, exhibits, and search terms checked before claiming something is missing. Record the terms in the finding's `absence_probe`, as section 2 of [verification-protocol.md](verification-protocol.md) shows.
 - `computation`: declared source-linked inputs, tool and version, method, tolerance, output artifact, and hash.
 
 Separately, `representation` states what the evidence content is: `verbatim`, `normalized_transcription`, `composite_comparison`, `reviewer_observation`, `checked_absence`, or `computed_result`. A table or figure observation therefore remains evidence type `table_cell` or `figure` with representation `reviewer_observation`; it does not become a quotation. A rendered transcription is normally type `quote` with representation `normalized_transcription` and a render-backed anchor. Preserve this distinction through typed metadata and presentation semantics: source excerpts may use block quotes; reviewer observations and other derived notes must not. Do not expose internal bracket labels in author-facing reports.
@@ -34,15 +34,15 @@ Never invent quotations, line numbers, table values, citations, equations, resul
 
 ## Use explicit evidence states
 
-Classify claim support as:
+A finding's `support_state` says how well the evidence supports the reviewer's diagnosis, not the paper's claim:
 
-- `supported`
-- `partially_supported`
-- `in_conflict`
-- `inconclusive_from_text`
-- `not_assessed`
+- `supported`: the cited evidence establishes the diagnosis. A missing disclosure counts as `supported` once the search for it is recorded and verified.
+- `partially_supported`: the evidence establishes part of the diagnosis. Say which part in `evidence_boundary`.
+- `in_conflict`: two passages, exhibits, or results in the paper contradict each other, and that contradiction is the diagnosis.
+- `inconclusive_from_text`: the text does not settle the point. Narrow the finding to what the text does establish wherever you can, and say in `evidence_boundary` what stays open.
+- `not_assessed`: a working state that no finding in a finished review may keep.
 
-Prefer `inconclusive_from_text` to a manufactured pass or failure. An omission becomes a criticism only after a targeted absence search and only when disclosure is necessary to evaluate or reproduce a material claim.
+Prefer `inconclusive_from_text` to a manufactured pass or failure. A finding in a finished review may keep that state when it rests on a checked absence or states its `evidence_boundary`; `not_assessed` may not remain. An omission becomes a criticism only after a targeted absence search and only when disclosure is necessary to evaluate or reproduce a material claim.
 
 ## Minimize bias and protect confidentiality
 

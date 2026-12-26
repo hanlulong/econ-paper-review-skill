@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import html
 import io
 import inspect
 import json
@@ -26,10 +27,20 @@ import tempfile
 import unicodedata
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from difflib import SequenceMatcher
 from pathlib import Path, PurePath
 from typing import Any, Iterable
 
-from defusedxml import ElementTree as ET
+try:
+    from defusedxml import ElementTree as ET
+except ModuleNotFoundError as exc:
+    if __name__ != "__main__":
+        raise
+    raise SystemExit(
+        f"PDF ingestion failed: the Python package {(exc.name or 'defusedxml').split('.')[0]} is not installed in "
+        f"{sys.executable}. Run this command with REVIEW_PYTHON, the interpreter that "
+        "setup_econ_review.py --runtime-path prints. If it prints none, run setup first."
+    )
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -55,6 +66,7 @@ from dependency_versions import (  # noqa: E402
     require_compatible,
 )
 from pdf_reconciliation import (  # noqa: E402
+    LARGE_BRACKET,
     build_page_packets,
     load_proposal_page_index,
     packet_errors,
@@ -65,9 +77,13 @@ SKILL_ROOT = SCRIPT_DIR.parent
 SCHEMA_PATH = SKILL_ROOT / "assets" / "pdf-ingestion.schema.json"
 CORE_REQUIREMENTS = SKILL_ROOT / "requirements-core.txt"
 MARKITDOWN_REQUIREMENTS = SKILL_ROOT / "requirements-markitdown.txt"
-PIPELINE_VERSION = "0.3"
+PIPELINE_VERSION = "0.4"
 DEFAULT_OUTPUT_ROOT = Path("evidence/pdf-ingestion")
 MIN_NATIVE_CHARACTERS = 24
+# Above this share of unreadable glyphs a page's own text layer is not usable
+# as reading text; below it, the native text is better than OCR.
+MAX_DAMAGED_SHARE = 0.2
+GLYPH_PLACEHOLDER = "\u25a1"
 MAX_PAGES_DEFAULT = 500
 MAX_BYTES_DEFAULT = 250_000_000
 MAX_PAGES_HARD = 2_000
@@ -159,9 +175,14 @@ def run(command: list[str], *, timeout: int = 300, text: bool = False) -> subpro
         if text
         else {"text": False}
     )
+    # Resolve bare tool names exactly as the doctor does, so a tool beside the
+    # interpreter that is not on PATH works in ingestion as well.
+    executable = command[0]
+    if not Path(executable).is_absolute():
+        executable = command_path(executable) or executable
     try:
         return subprocess.run(
-            command,
+            [executable, *command[1:]],
             check=True,
             capture_output=True,
             timeout=timeout,
@@ -582,23 +603,336 @@ def short_excerpt(text: str, limit: int = 40) -> str:
     return value if len(value) <= limit else value[: limit - 3].rstrip() + "..."
 
 
+def damaged_glyph(char: str) -> bool:
+    """Whether a native character carries no readable meaning.
+
+    U+F8E5 to U+F8FE are the pieces of tall brackets and braces. They are
+    drawn correctly and say nothing about the rest of the page.
+    """
+    if char == "\ufffd":
+        return True
+    category = unicodedata.category(char)
+    if category == "Co":
+        return not 0xF8E5 <= ord(char) <= 0xF8FE
+    return category == "Cc" and char not in "\n\t\r"
+
+
+# Character positions of the TeX math-italic and math-symbol fonts that older
+# PDFs expose as bare control codes, and of the Symbol font used by Word.
+_TEX_MATH_ITALIC = dict(zip(
+    [*range(0x00, 0x09), *range(0x0B, 0x0D), *range(0x0E, 0x20)],
+    "ΓΔΘΛΞΠΣΥΦ" "αβ" "δεζηθικλμνξπρστυφχ",
+))
+_TEX_MATH_SYMBOLS = dict(zip(
+    [*range(0x00, 0x09), *range(0x0E, 0x20)],
+    "−·×∗÷⋄±∓⊕" "◦•≍≡⊆⊇≤≥⪯⪰∼≈⊂⊃≪≫≺≻",
+))
+_SYMBOL_FONT = {
+    **dict(zip(range(0xF041, 0xF05B), "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ")),
+    **dict(zip(range(0xF061, 0xF07B), "αβχδεφγηιϕκλμνοπθρστυϖωξψζ")),
+    **{0xF000 + ord(char): char for char in "!%()+,./0123456789:;<=>?[]_{|}"},
+    0xF020: "space", 0xF02A: "∗", 0xF02D: "−",
+    0xF0A3: "≤", 0xF0A5: "∞", 0xF0B1: "±", 0xF0B3: "≥", 0xF0B4: "×", 0xF0B6: "∂",
+    0xF0B7: "•", 0xF0B9: "≠", 0xF0BB: "≈", 0xF0CE: "∈", 0xF0E5: "∑", 0xF0F2: "∫",
+}
+
+
+# Names that TeX fonts use and the standard glyph list does not know.
+_TEX_GLYPH_NAMES = {
+    "epsilon1": "ε", "rho1": "ρ", "pi1": "ϖ", "lscript": "ℓ", "prime": "′", "latticetop": "⊤", "owner": "∋",
+    "lessmuch": "≪", "greatermuch": "≫", "follows": "≻", "precedesequal": "⪯", "followsequal": "⪰",
+    "similarequal": "≃", "equivasymptotic": "≍", "diamondmath": "⋄", "mapsto": "↦", "bardbl": "‖",
+    "angbracketleft": "⟨", "angbracketright": "⟩", "floorleft": "⌊", "floorright": "⌋",
+    "ceilingleft": "⌈", "ceilingright": "⌉", "summation": "∑", "product": "∏", "integral": "∫",
+    "negationslash": "negating slash as in ≠",
+}
+
+
+def named_glyph(name: str) -> str | None:
+    """The symbol a font's own glyph name stands for, or None when it says nothing."""
+    from pdfminer.glyphlist import glyphname2unicode
+
+    if re.match(
+        r"(?:(?:paren|bracket|brace|floor|ceiling|angbracket)(?:left|right)|slash|backslash)(?:big|tp|bt|ex|mid)"
+        r"|brace(?:left|right)?(?:mid|ex|htip)|vextend|arrowvertex", name, re.IGNORECASE,
+    ):
+        return LARGE_BRACKET
+    if re.match(r"radical(?:big|bt|tp|vertex)", name, re.IGNORECASE):
+        return "√"
+    if re.match(r"(?:hat|tilde)wide", name):
+        return "wide hat" if name.startswith("hat") else "wide tilde"
+    base = re.sub(r"(?:display|text)$", "", name)
+    symbol = _TEX_GLYPH_NAMES.get(base) or glyphname2unicode.get(base)
+    return symbol if symbol and not any(damaged_glyph(char) for char in symbol) else None
+
+
+def font_glyph_names(resources: Any, found: dict[str, dict[int, str] | None], depth: int = 0) -> None:
+    """Collect the glyph names each font assigns to its codes, by font name.
+
+    Acrobat Distiller and Ghostscript renumber the glyphs of an embedded font,
+    so its name alone does not say what a code draws. An empty mapping means
+    that a Type 1 font keeps its own numbering, None that the page does not
+    settle the question.
+    """
+    resources = resources.get_object() if resources is not None else {}
+    for font in (resources.get("/Font") or {}).get_object().values() if resources.get("/Font") else ():
+        font = font.get_object()
+        name = str(font.get("/BaseFont", "")).lstrip("/")
+        encoding = font.get("/Encoding")
+        encoding = encoding.get_object() if encoding is not None else None
+        names: dict[int, str] | None = {} if font.get("/Subtype") == "/Type1" else None
+        if isinstance(encoding, dict) and "/Differences" in encoding:
+            names, code = {}, 0
+            for item in encoding["/Differences"].get_object():
+                item = item.get_object()
+                if isinstance(item, str):
+                    names[code] = str(item).lstrip("/")
+                    code += 1
+                else:
+                    code = int(item)
+        found[name] = names if name not in found or found[name] == names else None
+    if depth < 5 and resources.get("/XObject"):
+        for item in resources["/XObject"].get_object().values():
+            item = item.get_object()
+            if item.get("/Subtype") == "/Form" and item.get("/Resources") is not None:
+                font_glyph_names(item["/Resources"], found, depth + 1)
+
+
+def likely_glyph(char: str, font: str | None, names: dict[int, str] | None = None) -> str | None:
+    """Name the symbol a known math font draws at this code, or return None.
+
+    ``names`` holds the glyph names the PDF gives for a renumbered font. They
+    replace the font's usual numbering altogether.
+    """
+    if not font:
+        return None
+    if names:
+        return named_glyph(names[ord(char)]) if ord(char) in names else None
+    name = font.rsplit("+", 1)[-1].casefold()
+    if re.search(r"cmex|mathextension|(?:tx|px)ex", name):
+        return LARGE_BRACKET if ord(char) < 0x20 else None
+    if re.search(r"cmmi|mathitalic|(?:tx|px)mi", name):
+        return _TEX_MATH_ITALIC.get(ord(char))
+    if re.search(r"cmsy|cmbsy|mathsymbols|(?:tx|px)sy", name):
+        return _TEX_MATH_SYMBOLS.get(ord(char))
+    if name.startswith("symbol"):
+        return _SYMBOL_FONT.get(ord(char))
+    return None
+
+
+def glyph_fonts(pdf: Path, glyphs: list[dict[str, Any]]) -> None:
+    """Fill ``likely`` for unreadable glyphs whose font identifies them."""
+    located = [row for row in glyphs if row["bbox"] is not None]
+    if not located:
+        return
+    try:
+        import pdfplumber
+        from pypdf import PdfReader
+
+        reader = PdfReader(str(pdf), strict=False)
+        with pdfplumber.open(pdf) as document:
+            by_page: dict[int, list[dict[str, Any]]] = defaultdict(list)
+            for row in located:
+                by_page[row["page"]].append(row)
+            for page_number, rows in by_page.items():
+                characters = [
+                    char for char in document.pages[page_number - 1].chars
+                    if char["text"].startswith("(cid:") or any(damaged_glyph(value) for value in char["text"])
+                ]
+                names: dict[str, dict[int, str] | None] = {}
+                font_glyph_names(reader.pages[page_number - 1].get("/Resources"), names)
+                for row in rows:
+                    x0, y0, x1, y1 = row["bbox"]
+                    fonts = {
+                        char["fontname"] for char in characters
+                        if char["text"] in {row["char"], f"(cid:{ord(row['char'])})"}
+                        and x0 - 1 <= (char["x0"] + char["x1"]) / 2 <= x1 + 1
+                        and char["top"] < y1 and char["bottom"] > y0
+                    }
+                    font = fonts.pop() if len(fonts) == 1 else None
+                    # A code in the private-use area comes from the character
+                    # map, not from the numbering of the font.
+                    if font is not None and unicodedata.category(row["char"]) == "Co":
+                        row["likely"] = likely_glyph(row["char"], font)
+                    elif font is not None and names.get(font) is not None:
+                        row["likely"] = likely_glyph(row["char"], font, names[font])
+    except Exception:
+        # The font only adds a hint. The removal itself stays recorded.
+        return
+
+
+def original_word_texts(raw: bytes) -> dict[int, str]:
+    """Map the ordinal of each word that lost characters to its original text."""
+    return {
+        ordinal: html.unescape(match.group(1))
+        for ordinal, match in enumerate(re.finditer(
+            r"<word\b[^>]*>(.*?)</word>", raw.decode("utf-8"), re.DOTALL,
+        ))
+        if any(not xml_10_character_allowed(character) for character in match.group(1))
+    }
+
+
+def read_page_layout(page: ET.Element, ordinals: dict[int, int], originals: dict[int, str]) -> list[dict[str, Any]]:
+    """Read Poppler's blocks, lines and words, keeping each word's position."""
+    blocks: list[dict[str, Any]] = []
+    for element in page.iter():
+        if local_name(element.tag) != "block":
+            continue
+        lines: list[list[dict[str, Any]]] = []
+        for line in element:
+            if local_name(line.tag) != "line":
+                continue
+            words = []
+            for word in line:
+                if local_name(word.tag) != "word":
+                    continue
+                text = word.text or ""
+                words.append({
+                    "text": text,
+                    "original": originals.get(ordinals[id(word)], text),
+                    "bbox": [float_attr(word, name) for name in ("xMin", "yMin", "xMax", "yMax")]
+                    if "xMin" in word.attrib else None,
+                })
+            lines.append(words)
+        blocks.append({
+            "bbox": [float_attr(element, name) for name in ("xMin", "yMin", "xMax", "yMax")],
+            "lines": lines,
+        })
+    return blocks
+
+
+def margin_line_numbers(layout: list[list[dict[str, Any]]]) -> list[list[dict[str, Any]]]:
+    """Find the words that are margin line numbers, page by page.
+
+    Line-numbered manuscripts print a column of numbers beside the text. The
+    test is geometric: the numbers stand outside the prose, line up with each
+    other, rise by a constant step, and mostly stand beside a line of prose, so
+    the years or deciles in the first column of a wide table are not taken for
+    line numbers. It must hold on a good share of the pages.
+    """
+    found: list[list[dict[str, Any]]] = [[] for _ in layout]
+    prose: list[list[tuple[float, float, float, float]]] = []
+    digits: list[list[dict[str, Any]]] = []
+    for blocks in layout:
+        lines = [
+            [word for word in line if word["bbox"] is not None and word["text"].strip()]
+            for block in blocks for line in block["lines"]
+        ]
+        digits.append([
+            word for line in lines for word in line if re.fullmatch(r"\d{1,5}", word["text"].strip())
+        ])
+        extents = []
+        for line in lines:
+            words = [word for word in line if not re.fullmatch(r"\d{1,5}", word["text"].strip())]
+            if sum(1 for word in words if re.search(r"[A-Za-z]{2,}", word["text"])) >= 4:
+                extents.append((
+                    words[0]["bbox"][0], words[-1]["bbox"][2],
+                    min(word["bbox"][1] for word in words), max(word["bbox"][3] for word in words),
+                ))
+        prose.append(extents)
+    everywhere = [extent for extents in prose for extent in extents]
+    if not everywhere:
+        return found
+
+    def column(page: int, side: str) -> list[dict[str, Any]]:
+        extents = prose[page] if len(prose[page]) >= 5 else everywhere
+        if side == "left":
+            edge = sorted(extent[0] for extent in extents)[len(extents) // 10]
+            rows = [word for word in digits[page] if word["bbox"][2] <= edge - 2]
+        else:
+            edge = sorted((extent[1] for extent in extents), reverse=True)[len(extents) // 10]
+            rows = [word for word in digits[page] if word["bbox"][0] >= edge + 2]
+        # Numbers may line up on either edge, so 9 and 10 share only one of them.
+        aligned: list[dict[str, Any]] = []
+        for index in (2, 0):
+            if rows:
+                middle = sorted(word["bbox"][index] for word in rows)[len(rows) // 2]
+                aligned = max(
+                    aligned, [word for word in rows if abs(word["bbox"][index] - middle) <= 3], key=len,
+                )
+        if len(aligned) < 0.8 * len(rows):
+            return []
+        return sorted(aligned, key=lambda word: word["bbox"][1])
+
+    def steps(rows: list[dict[str, Any]]) -> list[int]:
+        values = [int(word["text"]) for word in rows]
+        return [after - before for before, after in zip(values, values[1:])]
+
+    def beside_prose(page: int, rows: list[dict[str, Any]]) -> int:
+        middles = [(word["bbox"][1] + word["bbox"][3]) / 2 for word in rows]
+        return sum(1 for middle in middles if any(top <= middle <= bottom for _, _, top, bottom in prose[page]))
+
+    for side in ("left", "right"):
+        columns = [column(page, side) for page in range(len(layout))]
+        strong = []
+        for page, rows in enumerate(columns):
+            changes = steps(rows)
+            if len(rows) < 3:
+                continue
+            step, count = Counter(changes).most_common(1)[0]
+            # Some manuscripts number only every fifth or tenth line.
+            if len(rows) < 5 and step not in {5, 10}:
+                continue
+            span = [word["bbox"][1] for word in rows]
+            if (
+                step > 0 and count >= 0.8 * len(changes) and span[-1] - span[0] >= 100
+                and beside_prose(page, rows) >= 0.5 * len(rows)
+            ):
+                strong.append(page)
+        text_pages = sum(1 for extents in prose if len(extents) >= 5)
+        if not strong or len(strong) < 0.3 * text_pages:
+            continue
+        usual = [
+            sorted(edges)[len(edges) // 2]
+            for index in (0, 2)
+            for edges in [[word["bbox"][index] for page in strong for word in columns[page]]]
+        ]
+        for page, rows in enumerate(columns):
+            if page in strong or (
+                rows and all(change > 0 for change in steps(rows))
+                and all(min(abs(word["bbox"][0] - usual[0]), abs(word["bbox"][2] - usual[1])) <= 3 for word in rows)
+            ):
+                found[page].extend(rows)
+    return found
+
+
+def marked_line(words: list[dict[str, Any]]) -> str:
+    """The line as printed, with a visible box where a glyph is unreadable."""
+    return normalize_line([
+        "".join(
+            GLYPH_PLACEHOLDER if not xml_10_character_allowed(char) or damaged_glyph(char) else char
+            for char in word["original"]
+        )
+        for word in words
+    ])
+
+
 def parse_bbox_layout(
     pdf: Path, destination: Path, source_id: str,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     bbox_path = destination / "layout.xhtml"
     run(["pdftotext", "-bbox-layout", "-enc", "UTF-8", str(pdf), str(bbox_path)])
     try:
-        sanitized, repairs = sanitize_poppler_xhtml(bbox_path.read_bytes())
+        raw = bbox_path.read_bytes()
+        sanitized, repairs = sanitize_poppler_xhtml(raw)
         root = ET.fromstring(sanitized)
     except OSError as exc:
         raise IngestionError(f"cannot read pdftotext bbox output: {exc}") from exc
     except ET.ParseError as exc:
         raise IngestionError(f"cannot parse pdftotext bbox output: {exc}") from exc
+    originals = original_word_texts(raw) if repairs["xml_forbidden_control_count"] else {}
+    ordinals = {
+        id(word): ordinal
+        for ordinal, word in enumerate(node for node in root.iter() if local_name(node.tag) == "word")
+    }
     pages: list[dict[str, Any]] = []
     blocks: list[dict[str, Any]] = []
+    glyphs: list[dict[str, Any]] = []
     block_number = 0
     page_nodes = [node for node in root.iter() if local_name(node.tag) == "page"]
     rotations = page_rotations(pdf, len(page_nodes))
+    layout = [read_page_layout(page, ordinals, originals) for page in page_nodes]
+    line_numbers = margin_line_numbers(layout)
     for page_number, page in enumerate(page_nodes, 1):
         width = float_attr(page, "width")
         height = float_attr(page, "height")
@@ -615,25 +949,47 @@ def parse_bbox_layout(
             layout_warnings.append("page is rotated 180 degrees; coordinates and the render use the displayed orientation")
         overflow_blocks: list[str] = []
         offpage_blocks: list[str] = []
-        pages.append({"page": page_number, "width": width, "height": height, "layout_warnings": layout_warnings})
-        for element in page.iter():
-            if local_name(element.tag) != "block":
-                continue
+        unreadable: list[dict[str, Any]] = []
+        numbers = line_numbers[page_number - 1]
+        number_ids = {id(word) for word in numbers}
+        pages.append({
+            "page": page_number, "width": width, "height": height, "layout_warnings": layout_warnings,
+            "unreadable_glyphs": unreadable,
+            "margin_line_numbers": [
+                {"number": int(word["text"]), "y0": word["bbox"][1], "y1": word["bbox"][3]} for word in numbers
+            ],
+        })
+        for element in layout[page_number - 1]:
             lines: list[str] = []
-            for line in element:
-                if local_name(line.tag) != "line":
-                    continue
-                words = [(word.text or "") for word in line if local_name(word.tag) == "word"]
-                value = normalize_line(words)
+            kept: list[dict[str, Any]] = []
+            damaged_rows: list[dict[str, Any]] = []
+            for line in element["lines"]:
+                words = [word for word in line if id(word) not in number_ids]
+                kept.extend(words)
+                value = normalize_line([word["text"] for word in words])
                 if value:
                     lines.append(value)
+                found = [
+                    {"page": page_number, "char": char, "bbox": word["bbox"], "likely": None}
+                    for word in words for char in word["original"]
+                    if not xml_10_character_allowed(char) or damaged_glyph(char)
+                ]
+                if found:
+                    glyphs.extend(found)
+                    damaged_rows.append({
+                        "block_id": None, "text": marked_line(words), "glyphs": found, "ocr_text": None,
+                    })
+            unreadable.extend(damaged_rows)
             text = "\n".join(lines).strip()
             if not text:
                 continue
-            raw_bbox = [
-                float_attr(element, "xMin"), float_attr(element, "yMin"),
-                float_attr(element, "xMax"), float_attr(element, "yMax"),
-            ]
+            raw_bbox = element["bbox"]
+            boxes = [word["bbox"] for word in kept if word["bbox"] is not None]
+            if boxes and len(kept) < sum(len(line) for line in element["lines"]):
+                raw_bbox = [
+                    min(box[0] for box in boxes), min(box[1] for box in boxes),
+                    max(box[2] for box in boxes), max(box[3] for box in boxes),
+                ]
             bbox = clamp_bbox(raw_bbox, width, height)
             if bbox is None:
                 offpage_blocks.append(short_excerpt(text))
@@ -641,8 +997,11 @@ def parse_bbox_layout(
             if bbox != raw_bbox:
                 overflow_blocks.append(short_excerpt(text))
             block_number += 1
+            block_id = source_block_id(source_id, block_number)
+            for row in damaged_rows:
+                row["block_id"] = block_id
             blocks.append({
-                "id": source_block_id(source_id, block_number),
+                "id": block_id,
                 "page": page_number,
                 "bbox": bbox,
                 "raw_text": text,
@@ -660,8 +1019,59 @@ def parse_bbox_layout(
                 f"{len(offpage_blocks)} text block(s) lie entirely outside the visible page and were excluded from the "
                 "reading surface; readers of the PDF cannot see them: " + "; ".join(f"'{item}'" for item in offpage_blocks[:5])
             )
+    glyph_fonts(pdf, glyphs)
+    for page_row in pages:
+        for row in page_row["unreadable_glyphs"]:
+            row["glyphs"] = [
+                {"codepoint": f"U+{ord(glyph['char']):04X}", "likely": glyph["likely"]} for glyph in row["glyphs"]
+            ]
     bbox_path.unlink(missing_ok=True)
     return pages, blocks, repairs
+
+
+def only_large_brackets(row: dict[str, Any]) -> bool:
+    return all(glyph["likely"] == LARGE_BRACKET for glyph in row["glyphs"])
+
+
+def closest_ocr_line(text: str, ocr_text: str) -> str | None:
+    """The OCR line that reads most like a native line, or None when none does."""
+    wanted = text.replace(GLYPH_PLACEHOLDER, "")
+    best, line = max(
+        ((SequenceMatcher(None, wanted, line, autojunk=False).ratio(), line)
+         for line in ocr_text.splitlines() if line.strip()),
+        default=(0.0, None),
+    )
+    return line.strip() if line is not None and best >= 0.5 else None
+
+
+def unreadable_glyph_warnings(rows: list[dict[str, Any]]) -> list[str]:
+    """Say which lines of a page lost a symbol, and what it probably was."""
+    warnings: list[str] = []
+    symbols = [row for row in rows if not only_large_brackets(row)]
+    if symbols:
+        count = sum(1 for row in symbols for glyph in row["glyphs"] if glyph["likely"] != LARGE_BRACKET)
+        examples = []
+        for row in symbols[:5]:
+            likely = list(dict.fromkeys(
+                glyph["likely"] for glyph in row["glyphs"] if glyph["likely"] not in {None, LARGE_BRACKET}
+            ))
+            readings = [f"probably {', '.join(likely)}"] if likely else []
+            if row["ocr_text"]:
+                readings.append(f"OCR reads '{short_excerpt(row['ocr_text'], 80)}'")
+            examples.append(
+                f"{row['block_id'] or 'no block'} '{short_excerpt(row['text'], 80)}'"
+                + (f" ({'; '.join(readings)})" if readings else "")
+            )
+        warnings.append(
+            f"{count} symbol(s) could not be read from the text layer and are missing or wrong in the reading "
+            f"surface ({GLYPH_PLACEHOLDER} marks each one here); check the page render before quoting this notation "
+            "or calling it undefined: " + "; ".join(examples)
+            + (f"; and {len(symbols) - 5} more line(s)" if len(symbols) > 5 else "")
+        )
+    brackets = sum(1 for row in rows for glyph in row["glyphs"] if glyph["likely"] == LARGE_BRACKET)
+    if brackets:
+        warnings.append(f"{brackets} large bracket(s) are missing from the reading surface; the render shows them")
+    return warnings
 
 
 def controls(text: str) -> list[str]:
@@ -706,6 +1116,12 @@ def caption_candidate_kind(text: str) -> str | None:
         payload = tail.strip()
         if payload and payload[0] not in ":.-\u2013\u2014" and narrative_exhibit_reference(payload):
             return None
+    # In a double-spaced manuscript each line is its own block, so a line may
+    # start with the end of a sentence: "... in Table 5. We then ...".
+    elif re.match(
+        r"\.\s+(?:(?:We|However|Moreover|Furthermore|In (?:addition|contrast|columns?|panels?))\b|Columns? \()", tail,
+    ):
+        return None
     return "caption_table" if match.group("kind").casefold().startswith("tab") else "caption_figure"
 
 
@@ -713,6 +1129,10 @@ def narrative_exhibit_reference(text: str) -> bool:
     """Identify prose that starts immediately after an exhibit identifier."""
     normalized = re.sub(r"\s+", " ", text).strip()
     if re.match(r"^(?:,|;|and\b|or\b|above\b|below\b)", normalized, re.IGNORECASE):
+        return True
+    # Without punctuation after the number, a caption starts with a capital
+    # letter. "Table 5 collects ..." and "Figure 2 in Appendix B" are prose.
+    if re.match(r"[a-z]", normalized) and not re.match(r"cont(?:inued|'d|\.|d\b)", normalized):
         return True
     narrative_verb = re.match(
         r"""^(?:
@@ -838,17 +1258,84 @@ def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tup
         return "footnote", "medium"
     heading_patterns = (
         r"^(?:\d+(?:\.\d+)*|[A-Z])\s+[A-Z][^.!?]{1,100}$",
-        r"^(?:abstract|introduction|conclusion|references|bibliography|appendix)(?:\b|$)",
+        r"(?i)^(?:abstract|introduction|conclusion|references|bibliography|appendix)(?:\b|$)",
     )
     appendix_sentence = first.casefold().startswith("appendix ") and bool(re.search(r"[.!?]\s*$", text))
     if (
         len(text.splitlines()) <= 2
         and not appendix_sentence
         and not math_dominated_heading_text(first)
-        and any(re.match(pattern, first, re.I) for pattern in heading_patterns)
+        and any(re.match(pattern, first) for pattern in heading_patterns)
     ):
         return "heading", "high"
     return "paragraph", "high"
+
+
+EQUATION_NUMBER = re.compile(r"\(\s*(?!0)(?:[A-Z]{1,3}[.-]?)?\d{1,3}(?:[.-]\d{1,3}){0,2}\s*[a-z]?['′]{0,2}\s*\)")
+
+
+EQUATION_OPERATOR = re.compile(r"[=<>≤≥≈≡∼∈+−∑∫]|\b(?:max|min)\b")
+
+
+def equation_part(text: str) -> bool:
+    """Whether a block could be part of a displayed equation rather than text.
+
+    A block that mixes text with a line of mathematics counts, because Poppler
+    often merges a displayed equation with the sentence above it.
+    """
+    def long_words(value: str) -> int:
+        return len(re.findall(r"\b[A-Za-z]{4,}\b", value))
+
+    if any(EQUATION_OPERATOR.search(line) and long_words(line) <= 2 for line in text.splitlines()):
+        return True
+    mathematical = any(
+        unicodedata.category(char) == "Sm" or "GREEK" in unicodedata.name(char, "") for char in text
+    )
+    return long_words(text) <= (8 if mathematical else 2)
+
+
+def numbered_equations(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Join each detached equation number to the blocks printed beside it.
+
+    Poppler often returns the number at the right margin as its own block, so
+    neither block looks like an equation. Returns the joined equations and the
+    numbers with nothing to join. Column numbers in a table header stand in a
+    row of several numbers, and superscripts such as K^(1) stand inside the
+    text; both are left alone.
+    """
+    numbers = [row for row in rows if EQUATION_NUMBER.fullmatch(row["raw_text"].strip())]
+
+    def beside(a: dict[str, Any], b: dict[str, Any]) -> bool:
+        top, bottom = max(a["bbox"][1], b["bbox"][1]), min(a["bbox"][3], b["bbox"][3])
+        height = min(a["bbox"][3] - a["bbox"][1], b["bbox"][3] - b["bbox"][1])
+        return bottom - top >= 0.4 * height
+
+    joined: list[dict[str, Any]] = []
+    alone: list[dict[str, Any]] = []
+    for number in numbers:
+        if any(other is not number and beside(number, other) for other in numbers):
+            continue
+        x0, x1 = number["bbox"][0], number["bbox"][2]
+        # An equation number is flush with the right edge of its text column.
+        column = [row for row in rows if len(row["raw_text"]) >= 40 and abs(row["bbox"][2] - x1) <= 10]
+        if not column and x1 < max(row["bbox"][2] for row in rows) - 3:
+            continue
+        column_left = min((row["bbox"][0] for row in column), default=0.0) - 20
+        parts: list[dict[str, Any]] = []
+        for row in sorted(rows, key=lambda row: -row["bbox"][2]):
+            if row is number or row["bbox"][2] > x0 + 2 or row["bbox"][0] < column_left or not beside(number, row):
+                continue
+            gap = min((part["bbox"][0] for part in parts), default=row["bbox"][2]) - row["bbox"][2]
+            if gap > 80 or not equation_part(row["raw_text"]) or row["kind"] not in {
+                "paragraph", "equation_candidate", "footnote", "heading",
+            }:
+                break
+            parts.append(row)
+        if any(EQUATION_OPERATOR.search(part["raw_text"]) for part in parts):
+            joined.append({"number": number, "parts": [row for row in rows if any(row is part for part in parts)]})
+        else:
+            alone.append(number)
+    return joined, alone
 
 
 def object_detector_contract() -> dict[str, str]:
@@ -866,6 +1353,10 @@ def object_detector_contract() -> dict[str, str]:
         equation_candidate,
         math_dominated_heading_text,
         classify_block,
+        equation_part,
+        numbered_equations,
+        margin_line_numbers,
+        nearly_empty_grid,
     )
     source = "\n\n".join(inspect.getsource(function) for function in functions)
     return {"version": "1", "source_sha256": sha256_bytes(source.encode("utf-8"))}
@@ -939,7 +1430,10 @@ def build_markdown(
             continue
         for row in rows:
             bbox = ",".join(str(value) for value in row["bbox"])
-            marker = f"<!-- {row['id']}; page={page_number}; bbox={bbox}; method=pdf_text_layer -->\n\n"
+            # source_text.py passes over running heads when a sentence continues
+            # on the next page, so the marker names them.
+            running = "; kind=header_footer" if row["kind"] == "header_footer" else ""
+            marker = f"<!-- {row['id']}; page={page_number}; bbox={bbox}; method=pdf_text_layer{running} -->\n\n"
             pieces.append(marker)
             position += len(marker)
             prefix = "## " if row["kind"] == "heading" else ""
@@ -1231,6 +1725,17 @@ def page_graphic_candidates(pdf: Path) -> tuple[dict[int, list[dict[str, Any]]],
     return output, []
 
 
+def nearly_empty_grid(grid: list[list[Any]]) -> bool:
+    """Whether a detected grid is a plot frame rather than a table.
+
+    In five papers checked by hand, plot frames had text in at most 14 percent
+    of their cells and real tables in at least 43 percent.
+    """
+    cells = [str(cell or "").strip() for row in grid for cell in row]
+    filled = sum(1 for cell in cells if cell)
+    return filled < 4 or filled < 0.25 * len(cells)
+
+
 def rectangular(grid: list[list[Any]]) -> bool:
     return bool(grid) and len({len(row) for row in grid}) == 1
 
@@ -1254,7 +1759,16 @@ def create_objects(
     pages: list[dict[str, Any]],
     raw_blocks: list[dict[str, Any]],
     rendered: list[Path],
+    block_ids: dict[str, str],
+    equation_groups: dict[int, list[dict[str, Any]]],
+    notes: list[str],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    """Create crops and candidate records for tables, figures and equations.
+
+    ``block_ids`` maps each native block to the block that carries its text in
+    the reading surface: itself, or the page block when OCR replaced the page.
+    ``notes`` receives remarks that do not limit the ingestion.
+    """
     by_page = page_blocks(raw_blocks)
     detected_tables, table_detection_warnings = table_candidates(pdf)
     detected_graphics, graphic_detection_warnings = page_graphic_candidates(pdf)
@@ -1263,6 +1777,7 @@ def create_objects(
     figures: list[dict[str, Any]] = []
     equations: list[dict[str, Any]] = []
     page_by_number = {page["page"]: page for page in pages}
+    empty_grid_pages: Counter[int] = Counter()
 
     def add_object(collection: list[dict[str, Any]], kind: str, page: int, bbox: list[float], caption: str | None,
                    transcription: dict[str, Any] | None, status: str, warnings: list[str]) -> None:
@@ -1294,6 +1809,18 @@ def create_objects(
         for candidate in detected_tables.get(page_number, []):
             bbox, grid = candidate["bbox"], candidate["grid"]
             nearby = [row for row in rows if row["kind"] == "caption_table" and abs(row["bbox"][1] - bbox[1]) < page["height"] * 0.25]
+            if nearly_empty_grid(grid):
+                # The closest caption says whether the frame is a table with
+                # unreadable cells or the axes of a plot. A table caption
+                # farther away still gets its own crop below.
+                captions = [row for row in rows if row["kind"] in {"caption_table", "caption_figure"}]
+                closest = min(
+                    captions, default=None,
+                    key=lambda row: max(row["bbox"][1] - bbox[3], bbox[1] - row["bbox"][3], 0.0),
+                )
+                if not nearby or closest is None or closest["kind"] == "caption_figure":
+                    empty_grid_pages[page_number] += 1
+                    continue
             caption = min(nearby, key=lambda row: abs(row["bbox"][1] - bbox[1]))["raw_text"] if nearby else None
             table_number = len(tables) + 1
             table_id = source_object_id(source_id, "TBL", table_number)
@@ -1334,20 +1861,44 @@ def create_objects(
             bbox = region_from_caption(caption, "figure", rows, detected_graphics.get(page_number, []))
             add_object(
                 figures, "FIG", page_number, bbox, caption["raw_text"],
-                {"representation": "rendered_region", "caption_block_id": caption["id"]},
+                {"representation": "rendered_region", "caption_block_id": block_ids[caption["id"]]},
                 "candidate_needs_visual_verification",
                 ["The crop is caption-driven and may need manual panel-boundary adjustment; vector figures are preserved through the render."],
             )
-        for equation in [row for row in rows if row["kind"] == "equation_candidate"]:
-            bbox = [max(0.0, equation["bbox"][0] - 18), max(0.0, equation["bbox"][1] - 12),
-                    min(page["width"], equation["bbox"][2] + 18), min(page["height"], equation["bbox"][3] + 12)]
+        groups = equation_groups.get(page_number, [])
+        joined_ids = {row["id"] for group in groups for row in [group["number"], *group["parts"]]}
+        candidates = [
+            {
+                "order": rows.index(group["parts"][0]), "block": max(group["parts"], key=lambda row: len(row["raw_text"])),
+                "rows": [*group["parts"], group["number"]], "number": group["number"]["raw_text"].strip(),
+            }
+            for group in groups
+        ]
+        for order, row in enumerate(rows):
+            if row["kind"] != "equation_candidate" or row["id"] in joined_ids:
+                continue
+            label = re.search(rf"(?:{EQUATION_NUMBER.pattern})\s*$", row["raw_text"])
+            candidates.append({
+                "order": order, "block": row, "rows": [row], "number": label.group(0).strip() if label else None,
+            })
+        for candidate in sorted(candidates, key=lambda item: item["order"]):
+            boxes = [row["bbox"] for row in candidate["rows"]]
+            bbox = [max(0.0, min(box[0] for box in boxes) - 18), max(0.0, min(box[1] for box in boxes) - 12),
+                    min(page["width"], max(box[2] for box in boxes) + 18),
+                    min(page["height"], max(box[3] for box in boxes) + 12)]
             add_object(
                 equations, "EQ", page_number, bbox, None,
-                {"representation": "raw_glyph_candidate", "raw_unicode": equation["raw_text"], "latex": None,
-                 "block_id": equation["id"]},
+                {"representation": "raw_glyph_candidate",
+                 "raw_unicode": "\n".join(row["raw_text"] for row in candidate["rows"]), "latex": None,
+                 "equation_number": candidate["number"], "block_id": block_ids[candidate["block"]["id"]]},
                 "bounded",
                 ["Generic PDF extraction cannot verify mathematical semantics; the crop is authoritative until source TeX or manual render verification resolves it."],
             )
+    if empty_grid_pages:
+        notes.append(
+            f"{sum(empty_grid_pages.values())} nearly empty grid(s) on PDF page(s) {page_ranges(empty_grid_pages)} look "
+            "like plot frames and are not listed as tables; check the render if a table there is missing from the inventory"
+        )
     return tables, figures, equations, detection_warnings
 
 
@@ -1666,7 +2217,7 @@ def verify_package(package_dir: Path, *, quiet: bool = False) -> list[str]:
             if page_shape and (width > page_shape[0] or height > page_shape[1]):
                 errors.append(f"{label} is larger than its declared source-page render")
 
-    if value.get("schema_version") in {"0.2", "0.3"}:
+    if value.get("schema_version") in {"0.2", "0.3", "0.4"}:
         configuration = value.get("configuration", {})
         if configuration.get("mathpix") != ("mathpix" in proposal_engines):
             errors.append("Mathpix configuration and proposal inventory disagree")
@@ -1774,6 +2325,12 @@ def verify_package(package_dir: Path, *, quiet: bool = False) -> list[str]:
             errors.append(f"block {block_id} references unknown page {page_number}")
         elif not valid_bbox(block.get("bbox"), page):
             errors.append(f"block {block_id} has invalid or out-of-page bounds")
+
+    for page in pages:
+        for row in page.get("unreadable_glyphs", []):
+            block = block_by_id.get(row.get("block_id"))
+            if row.get("block_id") is not None and (block is None or block.get("page") != page.get("page")):
+                errors.append(f"page {page.get('page')} unreadable glyph references unknown block {row.get('block_id')}")
 
     object_ids: list[str] = []
     for collection, kind in (("tables", "TBL"), ("figures", "FIG"), ("equations", "EQ")):
@@ -1928,6 +2485,16 @@ def verify_package(package_dir: Path, *, quiet: bool = False) -> list[str]:
     return errors
 
 
+def require_package_folder(review_dir: Path) -> None:
+    """Catch the reader folder being passed where the package folder belongs."""
+    supporting = review_dir / "supporting"
+    advice = f"pass {supporting} as the review folder, so that the evidence is stored with the review package"
+    if supporting.is_dir():
+        raise IngestionError(f"{review_dir} is the folder for the finished reports; {advice}")
+    if review_dir.name == "review" and not (review_dir / "run.json").exists():
+        print(f"Warning: new reviews keep their files in a supporting folder; {advice}.", file=sys.stderr)
+
+
 def ingest(args: argparse.Namespace) -> Path:
     if not 1 <= args.max_pages <= MAX_PAGES_HARD:
         raise IngestionError(f"--max-pages must be between 1 and {MAX_PAGES_HARD}")
@@ -1964,6 +2531,7 @@ def ingest(args: argparse.Namespace) -> Path:
     if review_dir.is_symlink():
         raise IngestionError("review directory must not be a symbolic link")
     review_dir = review_dir.resolve()
+    require_package_folder(review_dir)
     private_mkdir(review_dir)
     output = args.output if args.output is not None else DEFAULT_OUTPUT_ROOT / source_id
     output_rel = safe_relative(output)
@@ -2057,8 +2625,33 @@ def ingest(args: argparse.Namespace) -> Path:
         repeated = repeated_margin_blocks(raw_blocks, page_count)
         for block in raw_blocks:
             block["kind"], block["confidence"] = classify_block(block, repeated)
+        lost_symbols = {
+            row["block_id"] for page in pages for row in page["unreadable_glyphs"] if not only_large_brackets(row)
+        }
+        for block in raw_blocks:
+            if block["id"] in lost_symbols:
+                block["confidence"] = "low"
 
         by_page = page_blocks(raw_blocks)
+        equation_groups: dict[int, list[dict[str, Any]]] = {}
+        for page in pages:
+            joined, alone = numbered_equations(by_page.get(page["page"], []))
+            equation_groups[page["page"]] = joined
+            for group in joined:
+                main = max(group["parts"], key=lambda row: len(row["raw_text"]))
+                main["kind"] = "equation_candidate"
+                if main["confidence"] == "high":
+                    main["confidence"] = "medium"
+                # A fragment such as "T X" can pass for a section heading.
+                for part in group["parts"]:
+                    if part["kind"] == "heading":
+                        part["kind"] = "paragraph"
+            if alone:
+                page["layout_warnings"].append(
+                    "no equation was found beside the equation number(s) "
+                    + ", ".join(row["raw_text"].strip() for row in alone)
+                    + "; read the equation from the page render"
+                )
         page_text: dict[int, tuple[str, str]] = {}
         page_records: list[dict[str, Any]] = []
         ocr_available = bool(command_path("tesseract"))
@@ -2074,19 +2667,30 @@ def ingest(args: argparse.Namespace) -> Path:
             native_controls = controls(native)
             if native_controls:
                 warnings.append("native text contains control glyphs: " + ", ".join(native_controls))
-            suspicious_native_glyphs = "�" in native or any(unicodedata.category(char) == "Co" for char in native)
-            poor_native = (
-                len(re.sub(r"\s+", "", native)) < MIN_NATIVE_CHARACTERS
-                or bool(native_controls)
-                or suspicious_native_glyphs
+            visible = len(re.sub(r"\s+", "", native))
+            damaged = sum(1 for char in native if damaged_glyph(char))
+            # Symbols that Poppler dropped are not in the native text any more.
+            dropped = sum(
+                1 for row in page["unreadable_glyphs"] for glyph in row["glyphs"]
+                if glyph["likely"] != LARGE_BRACKET and not xml_10_character_allowed(chr(int(glyph["codepoint"][2:], 16)))
             )
-            should_ocr = args.ocr == "always" or (args.ocr == "auto" and poor_native)
+            unusable_native = visible < MIN_NATIVE_CHARACTERS or (
+                damaged + dropped > (visible + dropped) * MAX_DAMAGED_SHARE
+            )
+            replace_native = args.ocr == "always" or (args.ocr == "auto" and unusable_native)
+            should_ocr = replace_native or (args.ocr == "auto" and damaged > 0)
             if should_ocr and ocr_available:
                 ocr_text = extract_ocr(rendered[number - 1], args.ocr_language)
-                if ocr_text:
+                if ocr_text and replace_native:
                     text = ocr_text
                     method = "ocr"
                     warnings.append("local OCR selected because native text was absent, sparse, damaged, or OCR was explicitly required")
+                elif ocr_text:
+                    for row in page["unreadable_glyphs"]:
+                        row["ocr_text"] = closest_ocr_line(row["text"], ocr_text)
+                    warnings.append(
+                        f"native text was kept although {damaged} glyph(s) are unreadable; local OCR text is saved beside it for comparison"
+                    )
                 else:
                     warnings.append("local OCR returned no text; usable native text was retained when available")
             elif should_ocr and not ocr_available:
@@ -2094,6 +2698,8 @@ def ingest(args: argparse.Namespace) -> Path:
             if not text:
                 method = "none"
                 warnings.append("no usable page text was recovered; use the page render")
+            if method == "pdf_text_layer":
+                warnings.extend(unreadable_glyph_warnings(page["unreadable_glyphs"]))
             page_text[number] = (text, method)
             native_rel = Path("pages") / f"page-{number:04d}.native.txt"
             private_write(stage / native_rel, (native + ("\n" if native else "")).encode("utf-8"))
@@ -2104,7 +2710,9 @@ def ingest(args: argparse.Namespace) -> Path:
             text_rel = ocr_rel if method == "ocr" and ocr_rel is not None else native_rel
             render_rel = Path("renders") / f"page-{number:04d}.png"
             replacement = text.count("�")
-            private_use = sum(1 for char in text if unicodedata.category(char) == "Co")
+            # Pieces of tall brackets are private-use glyphs too, but they are
+            # drawn correctly and need no check.
+            private_use = sum(1 for char in text if unicodedata.category(char) == "Co" and damaged_glyph(char))
             if replacement:
                 warnings.append(f"{replacement} Unicode replacement character(s) require render verification")
             if private_use:
@@ -2121,13 +2729,29 @@ def ingest(args: argparse.Namespace) -> Path:
                 "render_path": f"{output_rel}/{render_rel.as_posix()}", "render_sha256": sha256_file(stage / render_rel),
                 "character_count": len(text), "replacement_character_count": replacement,
                 "private_use_character_count": private_use, "status": status, "warnings": warnings,
+                "unreadable_glyphs": page["unreadable_glyphs"], "margin_line_numbers": page["margin_line_numbers"],
             })
             overall_warnings.extend(f"page {number}: {warning}" for warning in warnings)
+        numbered_pages = [page["page"] for page in pages if page["margin_line_numbers"]]
+        if numbered_pages:
+            overall_warnings.append(
+                f"margin line numbers on PDF page(s) {page_ranges(numbered_pages)} were left out of the reading surface; "
+                "each page record lists them with their height on the page"
+            )
 
         markdown, blocks = build_markdown(pages, raw_blocks, page_text, source_id)
         private_write(stage / "manuscript.md", markdown.encode("utf-8"))
+        # When OCR text (or a boundary note) replaces a page, its native blocks
+        # are not in the package. Records made from them point to the page block.
+        emitted = {row["id"] for row in blocks}
+        page_block = {row["page"]: row["id"] for row in blocks if row["kind"] in {"ocr_text", "bounded_page"}}
+        block_ids = {row["id"]: row["id"] if row["id"] in emitted else page_block[row["page"]] for row in raw_blocks}
+        for page in pages:
+            for row in page["unreadable_glyphs"]:
+                row["block_id"] = block_ids.get(row["block_id"])
         tables, figures, equations, detection_warnings = create_objects(
             stage, output_rel, source_id, source_copy, pages, raw_blocks, rendered,
+            block_ids, equation_groups, overall_warnings,
         )
         overall_warnings.extend(detection_warnings)
         symbols = symbol_inventory(blocks)
@@ -2272,7 +2896,8 @@ def ingest(args: argparse.Namespace) -> Path:
                 backup.rename(destination)
             raise IngestionError(
                 "committed ingestion failed verification:\n- " + "\n- ".join(errors)
-                + "\nThe new output was discarded. Read the original PDF and its page renders directly, record the "
+                + "\nThe new output was discarded. Retry once with --ocr never. If that fails as well, read the "
+                "original PDF and its page renders directly, record the "
                 "failed ingestion as a bounded limitation in the review, and report this message as a skill issue."
             )
         if backup and backup.exists():

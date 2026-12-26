@@ -176,6 +176,87 @@ class CaptureExternalSourceTests(unittest.TestCase):
                 {"EXT-01-SUP-02"},
             )
 
+    def test_identifier_prefixes_are_normalized_and_the_expected_value_is_named(self) -> None:
+        cases = (
+            ("repec", "RePEc:nbr:nberwo:25018", "RePEc:nbr:nberwo:25018", "nbr:nberwo:25018"),
+            ("doi", "https://doi.org/10.3386/w25018", "doi:10.3386/w25018", "10.3386/w25018"),
+            ("arxiv", "arXiv:1804.05785", "https://arxiv.org/abs/1804.05785", "1804.05785"),
+            ("ssrn", "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=123", "ssrn:123", "123"),
+        )
+        for scheme, value, stable_id, stored in cases:
+            with self.subTest(scheme=scheme), tempfile.TemporaryDirectory() as temporary:
+                review = Path(temporary)
+                initialize_review(review)
+                spec = capture_spec()
+                spec["source"]["stable_id"] = stable_id
+                spec["source"]["bibliographic_metadata"]["identifiers"] = [
+                    {"scheme": scheme, "value": value}
+                ]
+                source = MODULE.build_fragment(review, spec)["sources"][0]
+                self.assertEqual(source["stable_id"], stable_id)
+                self.assertEqual(
+                    source["bibliographic_metadata"]["identifiers"],
+                    [{"scheme": scheme, "value": stored}],
+                )
+        with tempfile.TemporaryDirectory() as temporary:
+            review = Path(temporary)
+            initialize_review(review)
+            spec = capture_spec()
+            spec["source"]["stable_id"] = "RePEc:nbr:nberwo:1"
+            spec["source"]["bibliographic_metadata"]["identifiers"] = [
+                {"scheme": "repec", "value": "RePEc:nbr:nberwo:25018"}
+            ]
+            with self.assertRaisesRegex(ValueError, "expected repec:nbr:nberwo:25018"):
+                MODULE.build_fragment(review, spec)
+
+    def test_abstract_only_proposition_is_filled_from_the_excerpt(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            review = Path(temporary)
+            initialize_review(review)
+            spec = capture_spec()
+            record = spec["captures"][0]["support_record"]
+            record["access_scope"] = "abstract"
+            del record["proposition"]
+            source = MODULE.build_fragment(review, spec)["sources"][0]
+            self.assertEqual(
+                source["support_records"][0]["proposition"],
+                "The estimated β effect is negative. The result is robust.",
+            )
+            record["proposition"] = "The effect is negative."
+            with self.assertRaisesRegex(ValueError, "word for word"):
+                MODULE.build_fragment(review, spec)
+
+    def test_month_precision_is_bound_to_the_metadata_projection(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            review = Path(temporary)
+            initialize_review(review)
+            spec = capture_spec()
+            metadata = spec["source"]["bibliographic_metadata"]
+            metadata["first_public_date"] = metadata["first_public_date"][:7] + "-01"
+            metadata["first_public_date_precision"] = "month"
+            source = MODULE.build_fragment(review, spec)["sources"][0]
+            projection = json.loads(source["support_records"][1]["snapshot_excerpt"])
+            self.assertEqual(projection["first_public_date_precision"], "month")
+            self.assertEqual(
+                source["bibliographic_metadata"]["field_support_record_ids"][
+                    "first_public_date_precision"
+                ],
+                "EXT-01-SUP-02",
+            )
+
+    def test_a_date_known_only_at_second_hand_is_refused_when_captured(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            review = Path(temporary)
+            initialize_review(review)
+            spec = capture_spec()
+            metadata = spec["source"]["bibliographic_metadata"]
+            metadata["first_public_date_status"] = "reported"
+            with self.assertRaisesRegex(ValueError, "write 'unresolved' with first_public_date null"):
+                MODULE.write_capture(review, spec)
+            self.assertFalse((review / "evidence/external").exists())
+            metadata.update(first_public_date_status="unresolved", first_public_date=None)
+            MODULE.write_capture(review, spec)
+
     def test_existing_destinations_are_refused_without_explicit_replace(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             review = Path(temporary)

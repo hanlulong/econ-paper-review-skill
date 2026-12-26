@@ -72,17 +72,29 @@ function normalizeNewlines(value: string | undefined): string {
   return (value || "").replace(/\r\n?/g, "\n");
 }
 
-function mergeDistinctText(first: string | undefined, second: string | undefined): string {
+/** One line per sentence, without its final period, so that two texts compare by whole sentences. */
+function sentenceLines(text: string): string {
+  return `\n${text.replace(/([.!?][”’"')\]]*) (?=[A-Z“‘"([])/g, "$1\n").replace(/\.(?=\n|$)/g, "")}\n`;
+}
+
+/**
+ * Join two texts. One is left out only when the other has all its sentences word for word:
+ * a different number, sign, symbol or negation makes a different instruction, and losing
+ * one is worse than some repetition.
+ */
+export function mergeDistinctText(first: string | undefined, second: string | undefined): string {
   const left = normalizeNewlines(first).trim().replace(/\s+/g, " ");
   const right = normalizeNewlines(second).trim().replace(/\s+/g, " ");
   if (!left) return right;
   if (!right) return left;
-  const key = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");
-  const leftKey = key(left);
-  const rightKey = key(right);
-  if (leftKey === rightKey || rightKey.includes(leftKey)) return right;
-  if (leftKey.includes(rightKey)) return left;
+  if (sentenceLines(right).includes(sentenceLines(left))) return right;
+  if (sentenceLines(left).includes(sentenceLines(right))) return left;
   return `${left} ${right}`;
+}
+
+/** The repair as the printed comment gives it. `fix.what` stands in for the minimum repair in older ledgers. */
+export function suggestionText(finding: Finding): string {
+  return mergeDistinctText(finding.minimum_repair || finding.fix.what, finding.fix.how);
 }
 
 function selectedEvidence(finding: Finding) {
@@ -169,7 +181,7 @@ export function buildRevisionTasks(options: {
       ...common,
       issue: finding.issue,
       relevant_text: relevantText,
-      suggestions: mergeDistinctText(finding.fix.what, finding.fix.how),
+      suggestions: suggestionText(finding),
       done_when: finding.fix.resolved_when || finding.verification,
       source_location: formatUserFacingLocator(evidence?.locator),
     });
@@ -256,8 +268,16 @@ function decisionGapLabel(value: RevisionDecisionGap["missing"][number]): string
 }
 
 /** Readable, deterministic instructions and tasks for an implementation agent. */
-export function renderRevisionAgentBrief(payload: RevisionTasksPayload): string {
+export function renderRevisionAgentBrief(
+  payload: RevisionTasksPayload,
+  commentNumbers: ReadonlyMap<string, { label: string }> = new Map(),
+): string {
   const gaps = revisionDecisionGaps(payload);
+  // Lead with the number the author sees in the report; keep the exact ID for the response file.
+  const reference = (findingId: string) => {
+    const label = commentNumbers.get(findingId)?.label;
+    return label ? `${label} (${markdownInline(findingId)})` : markdownInline(findingId);
+  };
   const lines = [
     "# Revision Agent Brief",
     "",
@@ -282,14 +302,14 @@ export function renderRevisionAgentBrief(payload: RevisionTasksPayload): string 
     lines.push(
       "## Missing decisions — do not implement this draft",
       "",
-      ...gaps.map((gap) => `- **${markdownInline(gap.finding_id)}:** ${gap.missing.map(decisionGapLabel).join("; ")}`),
+      ...gaps.map((gap) => `- **${reference(gap.finding_id)}:** ${gap.missing.map(decisionGapLabel).join("; ")}`),
       "",
     );
   }
   if (!payload.tasks.length) lines.push("## Active tasks", "", "No active implementation tasks.", "");
   for (const task of payload.tasks) {
     lines.push(
-      `## ${task.user_priority || "Unassigned"} · ${markdownInline(task.finding_id)} — ${markdownInline(task.title)}`,
+      `## ${task.user_priority || "Unassigned"} · ${reference(task.finding_id)} — ${markdownInline(task.title)}`,
       "",
       `- **Disposition:** ${dispositionLabel(task.disposition)}`,
       `- **Reviewed:** ${task.reviewed ? "Yes" : "No"}`,
@@ -306,7 +326,7 @@ export function renderRevisionAgentBrief(payload: RevisionTasksPayload): string 
   if (!payload.excluded.length) lines.push("No comments are set aside.", "");
   for (const task of payload.excluded) {
     lines.push(
-      `### ${markdownInline(task.finding_id)} — ${markdownInline(task.title)}`,
+      `### ${reference(task.finding_id)} — ${markdownInline(task.title)}`,
       "",
       `- **Disposition:** ${dispositionLabel(task.disposition)}`,
       `- **Reviewed:** ${task.reviewed ? "Yes" : "No"}`,

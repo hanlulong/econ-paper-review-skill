@@ -212,12 +212,42 @@ class ReviewExecutionContractTests(unittest.TestCase):
             run_path = target / "run.json"
             run = json.loads(run_path.read_text(encoding="utf-8"))
             run["status"] = "draft"
-            run["stage_status"]["delivery"] = "pending"
+            run["stage_status"]["audit"] = "pending"
             write_json(run_path, run)
+            before = {path: path.read_bytes() for path in target.rglob("*") if path.is_file()}
             with mock.patch.object(FINALIZER, "run_generators") as generators:
                 with self.assertRaisesRegex(ValueError, "completion preflight failed"):
                     FINALIZER.finalize(target)
             generators.assert_not_called()
+            after = {path: path.read_bytes() for path in target.rglob("*") if path.is_file()}
+            self.assertEqual(after, before)
+
+    def test_structured_errors_are_reported_when_no_generator_can_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = self.copy_fixture(tmp)
+            run_path = target / "run.json"
+            run = json.loads(run_path.read_text(encoding="utf-8"))
+            run["stage_status"]["audit"] = "pending"
+            write_json(run_path, run)
+            broken = mock.Mock(returncode=1, stdout="", stderr="cannot start")
+            with mock.patch.object(FINALIZER.subprocess, "run", return_value=broken):
+                errors = FINALIZER.completion_preflight(target, renderer="reportlab")
+            self.assertIn("complete full run requires stage 'audit' to be passed", errors)
+            self.assertIn("generate_reports.py failed: cannot start", errors)
+            self.assertFalse(any("report.md" in error for error in errors), errors)
+
+    def test_finalizer_records_delivery_itself(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = self.copy_fixture(tmp)
+            run_path = target / "run.json"
+            run = json.loads(run_path.read_text(encoding="utf-8"))
+            run["status"] = "draft"
+            run["stage_status"]["delivery"] = "pending"
+            write_json(run_path, run)
+            with mock.patch.object(FINALIZER, "run_generators"):
+                FINALIZER.finalize(target)
+            run = json.loads(run_path.read_text(encoding="utf-8"))
+            self.assertEqual(run["stage_status"]["delivery"], "passed")
 
     def test_canonical_report_with_crlf_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

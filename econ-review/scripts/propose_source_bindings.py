@@ -11,6 +11,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from safe_io import safe_read_bytes, sha256_bytes, strict_json_loads  # noqa: E402
+from source_text import drop_pdf_markers  # noqa: E402
 
 
 DOCUMENT_SOURCE_ROLES = frozenset({"manuscript", "appendix", "supplement"})
@@ -65,7 +66,8 @@ def propose(
     manifest = strict_json_loads(
         safe_read_bytes(review_dir, "evidence/source-manifest.json")
     )
-    coverage = strict_json_loads(
+    planned = not (review_dir / "evidence/coverage.json").exists()
+    coverage = {} if planned else strict_json_loads(
         safe_read_bytes(review_dir, "evidence/coverage.json")
     )
     if not isinstance(manifest, dict) or not isinstance(coverage, dict):
@@ -80,7 +82,29 @@ def propose(
         for row in _objects(manifest.get("anchors"), "source-manifest.json.anchors")
         if isinstance(row.get("id"), str)
     }
-    units = _objects(coverage.get("units"), "coverage.json.units")
+    if planned:
+        # Before coverage exists (and always in quick mode), treat each document
+        # source as one planned unit that holds all of its anchors.
+        documents = [
+            key for key, row in sources.items()
+            if row.get("role") in DOCUMENT_SOURCE_ROLES
+            and (source_id is None or key == source_id)
+        ]
+        if coverage_unit_id is not None and len(documents) > 1:
+            raise ValueError("name one --source-id for a planned coverage unit")
+        units = [
+            {
+                "id": coverage_unit_id or key,
+                "source_id": key,
+                "anchor_ids": [
+                    anchor_id for anchor_id, row in anchors.items()
+                    if row.get("source_id") == key
+                ],
+            }
+            for key in documents
+        ]
+    else:
+        units = _objects(coverage.get("units"), "coverage.json.units")
     if source_id is not None and source_id not in sources:
         raise ValueError(f"unknown source ID: {source_id}")
     if coverage_unit_id is not None and not any(
@@ -131,7 +155,7 @@ def propose(
                 raise ValueError(f"coverage unit {unit_id} borrows anchor {anchor_id} from another source")
             if anchor.get("kind") == "scope":
                 continue
-            content = _anchor_text(anchor, source_text[unit_source_id])
+            content = drop_pdf_markers(_anchor_text(anchor, source_text[unit_source_id]))
             base = {
                 "coverage_unit_id": unit_id,
                 "anchor_id": anchor_id,
@@ -174,6 +198,7 @@ def propose(
 
     return {
         "read_only": True,
+        "coverage_unit_status": "planned" if planned else "existing",
         "filters": {
             "source_id": source_id,
             "coverage_unit_id": coverage_unit_id,

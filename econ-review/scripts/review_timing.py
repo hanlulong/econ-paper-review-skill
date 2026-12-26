@@ -54,16 +54,30 @@ def load_state(review_dir: Path, *, create: bool) -> dict[str, Any]:
     }
 
 
+def load_run(review_dir: Path) -> dict[str, Any]:
+    """Load run.json, adding an empty telemetry record when it has none."""
+
+    run = load_object(review_dir / "run.json")
+    telemetry = run.setdefault("telemetry", {
+        "passes": [],
+        "agents_spawned": 0,
+        "wall_clock_seconds": None,
+        "input_tokens": None,
+        "output_tokens": None,
+    })
+    if not isinstance(telemetry, dict):
+        raise ValueError("run.json.telemetry must be an object")
+    return run
+
+
 def update_run_telemetry(
     review_dir: Path,
     completed_seconds: dict[str, Any],
     *,
     wall_clock_seconds: float | None = None,
 ) -> None:
-    run = load_object(review_dir / "run.json")
-    telemetry = run.get("telemetry")
-    if not isinstance(telemetry, dict):
-        raise ValueError("run.json.telemetry must exist before timing starts")
+    run = load_run(review_dir)
+    telemetry = run["telemetry"]
     telemetry["stage_seconds"] = {
         stage: (
             round(float(completed_seconds[stage]), 3)
@@ -78,6 +92,8 @@ def update_run_telemetry(
 
 
 def start(review_dir: Path, stage: str) -> None:
+    # Refuse an unusable run.json now, not at the first transition.
+    load_run(review_dir)
     state = load_state(review_dir, create=True)
     active = state["active"]
     if stage in active:
@@ -96,8 +112,10 @@ def finish(review_dir: Path, stage: str) -> None:
         raise ValueError(f"stage {stage!r} is not currently being timed")
     elapsed = max(0.0, time.time() - float(started))
     state["completed_seconds"][stage] = elapsed
-    atomic_write_json(review_dir, STATE_NAME, state)
+    # run.json goes first: if it cannot be updated, the saved timing state is
+    # unchanged and the same command can be repeated.
     update_run_telemetry(review_dir, state["completed_seconds"])
+    atomic_write_json(review_dir, STATE_NAME, state)
 
 
 def transition(review_dir: Path, from_stage: str, to_stage: str) -> None:
@@ -113,8 +131,10 @@ def transition(review_dir: Path, from_stage: str, to_stage: str) -> None:
     now = time.time()
     state["completed_seconds"][from_stage] = max(0.0, now - float(started))
     active[to_stage] = now
-    atomic_write_json(review_dir, STATE_NAME, state)
+    # run.json goes first: if it cannot be updated, the saved timing state is
+    # unchanged and the same command can be repeated.
     update_run_telemetry(review_dir, state["completed_seconds"])
+    atomic_write_json(review_dir, STATE_NAME, state)
 
 
 def complete(review_dir: Path) -> None:
@@ -144,10 +164,21 @@ def finish_delivery_for_finalizer(review_dir: Path) -> bool:
     state = load_state(review_dir, create=False)
     active = state["active"]
     if set(active) != {"delivery"}:
-        detail = ", ".join(sorted(active)) or "none"
+        open_stages = sorted(set(active) - {"delivery"})
+        if "delivery" in active:
+            step = f"run review_timing.py finish '{review_dir}' --stage {open_stages[0]}"
+        elif open_stages:
+            step = (
+                f"run review_timing.py transition '{review_dir}' "
+                f"--from-stage {open_stages[-1]} --to-stage delivery"
+            )
+        else:
+            step = f"run review_timing.py start '{review_dir}' --stage delivery"
+        if len(open_stages) > 1:
+            step = f"finish the other stages first, and then {step}"
         raise ValueError(
             "finalization timing requires delivery to be the only active stage; "
-            f"active stages: {detail}"
+            f"active stages: {', '.join(sorted(active)) or 'none'}; {step}"
         )
     now = time.time()
     delivery_started = active.pop("delivery")

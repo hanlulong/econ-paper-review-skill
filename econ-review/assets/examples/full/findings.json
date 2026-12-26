@@ -1,0 +1,239 @@
+{
+  "schema_version": "0.4",
+  "review_id": "example-full-001",
+  "findings": [
+    {
+      "id": "LOGIC-01",
+      "absence_probe": {"terms": ["tie", "tie-breaking", "indifferent", "select", "convention"]},
+      "title": "The uniqueness claim fails when the two payoffs are equal",
+      "decision_role": "posture_material",
+      "repairability": "within_current_design",
+      "importance_rank": 1,
+      "report_channel": "substance",
+      "paper_position": {"source_id": "SRC-01", "anchor_id": "ANC-01", "ordinal": 1},
+      "evidence_boundary": "The argument for θ ≠ c needs no change, so only the statement of the result has to be corrected.",
+      "minimum_repair": "State that the action is unique when θ ≠ c and that both actions are optimal when θ = c.",
+      "display_evidence_id": "EVD-LOGIC-01-A",
+      "related_evidence_ids": ["EVD-LOGIC-01-B", "EVD-LOGIC-01-C", "EVD-LOGIC-01-D", "EVD-LOGIC-01-E"],
+      "related_locations": ["Section 2 boundary case", "Section 3 proposition"],
+      "candidate_ids": ["CND-001"],
+      "dimension": "logic",
+      "critique_basis": "internal_inconsistency",
+      "data_limitation": "not_data_related",
+      "claim_ids": ["CLM-01"],
+      "reader_effect": "The next sentence uses the proposition to summarize the comparative static, so the reader is not told what the agent does at the point where the choice switches from action 0 to action 1.",
+      "severity": "major",
+      "essential": false,
+      "status": "open",
+      "support_state": "in_conflict",
+      "issue": "The proposition says that the action is unique for every parameter value, but at θ = c the two actions give the same payoff.",
+      "why_it_matters": "Section 2 already shows that both actions maximize the payoff when θ = c. The proposition therefore contradicts the paper's own calculation at the one point where uniqueness is in doubt. A reader who relies on the stated result would conclude that the model always predicts a single action, although at the boundary it allows either one.",
+      "evidence": [
+        {
+          "id": "EVD-LOGIC-01-A",
+          "type": "quote",
+          "representation": "verbatim",
+          "anchor_id": "ANC-01",
+          "computation_id": null,
+          "source_record_id": null,
+          "source": "sources/paper.md",
+          "locator": {
+            "section": "3",
+            "page": null,
+            "paragraph": "1",
+            "lines": null,
+            "exhibit": null,
+            "equation": null,
+            "file": "sources/paper.md"
+          },
+          "content": "The equilibrium action is unique for every parameter value.",
+          "scope_checked": null
+        },
+        {
+          "id": "EVD-LOGIC-01-B",
+          "type": "quote",
+          "representation": "composite_comparison",
+          "anchor_id": null,
+          "computation_id": null,
+          "source_record_id": null,
+          "anchor_ids": ["ANC-102", "ANC-01"],
+          "source": "sources/paper.md",
+          "locator": {
+            "section": "2 and 3",
+            "page": null,
+            "paragraph": null,
+            "lines": null,
+            "exhibit": null,
+            "equation": null,
+            "file": null
+          },
+          "content": "[Reviewer comparison] Section 2 says both actions maximize payoff at equality; Section 3 says the action is unique for every parameter value.",
+          "scope_checked": null
+        },
+        {
+          "id": "EVD-LOGIC-01-C",
+          "type": "computation",
+          "representation": "computed_result",
+          "anchor_id": null,
+          "computation_id": "CMP-01",
+          "source_record_id": null,
+          "source": "evidence/computations.json",
+          "locator": {
+            "section": "1",
+            "page": null,
+            "paragraph": null,
+            "lines": null,
+            "exhibit": null,
+            "equation": null,
+            "file": null
+          },
+          "content": "At theta = c = 1 the payoff from action 1 is 0, equal to the payoff from action 0.",
+          "scope_checked": null
+        },
+        {
+          "id": "EVD-LOGIC-01-D",
+          "type": "absence_scope",
+          "representation": "checked_absence",
+          "anchor_id": "ANC-03",
+          "computation_id": null,
+          "source_record_id": null,
+          "source": "sources/paper.md",
+          "locator": {
+            "section": "Complete manuscript",
+            "page": null,
+            "paragraph": null,
+            "lines": null,
+            "exhibit": null,
+            "equation": null,
+            "file": null
+          },
+          "content": "The manuscript states no rule for choosing between the actions when their payoffs are equal.",
+          "scope_checked": "Sections 1 to 3."
+        },
+        {
+          "id": "EVD-LOGIC-01-E",
+          "type": "literature",
+          "representation": "reviewer_observation",
+          "anchor_id": null,
+          "computation_id": null,
+          "source_record_id": "EXT-01",
+          "support_record_id": "EXT-01-SUP-01",
+          "source": "EXT-01",
+          "locator": {
+            "section": "3",
+            "page": null,
+            "paragraph": null,
+            "lines": null,
+            "exhibit": null,
+            "equation": null,
+            "file": null
+          },
+          "content": "When the payoffs from the two actions are equal, both actions are optimal.",
+          "scope_checked": null
+        }
+      ],
+      "confidence": {
+        "level": "high",
+        "would_change_my_mind": "A stated rule for equal payoffs, or a restriction that excludes θ = c."
+      },
+      "counterargument": {
+        "author_reply": "The equality case may be meant to lie outside the parameter domain.",
+        "search_scope": "Sections 1 to 3, read in full.",
+        "result": "survived",
+        "notes": "Section 1 restricts only c > 0, and Section 2 discusses θ = c explicitly."
+      },
+      "fix": {
+        "what": "State that the action is unique when θ ≠ c and that both actions are optimal when θ = c.",
+        "how": "Make the same change in the sentence that summarizes the comparative static. If you prefer to keep a single prediction, name the rule that selects an action when the payoffs are equal and explain why it is reasonable in this setting.",
+        "strategy": "correct_error",
+        "patch": {
+          "before": "The equilibrium action is unique for every parameter value.",
+          "after": "The equilibrium action is unique when θ ≠ c. When θ = c, both actions are optimal."
+        },
+        "effort": "minutes",
+        "publishability": "Removes a direct contradiction between the main result and the calculation behind it.",
+        "dependencies": [],
+        "requires_new_data": false,
+        "current_design_can_support_primary_fix": true,
+        "claim_narrowing_alternative": "The equilibrium action is unique for every parameter value at which the two payoffs differ.",
+        "resolved_when": "The proposition and the comparative-static sentence both say what happens when θ = c."
+      },
+      "verification": "passed"
+    },
+    {
+      "id": "WRT-01",
+      "title": "The proposition summary has a subject-verb agreement error",
+      "decision_role": "polish",
+      "repairability": "within_current_design",
+      "importance_rank": 2,
+      "report_channel": "writing",
+      "paper_position": {"source_id": "SRC-01", "anchor_id": "ANC-02", "ordinal": 2},
+      "evidence_boundary": "The error occurs only once.",
+      "minimum_repair": "Replace “characterize” with “characterizes.”",
+      "display_evidence_id": "EVD-WRT-01-A",
+      "related_evidence_ids": [],
+      "related_locations": ["Section 3 proposition summary"],
+      "candidate_ids": ["CND-002"],
+      "dimension": "writing mechanics",
+      "critique_basis": "reader_clarity",
+      "data_limitation": "not_data_related",
+      "claim_ids": [],
+      "reader_effect": "The sentence comes directly after the proposition, where readers look for its interpretation.",
+      "severity": "minor",
+      "essential": false,
+      "status": "open",
+      "support_state": "supported",
+      "issue": "A singular subject takes a plural verb in the proposition summary.",
+      "why_it_matters": "This sentence sums up the paper's main result, so readers are likely to notice the error.",
+      "evidence": [
+        {
+          "id": "EVD-WRT-01-A",
+          "type": "quote",
+          "representation": "verbatim",
+          "anchor_id": "ANC-02",
+          "computation_id": null,
+          "source_record_id": null,
+          "source": "sources/paper.md",
+          "locator": {
+            "section": "3",
+            "page": null,
+            "paragraph": "2",
+            "lines": null,
+            "exhibit": null,
+            "equation": null,
+            "file": "sources/paper.md"
+          },
+          "content": "The proposition characterize the model's comparative static.",
+          "scope_checked": null
+        }
+      ],
+      "confidence": {
+        "level": "high",
+        "would_change_my_mind": "Evidence that the intended grammatical subject is plural rather than the singular noun 'proposition'."
+      },
+      "counterargument": {
+        "author_reply": "The sentence may have been intended to refer to multiple results rather than one proposition.",
+        "search_scope": "The complete sentence, the surrounding paragraph, and the statement of Proposition 1.",
+        "result": "not_applicable",
+        "notes": "Objective source-verified subject-verb agreement correction; no substantive counterargument is applicable."
+      },
+      "fix": {
+        "what": "Replace “characterize” with “characterizes.”",
+        "how": "Replace “characterize” with “characterizes.”",
+        "strategy": "correct_error",
+        "patch": {
+          "before": "The proposition characterize the model's comparative static.",
+          "after": "The proposition characterizes the model's comparative static."
+        },
+        "effort": "minutes",
+        "publishability": "Removes an objective grammar error from the proposition summary.",
+        "dependencies": [],
+        "requires_new_data": false,
+        "current_design_can_support_primary_fix": true,
+        "claim_narrowing_alternative": null,
+        "resolved_when": "The proposition summary uses 'characterizes' with the singular subject and no duplicate occurrence remains."
+      },
+      "verification": "passed"
+    }
+  ]
+}

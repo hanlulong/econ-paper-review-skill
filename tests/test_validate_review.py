@@ -1055,6 +1055,47 @@ class ValidateReviewTests(unittest.TestCase):
         ):
             self.assertIn(required, synthesis)
 
+    def test_unknown_gate_name_fails_before_finalization(self) -> None:
+        def gate_errors(
+            names: list[str], *, finalized: bool = False, version: str = "0.4"
+        ) -> list[str]:
+            with tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp) / "review"
+                shutil.copytree(FIXTURE, target)
+                run_path = target / "run.json"
+                run = json.loads(run_path.read_text(encoding="utf-8"))
+                run["gates_loaded"] = names
+                run["schema_version"] = version
+                run_path.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
+                if finalized:
+                    refresh_finalization_receipt(target)
+                else:
+                    (target / "finalization.json").unlink()
+                return [
+                    error for error in MODULE.validate_review(target)
+                    if "gates_loaded" in error
+                ]
+
+        errors = gate_errors(["did", "no-such-gate"])
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("unknown gate: 'no-such-gate'", errors[0])
+        self.assertIn("synthetic-control", errors[0])
+        installed = sorted(path.stem for path in MODULE.GATES_DIR.glob("*.md"))
+        self.assertEqual(
+            installed,
+            ["did", "iv", "lp-svar", "rct", "rdd", "shift-share", "synthetic-control"],
+        )
+        self.assertEqual(gate_errors(installed), [])
+        self.assertEqual(
+            gate_errors(["iv.md", "gates/rdd.md", "references/gates/did.md"]), []
+        )
+        self.assertEqual(gate_errors(["DID", "Shift_Share", "gates/LP-SVAR.md"]), [])
+        self.assertEqual(gate_errors([]), [])
+        # Packages in an older format never had a receipt to mark them finished.
+        self.assertEqual(gate_errors(["Difference-in-differences"], version="0.3"), [])
+        # A package that an earlier release finalized keeps validating.
+        self.assertEqual(gate_errors(["Difference-in-differences"], finalized=True), [])
+
     def test_valid_fixture_passes(self) -> None:
         self.assertEqual(MODULE.validate_review(FIXTURE), [])
 
@@ -1063,24 +1104,18 @@ class ValidateReviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "review"
             shutil.copytree(FIXTURE, target)
-            load = lambda name: json.loads((target / name).read_text(encoding="utf-8"))  # noqa: E731
-            legacy = MODULE.render_current_writing_report(
-                load("findings.json"), load("evidence/writing.json"), load("run.json"), legacy_comment_labels=True,
-            )
-            current = (target / "editing-comments.md").read_text(encoding="utf-8")
-            self.assertNotEqual(legacy, current)
-            self.assertIn("Editing comment 1", current)
-            self.assertNotIn("Editing comment 1", legacy)
-            self.assertIn("See Comment 1:", legacy)
-            (target / "editing-comments.md").write_text(legacy, encoding="utf-8")
+            path = target / "editing-comments.md"
+            current = path.read_text(encoding="utf-8")
+            self.assertIn("See editing comment 1.", current)
+            path.write_text(current.replace("See editing comment 1.", "See Comment 1: A title."), encoding="utf-8")
+            refresh_finalization_receipt(target)
+            message = "editing-comments.md is not synchronized with evidence/writing.json, findings.json, and run.json"
+            self.assertIn(message, MODULE.validate_review(target))
+            run = json.loads((target / "run.json").read_text(encoding="utf-8"))
+            del run["provenance"]["package_versions"]["econ-review"]
+            (target / "run.json").write_text(json.dumps(run), encoding="utf-8")
             refresh_finalization_receipt(target)
             self.assertEqual(MODULE.validate_review(target), [])
-            (target / "editing-comments.md").write_text(legacy.replace("Comment 1", "Comment 9", 1), encoding="utf-8")
-            refresh_finalization_receipt(target)
-            self.assertIn(
-                "editing-comments.md is not synchronized with evidence/writing.json, findings.json, and run.json",
-                MODULE.validate_review(target),
-            )
 
     def test_coarse_family_metadata_does_not_activate_a_branch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1872,6 +1907,78 @@ class ValidateReviewTests(unittest.TestCase):
             self.assertTrue(any(
                 "clean reader-map state main-result" in error for error in errors
             ))
+
+    def test_a_linked_finding_without_its_evidence_names_the_evidence_to_cite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            shutil.copytree(FIXTURE, target)
+            path = target / "evidence" / "claims.json"
+            claims = json.loads(path.read_text(encoding="utf-8"))
+            claims["reader_map"][0]["evidence_refs"] = [
+                {"kind": "anchor", "id": "ANC-01", "purpose": "direct_support"},
+            ]
+            path.write_text(json.dumps(claims, indent=2) + "\n", encoding="utf-8")
+            expected = (
+                "reader-map main-result finding links lack reciprocal passed evidence: LOGIC-01; "
+                "add EVD-LOGIC-01-A (purpose direct_support) to evidence_refs with kind finding_evidence"
+            )
+            self.assertIn(expected, MODULE.validate_review(target))
+            # Doing what the message says resolves it.
+            claims["reader_map"][0]["evidence_refs"].append(
+                {"kind": "finding_evidence", "id": "EVD-LOGIC-01-A", "purpose": "direct_support"}
+            )
+            path.write_text(json.dumps(claims, indent=2) + "\n", encoding="utf-8")
+            self.assertFalse(any("lack reciprocal" in error for error in MODULE.validate_review(target)))
+
+    def test_missing_finding_support_says_why_the_evidence_cannot_be_cited_here(self) -> None:
+        rows = {
+            "EVD-A": {"id": "EVD-A", "representation": "verbatim", "anchor_id": "ANC-02"},
+            "EVD-B": {"id": "EVD-B", "representation": "reviewer_observation", "anchor_id": "ANC-01"},
+            "EVD-C": {"id": "EVD-C", "representation": "checked_absence", "anchor_id": "ANC-01"},
+        }
+        context = {
+            "eligible_evidence_by_id": rows,
+            "eligible_evidence_owner": {"EVD-A": "F-A", "EVD-B": "F-B", "EVD-C": "F-C"},
+        }
+        errors = MODULE.missing_finding_support(
+            "term TERM-01", ["F-A", "F-B", "F-C", "F-D"], {"intro"}, context,
+            {"intro": {"ANC-01"}, "results": {"ANC-02"}},
+        )
+        for error, expected in zip(errors, (
+            "F-A; its evidence lies in coverage unit results and not in this row's",
+            "F-B; none of its evidence quotes or compares text of the paper",
+            "F-C; add EVD-C (purpose checked_absence) to evidence_refs",
+            "F-D; it is not an active finding with passed verification",
+        ), strict=True):
+            self.assertIn(expected, error)
+
+    def test_a_wrong_sweep_count_gives_the_expected_number(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            shutil.copytree(FIXTURE, target)
+            path = target / "evidence" / "coverage.json"
+            coverage = json.loads(path.read_text(encoding="utf-8"))
+            coverage["second_sweep"]["rejected_candidate_count"] = 3
+            path.write_text(json.dumps(coverage, indent=2) + "\n", encoding="utf-8")
+            self.assertTrue(any(
+                "second_sweep.rejected_candidate_count differs from the candidate ledger: it is 3, and the "
+                "saturation passes (PASS-04) raised 0 refuted candidates" in error
+                for error in MODULE.validate_review(target)
+            ))
+
+    def test_a_schema_error_never_prints_the_whole_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            shutil.copytree(FIXTURE, target)
+            path = target / "evidence" / "writing.json"
+            writing = json.loads(path.read_text(encoding="utf-8"))
+            writing["reference_audit"] = {}
+            path.write_text(json.dumps(writing, indent=2) + "\n", encoding="utf-8")
+            errors = MODULE.validate_review(target)
+            self.assertIn(
+                "schema violation at evidence/writing.json: must not contain 'reference_audit'", errors
+            )
+            self.assertLess(max(map(len, errors)), 1000)
 
     def test_legacy_claims_v01_remains_validator_compatible(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -3672,6 +3779,54 @@ class ValidateReviewTests(unittest.TestCase):
             errors = MODULE.validate_review(target)
             self.assertTrue(any("table-cell evidence for LOGIC-01 is not mapped back" in error for error in errors))
 
+    def test_table_evidence_may_name_a_column_or_panel(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            shutil.copytree(FIXTURE, target)
+            add_synthetic_table(target, finding_ids=["LOGIC-01"])
+            ledger_path = target / "findings.json"
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+            evidence = ledger["findings"][0]["evidence"][0]
+            evidence["type"] = "table_cell"
+            for exhibit, known in (
+                ("Table 1", True), ("Table 1, column 2", True), ("Table 1, Panel A", True), ("Table 1. Cases", True),
+                ("Table 10", False), ("Appendix Table 1: Synthetic boundary cases", False),
+            ):
+                with self.subTest(exhibit=exhibit):
+                    evidence["locator"]["exhibit"] = exhibit
+                    ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+                    errors = [error for error in MODULE.validate_review(target) if "table-cell evidence" in error]
+                    self.assertEqual(errors, [] if known else [
+                        f"table-cell evidence for LOGIC-01 has no matching table-audit row: {exhibit} "
+                        "(rows in the table audit: Table 1: Synthetic boundary cases)"
+                    ])
+            # Version 0.3.3 ignored the word "Appendix", so its packages still may differ in it.
+            run_path = target / "run.json"
+            run = json.loads(run_path.read_text(encoding="utf-8"))
+            run["provenance"]["package_versions"].pop("econ-review")
+            run_path.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
+            self.assertFalse(any("table-cell evidence" in error for error in MODULE.validate_review(target)))
+
+    def test_exhibit_labels_match_by_number_panel_and_appendix(self) -> None:
+        def found(kind: str, label: str, *labels: str) -> list[str]:
+            rows = [{"label": item} for item in labels]
+            return [row["label"] for row in MODULE.matching_exhibit_rows(kind, label, rows, current=True)]
+
+        for label in ("Fig. 1", "Figure 1(b)", "Figure 1, panel B", "Figure 1: Leads", "figure 1"):
+            for row in ("Figure 1: Leads", "Figure 1. Leads", "Fig. 1"):
+                with self.subTest(label=label, row=row):
+                    self.assertEqual(found("figure", label, row, "Figure 11: Lags"), [row])
+        panels = ("Figure 1a", "Figure 1b", "Figure 2")
+        self.assertEqual(found("figure", "Figure 1(b)", "Figure 1", *panels), ["Figure 1b"])
+        self.assertEqual(found("figure", "Figure 1", *panels), ["Figure 1a", "Figure 1b"])
+        self.assertEqual(found("figure", "Figure 1(c)", *panels), [])
+        tables = ("Table 1: Means", "Appendix Table 1: Means", "Table A1: Balance")
+        self.assertEqual(found("table", "Table 1, column 2", *tables), [tables[0]])
+        self.assertEqual(found("table", "Online Appendix Table 1", *tables), [tables[1]])
+        self.assertEqual(found("table", "Appendix Table A.1", *tables), [tables[2]])
+        self.assertEqual(found("table", "Summary statistics", "Summary statistics", *tables), ["Summary statistics"])
+        self.assertEqual(found("figure", "Event study", "Event study: leads"), ["Event study: leads"])
+
     def test_detailed_comment_boilerplate_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "review"
@@ -3702,6 +3857,80 @@ class ValidateReviewTests(unittest.TestCase):
                 any("uses prohibited boilerplate: canonical record" in error for error in errors),
                 errors,
             )
+
+    def comment_errors(self, change=lambda row: None) -> list[str]:
+        """Generate the fixture's first comment after a change, then validate it."""
+        from generate_reports import detail_block
+
+        ledger = json.loads((FIXTURE / "findings.json").read_text(encoding="utf-8"))
+        row = ledger["findings"][0]
+        change(row)
+        errors: list[str] = []
+        MODULE.validate_comment_section_v3(
+            "## Detailed Comments (1)\n\n" + detail_block(1, row) + "\n",
+            "report.md", "Detailed Comments", [row], errors,
+        )
+        return errors
+
+    def test_ordinary_prose_is_not_boilerplate(self) -> None:
+        for sentence in (
+            "The rule changed after the schedule was written, and the paper does not say so.",
+            "Finding identical payoffs does not imply a unique action.",
+            "The coverage unit in the insurance data is the household.",
+            "In Table 2 the authors fail to reject equality of the two coefficients.",
+            "The abstract says “as written, the rule is unique”, which the proof contradicts.",
+            "The problem isolates one margin and ignores the other.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertEqual(self.comment_errors(lambda row: row.update(why_it_matters=sentence)), [])
+
+    def test_wording_errors_name_the_finding_the_field_and_the_words(self) -> None:
+        def fix_how(text: str):
+            return lambda row: row["fix"].update(how=text)
+
+        cases = (
+            (lambda row: row.update(reader_effect="As written, the claim is too strong."),
+             "(LOGIC-01) uses prohibited boilerplate: As written, (in reader_effect: "),
+            (fix_how("See finding ID 7 for the steps."), "finding ID (in fix.how: "),
+            (fix_how("Inspect coverage unit COV-04 again."), "coverage unit (in fix.how: "),
+            (lambda row: row.update(evidence_boundary="Here the authors fail to define the domain."),
+             "the authors fail to (in evidence_boundary: "),
+            (lambda row: row.update(why_it_matters="The issue is identification at the tie."),
+             "begins Concern with meta-scaffolding: the issue is (in why_it_matters)"),
+            (lambda row: row.update(minimum_repair="I suggest a tie rule."),
+             "begins Suggestions with meta-scaffolding: i suggest (in minimum_repair)"),
+        )
+        for change, expected in cases:
+            with self.subTest(expected=expected):
+                errors = self.comment_errors(change)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn(expected, errors[0])
+
+    def test_generated_evidence_is_accepted_in_every_form(self) -> None:
+        def show(**values):
+            def change(row: dict) -> None:
+                row["evidence"].append({**row["evidence"][0], "id": "EVD-LOGIC-01-B", **values})
+                row["display_evidence_id"] = "EVD-LOGIC-01-B"
+            return change
+
+        note = {"type": "inference", "representation": "reviewer_observation"}
+        cases = {
+            "hyphenated compound": show(content="The labor-\nmarket equilibrium is unique."),
+            "hyphenated word": show(content="The choice is contem-\nporaneous and unique."),
+            "absence beside a quote": show(
+                type="absence_scope", representation="checked_absence", content=None,
+                scope_checked="Sections 1 to 3 and the proof.",
+            ),
+            "bold label": show(**note, content="**Table 3**: 0.12\n**Text**: 0.21"),
+            "quotation in a note": show(**note, content="The two passages differ.\n> unique for every value\nand a tie."),
+        }
+        for name, change in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.comment_errors(change), [])
+        self.assertEqual(self.comment_errors(lambda row: row.update(issue="The table says 0.12.\n### 2. The text says 0.21.")), [])
+        for line in ("## Result", "### 2. Next comment", "**Concern**: none"):
+            with self.subTest(line=line), self.assertRaisesRegex(ValueError, "LOGIC-01 evidence EVD-LOGIC-01-B"):
+                self.comment_errors(show(**note, content=f"The two passages differ.\n{line}"))
 
     def test_v3_problem_cannot_open_with_meta_scaffolding(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -3739,6 +3968,33 @@ class ValidateReviewTests(unittest.TestCase):
             "Test whether those response rates differ across arms using the randomized assignment."
         )
         self.assertIsNone(MODULE.near_duplicate_sentence_pair(feedback))
+        for parallel in (
+            "Report the first-stage F-statistic for the full sample in Table 2. "
+            "Report the first-stage F-statistic for the rural sample in Table 2.",
+            "Show the event-study coefficients for the treated states before 2008. "
+            "Show the event-study coefficients for the control states before 2008.",
+            "Re-estimate Table 2, column 3, with standard errors clustered by state. "
+            "Re-estimate Table 2, column 4, with standard errors clustered by industry.",
+            "Correct the axis label in Fig. 3 of the appendix. "
+            "Correct the axis label in Fig. 4 of the appendix.",
+        ):
+            with self.subTest(parallel=parallel):
+                self.assertIsNone(MODULE.near_duplicate_sentence_pair(parallel))
+
+    def test_generated_suggestions_never_fail_the_repetition_check(self) -> None:
+        from generate_reports import merge_repair
+
+        for what, how in (
+            ("Add a tie-breaking rule to Proposition 1 and its proof.",
+             "Add the same tie-breaking rule to Proposition 1 and its proof text."),
+            ("Add a tie-breaking rule to Proposition 1 and its proof.",
+             "Include a tie-breaking rule in Proposition 1 and its proof."),
+            ("Report the F-statistic for the full sample. Report the F-statistic for the full sample.",
+             "Report the F-statistic for the full sample and for each region."),
+        ):
+            with self.subTest(how=how):
+                self.assertIsNotNone(MODULE.near_duplicate_sentence_pair(f"{what} {how}"))
+                self.assertIsNone(MODULE.near_duplicate_sentence_pair(merge_repair(what, how)))
 
     def test_v3_status_must_be_last(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

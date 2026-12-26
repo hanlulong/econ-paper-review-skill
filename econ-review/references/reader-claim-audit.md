@@ -21,7 +21,7 @@ For the title, abstract, introduction, each substantive section, and conclusion,
 - the evidence or formal result that is supposed to make the takeaway convincing;
 - any question a reasonable reader must answer by searching elsewhere in the paper.
 
-Mark `clear` when the passage is understandable and supported. Do not manufacture a comment merely because a sentence could be written differently.
+Mark `clear_and_convincing` when the passage is understandable and supported, and `clear_but_provisional` when it is understandable but its support is not yet complete. Do not manufacture a comment merely because a sentence could be written differently.
 
 ## 2. Build the cross-section claim ledger
 
@@ -34,6 +34,8 @@ Trace every headline claim through the abstract, introduction, methods or model,
 - uncertainty and evidentiary threshold;
 - causal, descriptive, mechanism, welfare, policy, robustness, or contribution status;
 - qualifiers, maintained assumptions, and scope limitations.
+
+Split a compound claim at “and,” “but,” or “while,” and test each half against the exhibit it cites. “Employment differs across sectors, but wages do not” makes two claims, and either or both can be wrong.
 
 A later summary may be shorter, but it may not silently strengthen the claim, change the object, broaden the population, suppress a reversal, or drop a load-bearing qualifier. Merge repeated wording problems when one claim-level repair resolves them; keep distinct contradictions when they require different factual corrections.
 
@@ -53,7 +55,7 @@ Do not require definitions of universally standard notation when the local meani
 
 Record the manuscript coverage units checked for terminology and variables, including numbered equations and definition-bearing exhibit notes. Mark the inventory complete within the declared assessment boundary. An undefined, inconsistent, or overloaded load-bearing item cannot remain as an unmapped adverse state: link it to a verified finding. A remotely defined item needs a finding only when the search cost is material.
 
-Make this inventory auditable rather than retrospective. For every PDF source, reconcile the exact `ingestion.json.symbols` inventory and assign each candidate one disposition: mapped load-bearing term, standard unambiguous notation, prose noise, extraction artifact, or non-load-bearing notation. Retain the candidate's exact codepoints and all block-derived occurrence anchors. For structured Markdown or TeX, declare the candidate inventory produced by the source pass; if no dependable candidate pass can be completed, use a bounded manual scope with the reason instead of claiming completeness. Every mapped term records a precise first-use anchor and, when defined, at least one definition anchor. An undefined mapped term records a source-wide checked-absence anchor. Standard notation still records its first occurrence and a paper-specific reason; “standard” is not a catch-all for unexamined symbols.
+Make this inventory auditable rather than retrospective. For every PDF source, cover the `ingestion.json.symbols` inventory, except operators, accents and digits, and add a candidate for each economic term, abbreviation and multi-character variable name. Assign each candidate one disposition: mapped load-bearing term, standard unambiguous notation, prose noise, extraction artifact, or non-load-bearing notation. For an ingestion symbol, retain its exact codepoints and all block-derived occurrence anchors, no more and no fewer. For structured Markdown or TeX, declare the candidate inventory produced by the source pass; if no dependable candidate pass can be completed, use a bounded manual scope with the reason instead of claiming completeness. Every mapped term records a precise first-use anchor and, when defined, at least one definition anchor. An undefined mapped term records a source-wide checked-absence anchor. Standard notation still records its first occurrence and a paper-specific reason; “standard” is not a catch-all for unexamined symbols.
 
 The structured claim ledger uses the same typed evidence-reference vocabulary as the writing audit. `direct_support` resolves to a precise anchor, passed finding evidence, computation, or verified external support record; `checked_absence` resolves to a source-wide scope anchor or passed absence-scope evidence. A clean reader or term state cannot be certified by free text, an unrelated anchor, reviewer observation, or evidence attached to a dismissed, resolved, pending, failed, or bounded finding.
 

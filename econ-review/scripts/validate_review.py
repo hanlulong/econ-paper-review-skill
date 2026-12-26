@@ -8,6 +8,7 @@ import io
 import json
 import re
 import sys
+import traceback
 import unicodedata
 from collections import Counter
 from pathlib import Path
@@ -22,18 +23,35 @@ from safe_io import (  # noqa: E402
     strict_json_load,
     strict_json_loads,
 )
+from query_source import SourceQuery, location_key  # noqa: E402
+from skill_version import keeps_earlier_wording  # noqa: E402
 from trust_spine import pdf_sources, validate_trust_spine  # noqa: E402
 from generate_verification import render as render_verification  # noqa: E402
 from generate_coverage import render as render_coverage  # noqa: E402
 from generate_sources import render as render_sources  # noqa: E402
 from generate_reports import (  # noqa: E402
     contribution_comparison_lines,
+    displayed_passage,
+    markdown_cell,
     reader_facing_locator,
+    relevant_evidence,
     render_current_writing_report,
+    restates,
+    split_sentences,
     validate_current_venue_fit,
+    with_sections,
 )
-from round_reconciliation import validate_round_reconciliation  # noqa: E402
-from generate_fix_plan import comment_labels as plan_comment_labels  # noqa: E402
+from round_reconciliation import (  # noqa: E402
+    printed_writing_audit,
+    rejection_grounds,
+    set_aside_comments,
+    validate_round_reconciliation,
+)
+from generate_fix_plan import (  # noqa: E402
+    bucket as plan_bucket,
+    comment_labels as plan_comment_labels,
+)
+from source_text import drop_pdf_markers, matches_source_text, same_passage  # noqa: E402
 
 try:
     from jsonschema import Draft202012Validator, FormatChecker
@@ -69,6 +87,12 @@ EVIDENCE_TYPES = {
 }
 FINDING_ID = re.compile(r"^[A-Z][A-Z0-9_-]*-[0-9]{2,}$")
 ASSET_DIR = Path(__file__).resolve().parents[1] / "assets"
+GATES_DIR = Path(__file__).resolve().parents[1] / "references" / "gates"
+# How evidence may be recorded to support a row directly.  A reviewer's own
+# observation may not.
+DIRECT_REPRESENTATIONS = {
+    "verbatim", "normalized_transcription", "composite_comparison", "computed_result",
+}
 ALLOWED_RENDER_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 ASSESSMENT_BOUNDARY_HEADING = re.compile(
     r"^#{1,6}[ \t]+Assessment[ \t-]+Boundar(?:y|ies)\b.*$",
@@ -519,6 +543,102 @@ def normalized_exhibit_label(kind: str, label: Any) -> str:
     return value
 
 
+_EXHIBIT_LABEL = {
+    kind: re.compile(
+        r"^(?P<appendix>(?:(?:online|web|internet)\s+)?(?:appendix|supplement(?:ary|al)?)\s+)?"
+        rf"(?:{names})(?:\.?\s+|\.|(?=\d))"
+        r"(?P<number>[a-z]{0,3}[.-]?\d+(?:[.-]\d+)*|[ivxlc]+\b|[a-z]\b)"
+        r"(?P<part>\.?[a-z]\b|\s*\([a-z]\)|,?\s+panel\s+[a-z0-9]+\b)?"
+    )
+    for kind, names in (("table", "table|tab"), ("figure", "figure|fig"))
+}
+
+
+def exhibit_identity(kind: str, label: Any) -> tuple[bool, str, str] | None:
+    """Read "Appendix Table 2, Panel B" as (in the appendix, "2", "b")."""
+    if not isinstance(label, str):
+        return None
+    match = _EXHIBIT_LABEL[kind].match(" ".join(label.translate(_QUOTE_FOLD).casefold().split()))
+    if not match:
+        return None
+    number = re.sub(r"^([a-z]+)[.-]", r"\1", match["number"])
+    part = re.sub(r"panel|\W", "", match["part"] or "")
+    # "Table A1" and "Appendix Table A1" are the same table; "Table 1" and
+    # "Appendix Table 1" are two.
+    return bool(match["appendix"]) and number[0].isdigit(), number, part
+
+
+def matching_exhibit_rows(
+    kind: str, label: Any, rows: list[dict[str, Any]], *, current: bool,
+) -> list[dict[str, Any]]:
+    """Return the audit rows of the exhibit that an evidence locator names.
+
+    "Table 3, column 2" finds "Table 3: Main results", and "Figure 1(b)" finds
+    "Figure 1b" before "Figure 1". Labels without a number, and packages that
+    another skill version finalized, are compared as text.
+    """
+    target = normalized_exhibit_label(kind, label)
+    by_text = [
+        row for row in rows
+        if normalized_exhibit_label(kind, row.get("label")) == target
+        or (kind == "figure" and normalized_exhibit_label(kind, row.get("label")).startswith(target + ":"))
+    ]
+    identity = exhibit_identity(kind, label)
+    if identity is None or (by_text and not current):
+        return by_text
+    named = [
+        (row, found[2]) for row in rows
+        if (found := exhibit_identity(kind, row.get("label"))) and found[:2] == identity[:2]
+    ]
+    exact = [row for row, _ in named if normalized_exhibit_label(kind, row.get("label")) == target]
+    if exact or not identity[2]:
+        return exact or [row for row, _ in named]
+    return [row for row, part in named if part == identity[2]] or [row for row, part in named if not part]
+
+
+def exhibit_evidence_error(
+    kind: str, finding_id: Any, label: Any, rows: list[dict[str, Any]], *, current: bool,
+) -> str | None:
+    """Say what is wrong when figure or table evidence has no audit row that names it."""
+    evidence = "table-cell" if kind == "table" else kind
+    matches = matching_exhibit_rows(kind, label, rows, current=current)
+    if not matches:
+        known = "; ".join(str(row.get("label")) for row in rows) or "none"
+        return (
+            f"{evidence} evidence for {finding_id} has no matching {kind}-audit row: {label} "
+            f"(rows in the {kind} audit: {known})"
+        )
+    if not any(finding_id in row.get("finding_ids", []) for row in matches):
+        return (
+            f"{evidence} evidence for {finding_id} is not mapped back from {kind} audit: {label} "
+            f"(add {finding_id} to finding_ids of {matches[0].get('label')!r})"
+        )
+    return None
+
+
+def schema_error_text(error: Any) -> str:
+    """Say what a schema error means without printing the whole value it is about."""
+    if error.validator == "not" and list(error.validator_value) == ["required"]:
+        return "must not contain " + ", ".join(map(repr, error.validator_value["required"]))
+    shown = repr(error.instance)
+    if len(shown) <= 200 or shown not in error.message:
+        return error.message
+    kind = {"dict": "this object", "list": "this list"}.get(type(error.instance).__name__)
+    text = error.message.replace(shown, kind or shown[:120] + "...")
+    # Of several allowed forms, report on the one whose fixed values, such as
+    # the schema version, all match.
+    forms: dict[Any, list[Any]] = {}
+    for inner in error.context or []:
+        forms.setdefault(inner.schema_path[0], []).append(inner)
+    if forms:
+        nearest = min(forms.values(), key=lambda rows: (sum(row.validator == "const" for row in rows), len(rows)))
+        text += ", because of " + "; ".join(
+            f"{'.'.join(map(str, inner.absolute_path)) or 'the whole'}: {schema_error_text(inner)}"
+            for inner in nearest[:3]
+        )
+    return text
+
+
 def validate_schema(instance: Any, schema_name: str, label: str, errors: list[str]) -> None:
     if Draft202012Validator is None:
         errors.append("jsonschema is required to validate econ-review artifacts")
@@ -530,7 +650,7 @@ def validate_schema(instance: Any, schema_name: str, label: str, errors: list[st
     for error in sorted(validator.iter_errors(instance), key=lambda item: list(item.absolute_path)):
         path = ".".join(str(part) for part in error.absolute_path)
         location = f"{label}.{path}" if path else label
-        errors.append(f"schema violation at {location}: {error.message}")
+        errors.append(f"schema violation at {location}: {schema_error_text(error)}")
 
 
 def load_json(path: Path, errors: list[str]) -> Any:
@@ -1025,6 +1145,7 @@ def validate_source_inventory_closure(
         "pdf_figure": "figure",
         "pdf_equation": "equation",
     }
+    rows_by_unknown_unit: dict[str, list[str]] = {}
     for key, row in inventory_by_key.items():
         canonical = expected.get(key)
         if not isinstance(canonical, dict):
@@ -1043,8 +1164,19 @@ def validate_source_inventory_closure(
             errors.append(
                 f"PDF object {object_id} cannot use excluded; adjudicate it as covered, duplicate, false_positive, or bounded"
             )
-        if canonical.get("ingestion_status") == "bounded" and state != "bounded":
+        # A page or block without usable text stays bounded. A table, figure or
+        # equation is bounded in the ingestion only because a program could not
+        # read it; the reviewer who reads it on the page image can settle it.
+        extractor_bounded = canonical.get("ingestion_status") == "bounded"
+        if extractor_bounded and state != "bounded" and object_type not in required_unit_type:
             errors.append(f"bounded ingestion object {object_id} must remain bounded")
+        if (
+            extractor_bounded and state == "covered" and object_type == "pdf_equation"
+            and not str(row.get("reason") or "").strip()
+        ):
+            errors.append(
+                f"covered {object_id} requires a reason that says what the equation reads on the page image"
+            )
         if canonical.get("parser_uncertain") is True and state != "bounded":
             errors.append(
                 f"parser-uncertain source object {object_id} must be bounded"
@@ -1058,9 +1190,7 @@ def validate_source_inventory_closure(
         for unit_id in coverage_ids:
             unit = unit_by_id.get(unit_id)
             if not isinstance(unit, dict):
-                errors.append(
-                    f"source inventory {row.get('id')} references unknown coverage unit {unit_id}"
-                )
+                rows_by_unknown_unit.setdefault(str(unit_id), []).append(str(row.get("id")))
                 continue
             linked_units.append(unit)
             if unit.get("source_id") != source_id:
@@ -1087,7 +1217,7 @@ def validate_source_inventory_closure(
                 errors.append(
                     f"source inventory {row.get('id')} cannot use whole-source scope anchor {anchor_id}"
                 )
-            if anchor_id not in permitted_anchors:
+            if anchor_id not in permitted_anchors and len(linked_units) == len(coverage_ids):
                 errors.append(
                     f"source inventory {row.get('id')} anchor {anchor_id} is outside its coverage units"
                 )
@@ -1130,6 +1260,25 @@ def validate_source_inventory_closure(
                     errors.append(
                         f"source inventory {row.get('id')} omits audit {audit_id} coverage unit"
                     )
+                # A figure audit has no render_status; its visual_status says
+                # whether the figure could be read.
+                inspected = (
+                    audit.get("render_status") == "inspected" if object_type == "pdf_table"
+                    else audit.get("visual_status") in {"clear", "issue"}
+                )
+                if extractor_bounded and (
+                    not inspected
+                    or not any(
+                        asset.get("source_object_id") == object_id
+                        and isinstance(asset.get("visible_identity"), dict)
+                        and asset["visible_identity"].get("status") == "matched"
+                        for asset in audit.get("rendered_assets", []) if isinstance(asset, dict)
+                    )
+                ):
+                    errors.append(
+                        f"{object_id} was not read by the extractor; it is covered only when audit {audit_id} "
+                        "inspected its crop and matched it to the exhibit, otherwise keep it bounded"
+                    )
         elif audit_id is not None:
             errors.append(
                 f"source inventory {row.get('id')} may not attach a rendered-audit record"
@@ -1148,6 +1297,14 @@ def validate_source_inventory_closure(
                     f"source inventory {row.get('id')} may not form a duplicate chain"
                 )
 
+    for unit_id, row_ids in rows_by_unknown_unit.items():
+        shown = ", ".join(row_ids[:3]) + (", ..." if len(row_ids) > 3 else "")
+        errors.append(
+            f"source inventory references unknown coverage unit {unit_id} in "
+            f"{len(row_ids)} row{'s' if len(row_ids) != 1 else ''} ({shown}); known units: "
+            + (", ".join(sorted(unit_by_id)) or "none")
+        )
+
     # Reverse closure: a rendered audit may not point outside the authenticated
     # ingestion or exist without the inventory row pointing back to it.
     for audit_id, (object_type, audit, object_ids) in audit_by_id.items():
@@ -1159,6 +1316,12 @@ def validate_source_inventory_closure(
                 errors.append(
                     f"rendered audit {audit_id} references noncanonical PDF object {object_id}"
                 )
+            elif (
+                isinstance(row, dict) and row.get("state") == "bounded"
+                and isinstance(audit.get("assessment_boundary"), dict)
+            ):
+                # The audit looked at the crop and says what it could not settle.
+                continue
             elif (
                 not isinstance(row, dict)
                 or row.get("state") != "covered"
@@ -1175,6 +1338,7 @@ def validate_candidate_discovery(
     coverage: dict[str, Any],
     active_findings: list[dict[str, Any]],
     errors: list[str],
+    set_aside_ids: frozenset[str] = frozenset(),
 ) -> None:
     """Validate discovery recall, candidate closure, and the saturation stop rule."""
 
@@ -1349,7 +1513,14 @@ def validate_candidate_discovery(
             )
         disposition = row.get("disposition")
         finding_id = row.get("finding_id")
-        if disposition in retained_dispositions:
+        if disposition == "user_excluded":
+            if finding_id not in set_aside_ids:
+                errors.append(
+                    f"candidate {candidate_id} is user_excluded, but the author did not set aside {finding_id}"
+                )
+        elif disposition in retained_dispositions and not (
+            disposition == "merged" and finding_id in set_aside_ids
+        ):
             if finding_id not in active_finding_ids:
                 errors.append(
                     f"retained candidate {candidate_id} maps to unknown or inactive finding {finding_id}"
@@ -1396,6 +1567,7 @@ def validate_candidate_discovery(
     retained_candidate_ids = {
         str(row.get("id")) for row in candidate_rows
         if row.get("disposition") in retained_dispositions
+        and row.get("finding_id") not in set_aside_ids
         and isinstance(row.get("id"), str)
     }
     omitted_retained = sorted(retained_candidate_ids - declared_candidate_ids)
@@ -1479,21 +1651,15 @@ def validate_candidate_discovery(
     sweep_candidates = [
         row for row in candidate_rows if row.get("pass_id") in sweep_pass_ids
     ]
-    rejected_count = sum(row.get("disposition") == "refuted" for row in sweep_candidates)
-    bounded_count = sum(row.get("disposition") == "bounded" for row in sweep_candidates)
-    merged_count = sum(row.get("disposition") == "merged" for row in sweep_candidates)
-    if sweep.get("rejected_candidate_count") != rejected_count:
-        errors.append(
-            "second_sweep.rejected_candidate_count differs from the candidate ledger"
-        )
-    if sweep.get("bounded_candidate_count") != bounded_count:
-        errors.append(
-            "second_sweep.bounded_candidate_count differs from the candidate ledger"
-        )
-    if sweep.get("merged_candidate_count") != merged_count:
-        errors.append(
-            "second_sweep.merged_candidate_count differs from the candidate ledger"
-        )
+    for name, disposition in (("rejected", "refuted"), ("bounded", "bounded"), ("merged", "merged")):
+        recorded = sweep.get(f"{name}_candidate_count")
+        expected = sum(row.get("disposition") == disposition for row in sweep_candidates)
+        if recorded != expected:
+            errors.append(
+                f"second_sweep.{name}_candidate_count differs from the candidate ledger: it is {recorded}, "
+                f"and the saturation passes ({', '.join(sorted(map(str, sweep_pass_ids))) or 'none'}) raised "
+                f"{expected} {disposition} candidates; candidates of other passes do not count"
+            )
     final_round = rounds[-1]
     if final_round.get("new_finding_ids"):
         errors.append(
@@ -1762,6 +1928,22 @@ def validate_evidence(evidence: Any, label: str, errors: list[str]) -> None:
             errors.append(f"{item_label} requires non-empty content")
 
 
+def states_what_the_text_leaves_open(item: dict[str, Any]) -> bool:
+    """Say whether a finding records why the manuscript cannot settle the point."""
+
+    boundary = item.get("evidence_boundary")
+    if isinstance(boundary, str) and boundary.strip():
+        return True
+    evidence = item.get("evidence")
+    return any(
+        isinstance(row, dict)
+        and row.get("type") == "absence_scope"
+        and isinstance(row.get("scope_checked"), str)
+        and bool(row["scope_checked"].strip())
+        for row in (evidence if isinstance(evidence, list) else [])
+    )
+
+
 def validate_finding(item: Any, index: int, errors: list[str]) -> str | None:
     label = f"findings[{index}]"
     if not isinstance(item, dict):
@@ -1864,6 +2046,124 @@ def validate_finding(item: Any, index: int, errors: list[str]) -> str | None:
     return finding_id
 
 
+def validate_absence_probes(
+    review_dir: Path, active: list[dict[str, Any]], errors: list[str],
+) -> None:
+    """Rerun the search behind each finding that says the paper leaves something out.
+
+    A term that turns up is not a failure. A place that mentions it and that the
+    reviewer has not explained is, because it may hold the "missing" passage.
+    """
+    # Schema errors are reported elsewhere; malformed fields must not stop this check.
+    def items(value: Any) -> list[Any]:
+        return value if isinstance(value, list) else []
+
+    source_query: SourceQuery | None = None
+    for finding in active:
+        rows = [
+            evidence for evidence in items(finding.get("evidence"))
+            if isinstance(evidence, dict)
+            and (
+                evidence.get("type") == "absence_scope"
+                or evidence.get("representation") == "checked_absence"
+            )
+        ]
+        probe = finding.get("absence_probe")
+        if not rows and probe is None:
+            continue
+        finding_id = finding.get("id")
+        if any(len(str(row.get("scope_checked") or "").split()) < 2 for row in rows):
+            errors.append(
+                f"finding {finding_id} says the paper leaves something out; scope_checked must name "
+                "the sections, notes, exhibits, and appendix parts read"
+            )
+        if any(not str(row.get("content") or "").strip() for row in rows):
+            errors.append(
+                f"finding {finding_id} says the paper leaves something out; content must say what, in one "
+                "plain sentence, because the report prints it"
+            )
+        if not isinstance(probe, dict) or not (probe.get("terms") or probe.get("image_checks")):
+            errors.append(
+                f"finding {finding_id} says the paper leaves something out but records no search. Run "
+                "`query_source.py REVIEW_DIR absence TERM TERM ...` with a synonym or notation variant, "
+                "then add absence_probe with the terms and a reason for the places listed. For an "
+                "exhibit that exists only as an image, add absence_probe.image_checks instead"
+            )
+            continue
+        terms = [
+            term for term in items(probe.get("terms")) if isinstance(term, str) and term.strip()
+        ]
+        if not terms:
+            continue
+        try:
+            source_query = source_query or SourceQuery(review_dir)
+            groups, _unsearched = source_query.absence_hits(terms)
+        except (OSError, UnicodeError, ValueError) as exc:
+            errors.append(f"finding {finding_id} absence search could not run: {exc}")
+            continue
+        explained = {
+            location_key(location)
+            for entry in items(probe.get("explained")) if isinstance(entry, dict)
+            for location in items(entry.get("locations")) if isinstance(location, str)
+        }
+        open_groups = [
+            group for group in groups if location_key(group["location"]) not in explained
+        ]
+        if open_groups:
+            shown = "; ".join(
+                f"{group['location']} ({', '.join(group['terms'])}): "
+                + " / ".join(f"“{example}”" for example in group["examples"])
+                for group in open_groups[:6]
+            )
+            more = f"; and {len(open_groups) - 6} more" if len(open_groups) > 6 else ""
+            errors.append(
+                f"finding {finding_id} says the paper leaves something out, but its search terms appear "
+                f"in {len(open_groups)} place(s) it does not explain: {shown}{more}. Read them. If one "
+                "answers the point, drop or narrow the finding; otherwise add the locations and one "
+                "reason to absence_probe.explained"
+            )
+
+
+def validate_checked_citations_are_reported(external: Any, errors: list[str]) -> None:
+    """Stop a checked citation from ending in the ledger without the author hearing of it.
+
+    A cited work that was read, and that does not simply support the sentence
+    citing it, needs a comment. A work that could not be read is marked
+    unresolved, and the report then names it.
+    """
+    audit = external.get("frontier_audit") if isinstance(external, dict) else None
+    if not isinstance(audit, dict) or external.get("schema_version") != "0.4":
+        return
+
+    def rows(value: Any) -> list[dict[str, Any]]:
+        return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+    screenings = rows(audit.get("candidate_screening"))
+    for claim in rows(audit.get("claim_assessments")):
+        if (
+            claim.get("claim_type") not in {"attribution", "citation_support"}
+            or claim.get("assessment") not in {"bounded", "supported_if_narrowed"}
+            or claim.get("finding_ids")
+        ):
+            continue
+        about_claim = [
+            row for row in screenings
+            if isinstance(row.get("claim_ids"), list) and claim.get("id") in row["claim_ids"]
+        ]
+        if any(
+            "unresolved" in (row.get("materiality"), row.get("disposition")) for row in about_claim
+        ):
+            continue
+        if any(row.get("screening_scope") in {"abstract", "full_text"} for row in about_claim):
+            errors.append(
+                f"literature claim {claim.get('id')} checks a citation that the source does not "
+                "simply support, but no comment tells the author. Add at least a minor comment that "
+                "says only what was checked and link it in finding_ids. If the source could not be "
+                "read far enough to tell, mark its candidate screening unresolved instead, and the "
+                "report will name it"
+            )
+
+
 def check_required_sections(
     text: str,
     file_label: str,
@@ -1891,8 +2191,10 @@ def validate_literature_report_section(
 
     Canonical evidence remains claim-specific, while the deterministic report
     projection groups versions of the same intellectual work.  The section is
-    therefore present exactly when that projection has at least one supported,
-    material comparison; a decorative or manually invented section fails.
+    therefore required when that projection has at least one supported, material
+    comparison. It may also hold only a contradicting study or the works that
+    could not be read; reports written before 0.4.0 left those out, so their
+    absence is not an error. A decorative or manually invented section fails.
     """
 
     if LEGACY_LITERATURE_REPORT_HEADING.search(report):
@@ -1902,7 +2204,7 @@ def validate_literature_report_section(
         )
 
     try:
-        expected = bool(contribution_comparison_lines(external_sources))
+        required = bool(contribution_comparison_lines(external_sources, material_only=True))
     except (TypeError, ValueError) as exc:
         errors.append(f"cannot project the author-facing literature comparison: {exc}")
         return
@@ -1912,13 +2214,20 @@ def validate_literature_report_section(
         report,
         re.MULTILINE,
     ))
-    if not expected:
-        if heading_matches:
+    if not required:
+        if not heading_matches:
+            return
+        try:
+            permitted = bool(contribution_comparison_lines(external_sources))
+        except (TypeError, ValueError) as exc:
+            errors.append(f"cannot project the author-facing literature comparison: {exc}")
+            return
+        if not permitted:
             errors.append(
                 f"report.md must omit '{LITERATURE_REPORT_HEADING}' when no supported "
                 "material literature comparison can be projected"
             )
-        return
+            return
 
     if len(heading_matches) != 1:
         errors.append(
@@ -2021,64 +2330,101 @@ _SUGGESTION_SCAFFOLD_OPENINGS = (
     "a possible fix is",
     "a proportionate repair is",
 )
-_CONTENT_WORD_STOPLIST = frozenset({
-    "a", "an", "and", "are", "as", "at", "be", "because", "by", "for", "from",
-    "has", "have", "in", "is", "it", "its", "of", "on", "or", "that", "the",
-    "their", "this", "to", "was", "were", "which", "with",
-})
+# What must follow a banned phrase, where the bare words are ordinary prose:
+# "finding identical payoffs", "the coverage unit is the household", "the
+# authors fail to reject equality".
+_PHRASE_ENDINGS = {
+    "finding ID": r"s?\b",
+    "coverage unit": r"s?\s+(?-i:ID\b|[A-Z]{2,}-?[0-9])",
+    "the authors fail to": r"(?!\s+reject)",
+}
+_CONCERN_FIELDS = ("why_it_matters", "reader_effect", "evidence_boundary")
+_SUGGESTION_FIELDS = ("minimum_repair", "fix.what", "fix.how")
 
 
-def prose_sentences(value: str) -> list[str]:
-    """Return substantive prose sentences for conservative duplicate checks."""
-    return [
-        sentence.strip()
-        for sentence in re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", value.strip()))
-        if sentence.strip()
-    ]
+def banned_phrases(text: str, phrases: tuple[str, ...]) -> list[tuple[str, re.Match[str]]]:
+    """Find banned phrases that start at a word, so "was written," is not "As written,".
+
+    Quoted text is the manuscript's own wording, or a replacement for it.
+    """
+    text = re.sub(r"“[^”]*”|\"[^\"]*\"", lambda quoted: " " * len(quoted.group()), text)
+    found = []
+    for phrase in phrases:
+        ending = _PHRASE_ENDINGS.get(phrase, "")
+        if match := re.search(rf"(?<!\w){re.escape(phrase)}{ending}", text, re.IGNORECASE):
+            found.append((phrase, match))
+    return found
 
 
-def content_words(value: str) -> set[str]:
-    words = re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", value.lower())
-    return {word for word in words if word not in _CONTENT_WORD_STOPLIST}
+def words_around(match: re.Match[str]) -> str:
+    """Quote a match with the words next to it."""
+    text = match.string
+    start = text.rfind(" ", 0, max(0, match.start() - 30)) + 1
+    end = text.find(" ", match.end() + 30)
+    return repr(" ".join(text[start:end if end >= 0 else None].split()))
+
+
+def ledger_field(finding: dict[str, Any], fields: tuple[str, ...], pattern: re.Pattern[str]) -> str:
+    """Name the findings.json field that holds the text, as "in fix.how"."""
+    fix = finding.get("fix") if isinstance(finding.get("fix"), dict) else {}
+    for field in fields:
+        value = fix.get(field[4:]) if field.startswith("fix.") else finding.get(field)
+        if isinstance(value, str) and pattern.search(" ".join(value.split())):
+            return f"in {field}"
+    return ""
 
 
 def near_duplicate_sentence_pair(value: str) -> tuple[int, int] | None:
-    """Find only high-overlap sentence pairs, avoiding topic-overlap false positives."""
-    sentences = prose_sentences(value)
-    for left_index, left in enumerate(sentences):
-        left_words = re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", left.lower())
-        if len(left_words) < 6:
-            continue
-        left_content = content_words(left)
-        if len(left_content) < 4:
-            continue
-        for right_index in range(left_index + 1, len(sentences)):
-            right = sentences[right_index]
-            right_words = re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", right.lower())
-            if len(right_words) < 6:
-                continue
-            right_content = content_words(right)
-            if len(right_content) < 4:
-                continue
-            shared = left_content & right_content
-            union = left_content | right_content
-            containment = len(shared) / min(len(left_content), len(right_content))
-            jaccard = len(shared) / len(union)
-            if len(shared) >= 4 and containment >= 0.8 and jaccard >= 0.5:
+    """Find two sentences of which one restates the other.
+
+    The generator merges repair text by the same rule, so its own output never
+    fails here, and parallel requests for two samples or tables stay distinct.
+    """
+    sentences = split_sentences(value)
+    for right_index, right in enumerate(sentences):
+        for left_index, left in enumerate(sentences[:right_index]):
+            if restates(right, left) or restates(left, right):
                 return left_index + 1, right_index + 1
     return None
 
 
 def normalize_quote(value: str) -> str:
-    value = unicodedata.normalize("NFKC", value).translate(_QUOTE_FOLD)
+    value = unicodedata.normalize("NFKC", drop_pdf_markers(value)).translate(_QUOTE_FOLD)
     return " ".join(value.lower().split())
 
 
 def normalize_source_transcription(value: str) -> str:
     """Normalize source prose without compatibility-folding mathematical glyphs."""
 
-    value = unicodedata.normalize("NFC", value).translate(_QUOTE_FOLD)
+    value = unicodedata.normalize("NFC", drop_pdf_markers(value)).translate(_QUOTE_FOLD)
     return " ".join(value.split())
+
+
+def same_transcription(content: str, canonical: str) -> bool:
+    """Whether a transcription agrees with its source text."""
+
+    content = content.removeprefix("[Rendered transcription]").lstrip()
+    return normalize_source_transcription(content) == normalize_source_transcription(
+        canonical
+    ) or same_passage(content, canonical)
+
+
+def term_occurs(term: str, content: str) -> bool:
+    """Whether a term or symbol occurs in a passage of the source.
+
+    A term may start a sentence or be split at the end of a line. Symbols and
+    abbreviations keep their case.
+    """
+    wanted = normalize_source_transcription(term)
+    plain = drop_pdf_markers(content)
+    split_word = r"(?<=[^\W\d_])([-\u00ad\u2010])[ \t]*\n\s*(?=[^\W\d_])"
+    readings = [
+        normalize_source_transcription(text)
+        for text in (plain, re.sub(split_word, r"\1", plain), re.sub(split_word, "", plain))
+    ]
+    if re.search(r"[^\W\d_]{4}", wanted):
+        wanted, readings = wanted.casefold(), [text.casefold() for text in readings]
+    return bool(wanted) and any(wanted in text for text in readings)
 
 
 def load_source_binding_context(
@@ -2183,6 +2529,56 @@ def load_source_binding_context(
         "computation_ids": computation_ids,
         "external_support_ids": external_support_ids,
     }
+
+
+def missing_finding_support(
+    label: str,
+    finding_ids: list[str],
+    coverage_unit_ids: set[str],
+    context: dict[str, Any],
+    coverage_anchor_ids_by_unit: dict[str, set[str]],
+) -> list[str]:
+    """Name the evidence that a row must cite for each finding it links."""
+    errors: list[str] = []
+    permitted = set().union(*(coverage_anchor_ids_by_unit.get(unit, set()) for unit in coverage_unit_ids))
+    for finding_id in finding_ids:
+        prefix = f"{label} finding links lack reciprocal passed evidence: {finding_id}; "
+        owned = [
+            row for evidence_id, row in context["eligible_evidence_by_id"].items()
+            if context["eligible_evidence_owner"][evidence_id] == finding_id
+        ]
+        if not owned:
+            errors.append(prefix + "it is not an active finding with passed verification")
+            continue
+        usable: dict[str, set[str]] = {}
+        for row in owned:
+            absence = row.get("representation") == "checked_absence"
+            anchors = {
+                value for value in (row.get("anchor_id"), *(row.get("anchor_ids") or []))
+                if isinstance(value, str)
+            }
+            if anchors and (absence or row.get("representation") in DIRECT_REPRESENTATIONS):
+                purpose = "checked_absence" if absence else "direct_support"
+                usable[f"{row['id']} (purpose {purpose})"] = anchors
+        here = [name for name, anchors in usable.items() if not coverage_unit_ids or anchors & permitted]
+        units = sorted(
+            unit for unit, anchors in coverage_anchor_ids_by_unit.items()
+            if any(anchors & cited for cited in usable.values())
+        )
+        if here:
+            errors.append(
+                prefix + f"add {' or '.join(here)} to evidence_refs with kind finding_evidence"
+            )
+        elif units:
+            errors.append(
+                prefix + f"its evidence lies in coverage unit {', '.join(units)} and not in this row's; "
+                "link the finding from a row of that unit, or remove it from finding_ids here"
+            )
+        else:
+            errors.append(
+                prefix + "none of its evidence quotes or compares text of the paper, so no row can cite it"
+            )
+    return errors
 
 
 def load_synthesis_support_context(
@@ -2305,12 +2701,10 @@ def validate_exact_source_binding(
         errors.append(f"{label} anchor {anchor_id} has no readable canonical text span")
         return None
     if representation == "verbatim":
-        if content != canonical:
+        if not matches_source_text(content, canonical):
             errors.append(f"{label} content is not verbatim at canonical anchor {anchor_id}")
     elif representation == "normalized_transcription":
-        if not isinstance(content, str) or normalize_source_transcription(
-            content
-        ) != normalize_source_transcription(canonical):
+        if not isinstance(content, str) or not same_transcription(content, canonical):
             errors.append(
                 f"{label} content does not match normalized canonical anchor {anchor_id}"
             )
@@ -2327,6 +2721,120 @@ def validate_exact_source_binding(
     ):
         errors.append(f"{label} locator does not match canonical anchor {anchor_id}")
     return anchor_id
+
+
+_LOCATOR_NUMBER = r"[A-Z]?\.?\d+(?:\.\d+)*[a-z]?"
+_LOCATOR_WORDS = {
+    "page": r"(?:pages?|pp?\.?)",
+    "paragraph": r"(?:paragraphs?|paras?\.?|¶+)",
+    "equation": r"(?:equations?|eqs?\.?)",
+}
+
+
+def _locator_numbers(field: str, text: str) -> set[str]:
+    """Numbers a locator states for one field, with ranges written out."""
+    numbers: set[str] = set()
+    item = rf"\(?{_LOCATOR_NUMBER}\)?"
+    joiner = r"\s*(?:[-–,&]|to|and)\s*"
+    for match in re.finditer(
+        rf"(?<![A-Za-z])(?i:{_LOCATOR_WORDS[field]})\s*({item}(?:{joiner}{item})*)(?![A-Za-z0-9.]*[A-Za-z0-9])", text,
+    ):
+        run = match.group(1)
+        numbers.update(_plain_number(value) for value in re.findall(_LOCATOR_NUMBER, run))
+        for first, last in re.findall(r"(\d+)\)?\s*(?:[-–]|to)\s*\(?(\d+)", run):
+            if int(first) < int(last) <= int(first) + 200:
+                numbers.update(str(value) for value in range(int(first), int(last) + 1))
+    return numbers
+
+
+_SECTION_NUMBER = r"(?:(?:[A-Z]\.?)?\d+(?:\.\d+)*|(?:[A-Z]|[IVX]+)(?:\.\d+)*(?![A-Za-z0-9'’]))"
+_ROMAN_NUMBERS = {
+    name: str(value) for value, name in enumerate(
+        "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv".split(), start=1,
+    )
+}
+
+
+def _plain_number(value: str) -> str:
+    """Write "A.2" and "A2" the same way."""
+    return re.sub(r"^([a-z])\.(?=\d)", r"\1", value.casefold())
+
+
+def _locator_sections(text: str) -> set[str]:
+    """Section numbers and names a locator states, with ranges written out."""
+    sections: set[str] = set()
+    for match in re.finditer(r"(?:(?<![-\w])(?i:sections?|sec\.|appendix)|§+)\s*(?=([^;:()]*))", text):
+        label = match.group(1).strip()
+        run = re.match(rf"{_SECTION_NUMBER}(?:\s*(?:[-–,&]|to|and)\s*{_SECTION_NUMBER}(?![A-Za-z]))*", label)
+        if run:
+            numbers = re.findall(_SECTION_NUMBER, run.group(0))
+            sections.update(map(_plain_number, numbers))
+            for first, last in zip(numbers, numbers[1:]):
+                stem, low = re.fullmatch(r"(.*?)(\d*)", first).groups()
+                high = last[len(stem):]
+                if (
+                    re.search(rf"{re.escape(first)}\s*(?:[-–]|to)\s*{re.escape(last)}", run.group(0))
+                    and last.startswith(stem) and low and high.isdigit() and int(low) < int(high) <= int(low) + 50
+                ):
+                    sections.update(_plain_number(f"{stem}{value}") for value in range(int(low), int(high)))
+            continue
+        name = label.split(",")[0].strip()
+        # "Section Results" names a section; "section heading" does not.
+        if name[:1].isupper():
+            sections.add(name.casefold())
+        elif not name and match.group(0)[0] in "Aa":
+            sections.add("appendix")
+    for name in ("abstract", "introduction", "conclusion"):
+        if re.search(rf"\b{name}s?\b", text, re.IGNORECASE):
+            sections.add(name)
+    return sections
+
+
+def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool:
+    """Whether a finding's location contradicts the location of its anchor.
+
+    Anchors made by PDF ingestion state only a page, so a section label on a
+    finding has nothing to agree or disagree with there. A field is compared
+    only when the anchor locator states it.
+    """
+    stated = " ".join(str(value).split())
+    anchor = " ".join(anchor_locator.split())
+    if field != "section":
+        numbers = _locator_numbers(field, anchor)
+        prefix = _LOCATOR_WORDS[field]
+        given = set() if not re.match(rf"(?:(?i:{prefix})\s*)?\(?{_LOCATOR_NUMBER}", stated) else (
+            _locator_numbers(field, stated if re.match(rf"(?i:{prefix})\s*\(?[A-Z]?\.?\d", stated) else f"{field} {stated}")
+        )
+        # An anchor on equation 3.2 has always satisfied a finding on "3", and
+        # equation (3a) is a part of equation (3).
+        return bool(numbers and given) and not any(
+            number == found or found.startswith(number + ".") or (
+                number.rstrip("abcdefgh") == found.rstrip("abcdefgh")
+                and (number[-1].isdigit() or found[-1].isdigit())
+            )
+            for number in given for found in numbers
+        )
+    if re.search(r"[A-Za-z]{3}", stated) and stated.casefold() in anchor.casefold():
+        return False
+    found = _locator_sections(anchor)
+    given = _locator_sections(stated) or _locator_sections(f"Section {stated}")
+
+    def numbered(name: str) -> bool:
+        return bool(re.fullmatch(r"[a-z]?\d+(?:\.\d+)*|[a-z](?:\.\d+)*|[ivx]+(?:\.\d+)*", name))
+
+    def conflicts(mine: str, theirs: str) -> bool:
+        if numbered(mine) and numbered(theirs):
+            if _ROMAN_NUMBERS.get(mine, mine) == _ROMAN_NUMBERS.get(theirs, theirs):
+                return False
+            in_appendix = len(mine) == 1 and mine.isalpha() and theirs[0] == mine and theirs[1:2].isdigit()
+            return not in_appendix and not theirs.startswith(mine + ".")
+        if numbered(mine) or numbered(theirs):
+            name, number = (theirs, mine) if numbered(mine) else (mine, theirs)
+            # Only these two names say which kind of number the section has.
+            return name == "abstract" or (name == "appendix" and number[0].isdigit())
+        return mine not in theirs and theirs not in mine
+
+    return bool(found and given) and all(conflicts(mine, theirs) for mine in given for theirs in found)
 
 
 def validate_source_evidence_refs(
@@ -2396,9 +2904,7 @@ def validate_source_evidence_refs(
                     errors.append(
                         f"{ref_label} checked_absence requires passed absence-scope evidence"
                     )
-            elif representation not in {
-                "verbatim", "normalized_transcription", "composite_comparison", "computed_result"
-            }:
+            elif representation not in DIRECT_REPRESENTATIONS:
                 errors.append(
                     f"{ref_label} cannot use self-authored representation {representation!r} as direct support"
                 )
@@ -2436,17 +2942,15 @@ def validate_source_evidence_refs(
             for anchor_id in anchors:
                 canonical_content = context["anchor_content"].get(anchor_id)
                 if representation == "verbatim" and isinstance(canonical_content, str):
-                    if content != canonical_content:
+                    if not matches_source_text(content, canonical_content):
                         errors.append(
                             f"{ref_label} finding evidence is not verbatim at anchor {anchor_id}"
                         )
                 elif representation == "normalized_transcription" and isinstance(
                     canonical_content, str
                 ):
-                    if not isinstance(content, str) or normalize_source_transcription(
-                        content
-                    ) != normalize_source_transcription(
-                        canonical_content
+                    if not isinstance(content, str) or not same_transcription(
+                        content, canonical_content
                     ):
                         errors.append(
                             f"{ref_label} finding evidence does not match normalized anchor {anchor_id}"
@@ -2455,27 +2959,14 @@ def validate_source_evidence_refs(
                 anchor_id = next(iter(anchors))
                 anchor = context["anchor_by_id"].get(anchor_id, {})
                 canonical_locator = str(anchor.get("locator", ""))
-                normalized_locator = normalize_source_transcription(canonical_locator)
                 locator = evidence.get("locator")
                 if isinstance(locator, dict):
-                    locator_patterns = {
-                        "section": r"(?:^|\b)section\s+{}(?:\b|$)",
-                        "paragraph": r"(?:^|\b)(?:paragraph|para\.?|¶)\s*{}(?:\b|$)",
-                        "page": r"(?:^|\b)(?:page|p\.?)\s*{}(?:\b|$)",
-                        "equation": r"(?:^|\b)(?:equation|eq\.?)\s*{}(?:\b|$)",
-                    }
-                    for field, pattern in locator_patterns.items():
+                    for field in ("section", "paragraph", "page", "equation"):
                         value = locator.get(field)
-                        if value is None:
-                            continue
-                        normalized_value = normalize_source_transcription(str(value))
-                        if not re.search(
-                            pattern.format(re.escape(normalized_value)),
-                            normalized_locator,
-                            re.IGNORECASE,
-                        ):
+                        if value is not None and locator_field_conflicts(field, value, canonical_locator):
                             errors.append(
-                                f"{ref_label} finding locator {field} does not reconcile to anchor {anchor_id}"
+                                f"{ref_label} finding locator {field} {value!r} on evidence {record_id} does not "
+                                f"reconcile to anchor {anchor_id}, whose locator is {canonical_locator!r}"
                             )
                     file_value = locator.get("file")
                     source = context["source_by_id"].get(anchor.get("source_id"), {})
@@ -2486,7 +2977,8 @@ def validate_source_evidence_refs(
                         and Path(file_value).name != Path(source_path).name
                     ):
                         errors.append(
-                            f"{ref_label} finding locator file does not reconcile to anchor {anchor_id}"
+                            f"{ref_label} finding locator file does not reconcile to anchor {anchor_id}: "
+                            f"evidence {record_id} names {file_value!r}, and the anchor's file is {source_path!r}"
                         )
         for anchor_id in anchors:
             anchor = context["anchor_by_id"].get(anchor_id)
@@ -2508,6 +3000,17 @@ def validate_source_evidence_refs(
                 else:
                     resolved["direct_anchor_ids"].add(anchor_id)
     return resolved
+
+
+def needs_no_terminology_row(symbol: str) -> bool:
+    """Whether a PDF symbol is an operator, accent or digit, which no paper defines.
+
+    U+2206 stays in the inventory although Unicode calls it an operator: papers
+    use it for a first difference, a change or a set, and say which.
+    """
+    if len(symbol) != 1 or symbol == "\u2206":
+        return False
+    return unicodedata.category(symbol) in {"Sm", "Sk", "Nd", "No"} or symbol in "\u02c6\u02c7"
 
 
 def pdf_symbol_candidate_inventory(
@@ -2648,9 +3151,10 @@ def validate_comment_section(
             for evidence in evidence_texts
         ):
             errors.append(f"detailed comment {block_index} quote does not match ledger evidence for {finding_id}")
-        for phrase in prohibited_feedback_phrases:
-            if phrase.lower() in feedback_text.lower():
-                errors.append(f"detailed comment {block_index} uses prohibited boilerplate: {phrase}")
+        for phrase, match in banned_phrases(feedback_text, prohibited_feedback_phrases):
+            errors.append(
+                f"detailed comment {block_index} uses prohibited boilerplate: {phrase} ({words_around(match)})"
+            )
         for acronym in malformed_acronyms:
             if acronym in feedback_text:
                 errors.append(f"detailed comment {block_index} contains malformed acronym {acronym}")
@@ -2688,8 +3192,15 @@ def validate_comment_section_v3(
     section_title: str,
     expected_items: list[dict[str, Any]],
     errors: list[str],
+    *,
+    current_wording: bool = True,
 ) -> set[str]:
-    """Validate the v0.3 issue-first, status-last detailed-comment contract."""
+    """Validate the v0.3 issue-first, status-last detailed-comment contract.
+
+    A package that another skill version finalized merged its repeated
+    sentences by that version's rule, so repetition is not judged again.
+    """
+    first_new_error = len(errors)
     detail_match = re.search(rf"^## {re.escape(section_title)} \((\d+)\)\s*$", text, re.MULTILINE)
     if not detail_match:
         errors.append(f"{file_label} is missing '## {section_title} (N)'")
@@ -2747,10 +3258,13 @@ def validate_comment_section_v3(
     )
     malformed_acronyms = ("vAR", "iRF", "hPI", "sVAR", "fOMC")
     prose_by_id: dict[str, str] = {}
+    # Evidence may hold a line such as "**Table 3**: ...". Only these are fields.
+    known_labels = "|".join(map(re.escape, dict.fromkeys(current_labels + early_labels)))
+    field_start = re.compile(rf"^\*\*({known_labels})\*\*:\s*", re.MULTILINE)
 
     for block_index, (block, finding_id) in enumerate(zip(blocks, detail_ids), start=1):
         finding = findings_by_id.get(finding_id, {})
-        field_matches = list(re.finditer(r"^\*\*([^*]+)\*\*:\s*", block, re.MULTILINE))
+        field_matches = list(field_start.finditer(block))
         labels = [match.group(1) for match in field_matches]
         if labels not in (current_labels, archived_labels, early_labels):
             errors.append(
@@ -2800,6 +3314,15 @@ def validate_comment_section_v3(
         }
         evidence_lines = evidence_block.splitlines()
         quote_lines = [line for line in evidence_lines if line.startswith(">")]
+        try:
+            # The generator rejoins the broken lines of a PDF quotation, among
+            # other things, so ask it what this evidence looks like in print.
+            # Releases before 0.4.0 did not add what the paper leaves out.
+            as_generated = normalize_quote(evidence_block) in {
+                normalize_quote(relevant_evidence(finding)), normalize_quote(displayed_passage(finding)),
+            }
+        except (AttributeError, TypeError, ValueError):
+            as_generated = False
         if derived_note and not quote_lines:
             display_text = evidence_block.strip()
             if not display_text:
@@ -2816,9 +3339,9 @@ def validate_comment_section_v3(
             display_text = "\n".join(
                 re.sub(r"^>\s?", "", line) for line in quote_lines
             ).strip()
-            if not display_text or any(
+            if not as_generated and (not display_text or any(
                 line.strip() and not line.startswith(">") for line in evidence_lines
-            ):
+            )):
                 errors.append(f"detailed comment {block_index} requires one non-empty block quote")
         if f"\n\n**{concern_label}**:" not in block:
             errors.append(
@@ -2839,7 +3362,7 @@ def validate_comment_section_v3(
             )
 
         normalized_display = normalize_quote(without_internal_prefix(display_text))
-        if evidence_texts and not any(
+        if evidence_texts and not as_generated and not any(
             normalized_display in normalize_quote(without_internal_prefix(evidence))
             for evidence in evidence_texts
         ):
@@ -2849,9 +3372,12 @@ def validate_comment_section_v3(
             values.get(label, "") for label in (concern_label, suggestions_label, "Possible fix")
         ).strip()
         prose_by_id[finding_id] = prose
-        for phrase in prohibited_phrases:
-            if phrase.lower() in prose.lower():
-                errors.append(f"detailed comment {block_index} uses prohibited boilerplate: {phrase}")
+        for phrase, match in banned_phrases(prose, prohibited_phrases):
+            field = ledger_field(finding, _CONCERN_FIELDS + _SUGGESTION_FIELDS, match.re)
+            errors.append(
+                f"detailed comment {block_index} uses prohibited boilerplate: {phrase} "
+                f"({field or 'in the report'}: {words_around(match)})"
+            )
         for acronym in malformed_acronyms:
             if acronym in prose:
                 errors.append(f"detailed comment {block_index} contains malformed acronym {acronym}")
@@ -2860,10 +3386,11 @@ def validate_comment_section_v3(
         normalized_problem = problem_text.lower()
         concern_openings = _META_SCAFFOLD_OPENINGS if labels == current_labels else _META_SCAFFOLD_OPENINGS[:4]
         for opening in concern_openings:
-            if normalized_problem.startswith(opening):
+            if match := re.match(rf"{re.escape(opening)}(?!\w)", normalized_problem):
+                field = ledger_field(finding, _CONCERN_FIELDS, re.compile(f"^{match.re.pattern}", re.IGNORECASE))
                 errors.append(
                     f"detailed comment {block_index} ({finding_id}) begins {concern_label} "
-                    f"with meta-scaffolding: {opening}"
+                    f"with meta-scaffolding: {opening} ({field or 'in the report'}); start with the point itself"
                 )
                 break
 
@@ -2871,19 +3398,22 @@ def validate_comment_section_v3(
         normalized_suggestion = suggestion_text.lstrip().lower()
         suggestion_openings = _SUGGESTION_SCAFFOLD_OPENINGS if labels == current_labels else ()
         for opening in suggestion_openings:
-            if normalized_suggestion.startswith(opening):
+            if match := re.match(rf"{re.escape(opening)}(?!\w)", normalized_suggestion):
+                field = ledger_field(finding, _SUGGESTION_FIELDS, re.compile(f"^{match.re.pattern}", re.IGNORECASE))
                 errors.append(
                     f"detailed comment {block_index} ({finding_id}) begins {suggestions_label} "
-                    f"with meta-scaffolding: {opening}"
+                    f"with meta-scaffolding: {opening} ({field or 'in the report'}); start with the repair itself"
                 )
                 break
 
-        duplicate_pair = near_duplicate_sentence_pair(suggestion_text)
+        duplicate_pair = near_duplicate_sentence_pair(suggestion_text) if current_wording else None
         if duplicate_pair is not None:
+            repeated = split_sentences(suggestion_text)
             errors.append(
                 f"detailed comment {block_index} ({finding_id}) repeats recommendation content "
                 f"within {suggestions_label} sentences "
-                f"{duplicate_pair[0]} and {duplicate_pair[1]}"
+                f"{duplicate_pair[0]} and {duplicate_pair[1]}: "
+                f"{repeated[duplicate_pair[0] - 1]!r} and {repeated[duplicate_pair[1] - 1]!r}"
             )
 
     sentence_owners: dict[str, set[str]] = {}
@@ -2897,6 +3427,14 @@ def validate_comment_section_v3(
             errors.append(
                 "detailed comments repeat a nontechnical sentence across "
                 f"{len(owners)} findings ({', '.join(sorted(owners))}): {sentence}"
+            )
+    # The number is only in the generated report. Name the finding as well.
+    for index in range(first_new_error, len(errors)):
+        match = re.match(r"detailed comment (\d+) (?!\()", errors[index])
+        if match and int(match.group(1)) <= len(detail_ids):
+            errors[index] = (
+                f"{match.group(0)}({detail_ids[int(match.group(1)) - 1]}) "
+                + errors[index][match.end():]
             )
     return set(detail_ids)
 
@@ -3142,13 +3680,113 @@ def validate_canonical_text_artifacts(
             )
 
 
-def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[str]:
+def unknown_gate_errors(run: dict[str, Any]) -> list[str]:
+    """Name every recorded design lens that has no file under references/gates."""
+
+    known = sorted(path.stem for path in GATES_DIR.glob("*.md"))
+    recorded = run.get("gates_loaded")
     errors: list[str] = []
+    for name in recorded if isinstance(recorded, list) else []:
+        if not isinstance(name, str):
+            continue  # run.schema.json already rejects non-string entries
+        # Accept a bare name or the relative path to the file, in any letter case
+        # and with underscores for hyphens.
+        stem = name.strip().casefold().replace("_", "-")
+        stem = re.sub(r"^(?:(?:econ-review/)?references/)?gates/", "", stem)
+        if stem.removesuffix(".md") not in known:
+            errors.append(
+                f"run.json.gates_loaded names an unknown gate: {name!r}; "
+                f"use the names of the files that were read ({', '.join(known)}) "
+                "or [] when none applied"
+            )
+    return errors
+
+
+PACKAGE_SCHEMAS = {
+    "run.json": "run.schema.json",
+    "findings.json": "findings.schema.json",
+    "synthesis.json": "synthesis.schema.json",
+    **{
+        f"evidence/{name}.json": f"{name}.schema.json"
+        for name in (
+            "analytical-audit", "candidates", "claims", "computations", "coverage",
+            "external-sources", "figures", "round-reconciliation", "source-manifest",
+            "tables", "verification", "writing",
+        )
+    },
+}
+
+
+def crash_errors(review_dir: Path, exc: Exception) -> list[str]:
+    """Turn a crash in the cross-file checks into errors the reviewer can act on.
+
+    A null or wrong-type field usually breaks a schema as well, so check every
+    package file against its schema and name the place where the checks stopped.
+    """
+
+    errors: list[str] = []
+    for relative, schema_name in PACKAGE_SCHEMAS.items():
+        path = review_dir / relative
+        if path.is_file() and (value := load_json(path, errors)) is not None:
+            validate_schema(value, schema_name, relative, errors)
+    frames = [
+        frame for frame in traceback.extract_tb(exc.__traceback__)
+        if Path(frame.filename).parent == Path(__file__).resolve().parent
+    ]
+    where = f"{frames[-1].name}:{frames[-1].lineno}" if frames else "an unknown place"
+    if errors:
+        errors.append(
+            f"cross-file checks stopped at {where}; fix the errors above first, "
+            "then run them again"
+        )
+    else:
+        errors.append(
+            f"internal error: cross-file checks stopped at {where} "
+            f"({type(exc).__name__}: {exc}); the review files match their schemas, "
+            "so this is a bug in Econ Review"
+        )
+    return errors
+
+
+def unusable_file_errors(errors: list[str]) -> list[str]:
+    """Return the errors about JSON files that are missing or cannot be parsed."""
+
+    return [
+        error for error in errors
+        if error.startswith(("invalid JSON in ", "cannot read JSON file "))
+        or (
+            error.startswith(("missing required file: ", "complete run missing audit artifact: "))
+            and error.endswith(".json")
+            # No other ledger refers to these two, so nothing follows from their absence.
+            and not error.endswith(("finalization.json", "round-reconciliation.json"))
+        )
+    ]
+
+
+def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[str]:
+    """Return every problem in a review package, without repeats."""
+
+    errors: list[str] = []
+    try:
+        _collect_review_errors(review_dir, errors, strict_complete=strict_complete)
+    except Exception as exc:  # A crash must not discard the errors already found.
+        errors.extend(crash_errors(review_dir, exc))
+    errors = list(dict.fromkeys(errors))
+    # A missing or unparseable JSON file makes the rows that refer to it look
+    # wrong. Report the file itself, and what can be judged without it.
+    if unusable := unusable_file_errors(errors):
+        return unusable + [error for error in errors if error.startswith("schema violation at ")]
+    return errors
+
+
+def _collect_review_errors(
+    review_dir: Path, errors: list[str], *, strict_complete: bool,
+) -> None:
     run = load_json(review_dir / "run.json", errors)
     ledger = load_json(review_dir / "findings.json", errors)
 
     if not isinstance(run, dict) or not isinstance(ledger, dict):
-        return errors
+        return
 
     validate_schema(run, "run.schema.json", "run.json", errors)
     validate_schema(ledger, "findings.schema.json", "findings.json", errors)
@@ -3177,6 +3815,10 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
     )
     require(ledger, {"schema_version", "review_id", "findings"}, "findings.json", errors)
     run_version = run.get("schema_version")
+    if run_version == "0.4" and not (review_dir / "finalization.json").exists():
+        # Packages finalized before this check, and older packages that never had
+        # a receipt, keep validating as delivered.
+        errors.extend(unknown_gate_errors(run))
     ledger_version = ledger.get("schema_version")
     if run_version not in {"0.1", "0.2", "0.3", "0.4"} or ledger_version not in {"0.1", "0.2", "0.3", "0.4"}:
         errors.append("schema_version must be '0.1', '0.2', '0.3', or '0.4' in both JSON files")
@@ -3214,10 +3856,15 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                 isinstance(finalized_contract, dict)
                 and finalized_contract.get("schema_version") in {"0.1", "0.2"}
             )
+    if run.get("mode") == "quick":
+        # Burden coverage is a guarantee of the full review. A finalized quick
+        # package is always read without it, so read a draft the same way.
+        strict_burden_coverage = False
     strict_replication_contract = strict_burden_coverage or (
         v4 and run.get("mode") == "quick" and strict_v4_audits
     )
     completion_requested = run.get("status") == "complete" or strict_complete
+    compare_wording = not keeps_earlier_wording(review_dir, run)
     validate_run_execution_contract(
         review_dir,
         run,
@@ -3397,8 +4044,23 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
         required_current=v4 and strict_v4_audits,
     )
     validate_quick_exhibit_boundaries(review_dir, run, errors)
+    # A receipt shows that the package met the rules of its own release, so a
+    # later rule never reopens it. Whoever finalizes it again meets all rules.
+    apply_0_4_rules = (
+        v4
+        and completion_requested
+        and (strict_complete or not finalization_path_for_contract.exists())
+    )
+    if apply_0_4_rules:
+        validate_absence_probes(review_dir, active, errors)
     if run.get("prior_round") is not None:
-        errors.extend(validate_round_reconciliation(review_dir, run, ledger))
+        errors.extend(validate_round_reconciliation(
+            review_dir, run, ledger, check_markdown=compare_wording,
+        ))
+    # An audit row must name the comment about each problem it records. The
+    # comment is active, or the author set it aside and left the problem in.
+    set_aside = set_aside_comments(review_dir, run)
+    set_aside_ids = frozenset(set_aside)
     if split_contract:
         for item in findings:
             if not isinstance(item, dict):
@@ -3575,6 +4237,10 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                 )
                 break
     known_id_set = {item.get("id") for item in findings if isinstance(item, dict)}
+    dismissed_id_set = {
+        item.get("id") for item in findings
+        if isinstance(item, dict) and item.get("status") == "dismissed"
+    }
     active_id_set = {item.get("id") for item in active}
     active_by_id = {
         item.get("id"): item
@@ -3582,6 +4248,8 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
         if isinstance(item.get("id"), str)
     }
     severity_priority = {"critical": 0, "major": 1, "minor": 2, "info": 3}
+    # Older contracts, and packages an earlier version finalized, stay valid as they are.
+    check_plan_order = v4 and compare_wording
     dependency_graph: dict[str, list[str]] = {}
     for item in active:
         finding_id = item.get("id")
@@ -3593,12 +4261,22 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                 errors.append(f"finding {finding_id} cannot depend on itself")
             elif current_contract and dependency not in known_id_set:
                 errors.append(f"finding {finding_id} depends on unknown {dependency}")
+            elif check_plan_order and dependency in dismissed_id_set:
+                errors.append(
+                    f"finding {finding_id} depends on dismissed {dependency}; "
+                    "remove the dependency, because a dismissed finding asks for no revision"
+                )
             elif current_contract and dependency in active_by_id:
                 dependency_severity = active_by_id[dependency].get("severity")
                 if severity_priority.get(dependency_severity, 99) > severity_priority.get(item.get("severity"), 99):
                     errors.append(
                         f"finding {finding_id} depends on lower-severity {dependency}; "
                         "merge the shared root cause or align the severities so the revision plan remains severity-first"
+                    )
+                elif check_plan_order and plan_bucket(active_by_id[dependency]) > plan_bucket(item):
+                    errors.append(
+                        f"finding {finding_id} depends on lower-priority {dependency}; "
+                        "promote the prerequisite or revise the dependency"
                     )
     visiting: set[str] = set()
     visited: set[str] = set()
@@ -3670,6 +4348,38 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                 )
             active_by_id = {item.get("id"): item for item in active}
             raw_concerns = synthesis.get("principal_concerns")
+            if v4 and compare_wording:
+                open_major = [
+                    str(item.get("id")) for item in substance_active
+                    if item.get("severity") in {"critical", "major"}
+                ]
+                if synthesis.get("review_posture") == "accept" and open_major:
+                    errors.append(
+                        "synthesis recommends Accept while critical or major findings are open: "
+                        + ", ".join(open_major)
+                    )
+                if (
+                    synthesis.get("review_posture") == "reject" and not raw_concerns
+                    and not rejection_grounds(synthesis, set_aside.values())
+                ):
+                    choices = ", ".join(
+                        finding_id for finding_id, row in set_aside.items()
+                        if row.get("severity") in {"critical", "major"}
+                    )
+                    errors.append(
+                        "synthesis recommends Reject but names no principal concern as its ground" + (
+                            "; if the ground is a comment that the author set aside, cite it beside a claim in "
+                            f"the posture_rationale support mapping: {choices}" if choices else ""
+                        )
+                    )
+                for item in substance_active:
+                    if (item.get("severity"), item.get("decision_role")) in {
+                        ("major", "polish"), ("info", "posture_material"),
+                    }:
+                        errors.append(
+                            f"finding {item.get('id')} is {item.get('severity')} but its decision_role is "
+                            f"{item.get('decision_role')}; change the one that is wrong"
+                        )
             concern_rows = [row for row in raw_concerns if isinstance(row, dict)] if isinstance(raw_concerns, list) else []
             concern_ids = [row.get("id") for row in concern_rows]
             if concern_ids != [f"PC-{index:02d}" for index in range(1, len(concern_ids) + 1)]:
@@ -3771,6 +4481,17 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                             row.get("claim_ids") if isinstance(row.get("claim_ids"), list) else []
                         ) if isinstance(claim_id, str)
                     }
+                    # A claim that supports a strength needs no finding of its own.
+                    claims_path = review_dir / "evidence" / "claims.json"
+                    claims_ledger = load_json(claims_path, errors) if claims_path.exists() else None
+                    claim_rows = (
+                        claims_ledger.get("claim_families")
+                        if isinstance(claims_ledger, dict) else None
+                    )
+                    known_claim_ids.update(
+                        row["id"] for row in (claim_rows if isinstance(claim_rows, list) else [])
+                        if isinstance(row, dict) and isinstance(row.get("id"), str)
+                    )
                 evidence_owner_by_id = {
                     evidence.get("id"): row.get("id")
                     for row in findings if isinstance(row, dict)
@@ -3813,7 +4534,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                         value for value in raw_evidence_ids if isinstance(value, str)
                     } if isinstance(raw_evidence_ids, list) else set()
                     unknown_claims = sorted(mapping_claim_ids - known_claim_ids)
-                    unknown_findings = sorted(mapping_finding_ids - known_finding_ids)
+                    unknown_findings = sorted(mapping_finding_ids - known_finding_ids - set_aside_ids)
                     unknown_evidence = sorted(mapping_evidence_ids - known_evidence_ids)
                     if unknown_claims:
                         errors.append("synthesis support mapping references unknown claims: " + ", ".join(unknown_claims))
@@ -4036,9 +4757,11 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                     for evidence in evidence_texts
                 ):
                     errors.append(f"detailed comment {block_index} quote does not match ledger evidence for {finding_id}")
-                for phrase in prohibited_feedback_phrases:
-                    if phrase.lower() in feedback_text.lower():
-                        errors.append(f"detailed comment {block_index} uses prohibited boilerplate: {phrase}")
+                for phrase, match in banned_phrases(feedback_text, prohibited_feedback_phrases):
+                    errors.append(
+                        f"detailed comment {block_index} uses prohibited boilerplate: {phrase} "
+                        f"({words_around(match)})"
+                    )
                 for acronym in malformed_acronyms:
                     if acronym in feedback_text:
                         errors.append(f"detailed comment {block_index} contains malformed acronym {acronym}")
@@ -4157,7 +4880,9 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                 report,
                 re.MULTILINE,
             )
-            if not posture_match or posture_match.group(1).strip() != expected_posture:
+            # A missing recommendation may say beside it why there is none.
+            stated = posture_match.group(1).partition(", because ")[0].strip() if posture_match else None
+            if stated != expected_posture:
                 errors.append(
                     f"report review posture must match synthesis.json: {expected_posture!r}"
                 )
@@ -4174,7 +4899,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
             if report_concern_ids != expected_concern_ids:
                 errors.append("report principal concerns must match synthesis.json order exactly")
             for row in concern_rows:
-                if row.get("title") not in concern_block:
+                if str(row.get("title") or "").strip() not in concern_block:
                     errors.append(f"report omits principal concern title {row.get('title')!r}")
                 raw_finding_ids = row.get("finding_ids")
                 for finding_id in raw_finding_ids if isinstance(raw_finding_ids, list) else []:
@@ -4193,7 +4918,8 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                 if finding_id not in other_block:
                     errors.append(f"report other-major synthesis omits {finding_id}")
         report_ids = validate_comment_section_v3(
-            report, "report.md", "Detailed Comments", substance_active, errors
+            report, "report.md", "Detailed Comments", substance_active, errors,
+            current_wording=compare_wording,
         )
         report_tokens = set(re.findall(r"\b[A-Z][A-Z0-9_-]*-[0-9]{2,}\b", report))
         for item in substance_active:
@@ -4299,6 +5025,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
             "Detailed Editing Comments",
             writing_active,
             errors,
+            current_wording=compare_wording,
         )
         writing_tokens = set(re.findall(r"\b[A-Z][A-Z0-9_-]*-[0-9]{2,}\b", writing_report))
         for item in writing_active:
@@ -4399,9 +5126,17 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
         for item in active:
             if item.get("verification") != "passed":
                 errors.append(f"complete run requires passed verification for {item.get('id')}")
-            if item.get("support_state") not in {"supported", "partially_supported", "in_conflict"}:
+            support_state = item.get("support_state")
+            if support_state == "inconclusive_from_text":
+                if not states_what_the_text_leaves_open(item):
+                    errors.append(
+                        f"finding {item.get('id')} is inconclusive_from_text, so it must rest on a "
+                        "checked absence (evidence type absence_scope with scope_checked) or state "
+                        "its evidence_boundary"
+                    )
+            elif support_state not in {"supported", "partially_supported", "in_conflict"}:
                 errors.append(
-                    f"complete run cannot report unresolved support state {item.get('support_state')!r} for {item.get('id')}"
+                    f"complete run cannot report unresolved support state {support_state!r} for {item.get('id')}"
                 )
         required_artifacts = [
             "evidence/reconstruction.md",
@@ -4660,9 +5395,12 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                     errors.append(
                         "v0.4 full review requires evidence/external-sources.json schema_version 0.4"
                     )
+            if apply_0_4_rules:
+                validate_checked_citations_are_reported(structured_sources, errors)
             readable_sources = review_dir / "evidence" / "sources.md"
             if (
                 strict_v4_audits
+                and compare_wording
                 and isinstance(structured_sources, dict)
                 and readable_sources.exists()
             ):
@@ -4676,11 +5414,17 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                     errors.append(f"cannot render canonical source audit: {exc}")
             structured_verification = load_json(review_dir / "evidence/verification.json", errors)
             readable_verification = review_dir / "evidence" / "verification.md"
-            if isinstance(structured_verification, dict) and readable_verification.exists():
+            if (
+                compare_wording
+                and isinstance(structured_verification, dict)
+                and readable_verification.exists()
+            ):
                 try:
-                    expected_verification = render_verification(structured_verification)
+                    expected_verification = render_verification(structured_verification, ledger)
                     if readable_verification.read_text(encoding="utf-8") != expected_verification:
-                        errors.append("evidence/verification.md is not synchronized with verification.json")
+                        errors.append(
+                            "evidence/verification.md is not synchronized with verification.json and findings.json"
+                        )
                 except (OSError, UnicodeError, TypeError, ValueError) as exc:
                     errors.append(f"cannot render canonical verification audit: {exc}")
             if not strict_complete:
@@ -4719,7 +5463,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                 branches = set(coverage.get("branches_applied", []))
                 if "universal" not in branches:
                     errors.append("full coverage requires the universal branch")
-                known_ids = set(clean_ids)
+                known_ids = set(clean_ids) | set_aside_ids
                 covered_ids: set[str] = set()
                 for collection_name in ("units", "dimensions"):
                     rows = coverage.get(collection_name, [])
@@ -4968,7 +5712,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                                     f"coverage burden {burden_id} references unknown finding IDs: "
                                     + ", ".join(unknown_findings)
                                 )
-                            inactive_findings = sorted(set(row_findings) - active_ids)
+                            inactive_findings = sorted(set(row_findings) - active_ids - set_aside_ids)
                             if inactive_findings:
                                 errors.append(
                                     f"coverage burden {burden_id} references inactive finding IDs: "
@@ -5129,8 +5873,9 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                         coverage,
                         active,
                         errors,
+                        set_aside_ids,
                     )
-                if coverage.get("schema_version") == "0.2":
+                if compare_wording and coverage.get("schema_version") == "0.2":
                     readable_coverage = review_dir / "evidence" / "coverage.md"
                     if readable_coverage.exists():
                         try:
@@ -5177,6 +5922,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                     if isinstance(family, dict) and family.get("id")
                 }
                 active_by_id = {item.get("id"): item for item in active}
+                citable_ids = set(active_by_id) | set_aside_ids
                 claim_family_ids = [
                     family.get("id") for family in claims.get("claim_families", [])
                     if isinstance(family, dict) and family.get("id")
@@ -5261,7 +6007,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                 for claim_id, family in families.items():
                     occurrence_anchor_ids: set[str] = set()
                     for finding_id in family.get("finding_ids", []):
-                        if finding_id not in active_by_id:
+                        if finding_id not in citable_ids:
                             errors.append(f"claim family {claim_id} references unknown or inactive finding {finding_id}")
                     for occurrence in family.get("occurrences", []):
                         if not isinstance(occurrence, dict):
@@ -5336,7 +6082,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                         raw_mapped = row.get("finding_ids", [])
                         mapped = raw_mapped if isinstance(raw_mapped, list) else []
                         for finding_id in mapped:
-                            if finding_id not in active_by_id:
+                            if finding_id not in citable_ids:
                                 errors.append(f"{kind} {row.get('id')} references unknown or inactive finding {finding_id}")
                         if row.get("status") in adverse and not mapped:
                             if kind == "reader-map" and isinstance(row.get("bounded_reason"), str) and row.get("bounded_reason", "").strip():
@@ -5401,13 +6147,13 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                             if isinstance(finding_id, str)
                         } if isinstance(raw_mapped_findings, list) else set()
                         missing_owners = sorted(
-                            mapped_findings - support["finding_owners"]
+                            mapped_findings - support["finding_owners"] - set_aside_ids
                         )
                         if missing_owners:
-                            errors.append(
-                                f"reader-map {row_id} finding links lack reciprocal passed evidence: "
-                                + ", ".join(missing_owners)
-                            )
+                            errors.extend(missing_finding_support(
+                                f"reader-map {row_id}", missing_owners, {unit_id} if isinstance(unit_id, str) else set(),
+                                source_binding_context, coverage_anchor_ids_by_unit,
+                            ))
                         if row.get("status") == "clear_and_convincing" and not support[
                             "absence_anchor_ids"
                         ]:
@@ -5462,8 +6208,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                             )
                             if (
                                 isinstance(canonical_content, str)
-                                and normalize_source_transcription(str(row.get("label", "")))
-                                not in normalize_source_transcription(canonical_content)
+                                and not term_occurs(str(row.get("label", "")), canonical_content)
                             ):
                                 errors.append(
                                     f"term {row_id} label is absent from its declared first-use anchor"
@@ -5497,13 +6242,13 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                             if isinstance(finding_id, str)
                         } if isinstance(raw_mapped_findings, list) else set()
                         missing_owners = sorted(
-                            mapped_findings - support["finding_owners"]
+                            mapped_findings - support["finding_owners"] - set_aside_ids
                         )
                         if missing_owners:
-                            errors.append(
-                                f"term {row_id} finding links lack reciprocal passed evidence: "
-                                + ", ".join(missing_owners)
-                            )
+                            errors.extend(missing_finding_support(
+                                f"term {row_id}", missing_owners, row_units,
+                                source_binding_context, coverage_anchor_ids_by_unit,
+                            ))
 
                     terminology = claims.get("terminology_inventory")
                     if not isinstance(terminology, dict):
@@ -5663,9 +6408,16 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                                                 f"PDF terminology source {source_id} repeats candidate {key[0]!r}"
                                             )
                                         observed_pdf_candidates[key] = candidate
-                                    if set(observed_pdf_candidates) != set(expected_pdf_candidates):
+                                    missing_symbols = sorted(
+                                        key[0]
+                                        for key in set(expected_pdf_candidates) - set(observed_pdf_candidates)
+                                        if not needs_no_terminology_row(key[0])
+                                    )
+                                    if missing_symbols:
                                         errors.append(
-                                            f"PDF terminology source {source_id} does not adjudicate the exact ingestion symbol inventory"
+                                            f"PDF terminology source {source_id} has no candidate row for "
+                                            f"{len(missing_symbols)} symbol(s) of the ingestion: "
+                                            + " ".join(missing_symbols)
                                         )
                                     for key in set(observed_pdf_candidates) & set(expected_pdf_candidates):
                                         observed_anchors = {
@@ -5709,13 +6461,9 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                                     )
                                 else:
                                     content = source_binding_context["anchor_content"].get(anchor_id)
-                                    normalized_candidate = normalize_source_transcription(
-                                        str(candidate_text or "")
-                                    )
-                                    normalized_content = normalize_source_transcription(
-                                        content if isinstance(content, str) else ""
-                                    )
-                                    if not normalized_candidate or normalized_candidate not in normalized_content:
+                                    if not term_occurs(
+                                        str(candidate_text or ""), content if isinstance(content, str) else ""
+                                    ):
                                         errors.append(
                                             f"terminology candidate {candidate_id} is absent from occurrence anchor {anchor_id}"
                                         )
@@ -5861,7 +6609,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                     structured = claims.get(structured_name, {})
                     if isinstance(structured, dict):
                         for finding_id in structured.get("finding_ids", []):
-                            if finding_id not in active_by_id:
+                            if finding_id not in citable_ids:
                                 errors.append(f"{structured_name} references unknown or inactive finding {finding_id}")
 
                 if claims.get("schema_version") == "0.2":
@@ -6127,6 +6875,9 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                             mapped_union.update(mapped)
                             active_mapped: list[dict[str, Any]] = []
                             for finding_id in mapped:
+                                if finding_id in set_aside_ids:
+                                    active_mapped.append({"id": finding_id})
+                                    continue
                                 finding = active_by_id.get(finding_id)
                                 if finding is None:
                                     errors.append(
@@ -6241,7 +6992,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                             for row in economic_links if isinstance(row, dict)
                             and row.get("status") in {"partially_supported", "unsupported"}
                             for finding_id in row.get("finding_ids", [])
-                            if finding_id in active_by_id
+                            if finding_id in citable_ids
                         }
                         adverse_headline_argument_finding_ids = set(
                             adverse_economic_finding_ids
@@ -6426,7 +7177,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                         if isinstance(central, dict):
                             central_finding_ids = {
                                 finding_id for finding_id in central.get("finding_ids", [])
-                                if finding_id in active_by_id
+                                if finding_id in citable_ids
                             }
                             missing_central_findings = sorted(
                                 adverse_headline_argument_finding_ids - central_finding_ids
@@ -6517,7 +7268,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                             )
                     if not figure_coverage_ids and figures.get("no_figures_confirmed") is not True:
                         errors.append("figure-free coverage requires no_figures_confirmed=true")
-                active_ids = {item.get("id") for item in active}
+                active_ids = {item.get("id") for item in active} | set_aside_ids
                 rendered_asset_owners: dict[str, tuple[str, str, Any, Any]] = {}
                 for row in rows:
                     mapped = row.get("finding_ids", [])
@@ -6835,18 +7586,10 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                         if not isinstance(item, dict) or item.get("type") != "figure":
                             continue
                         exhibit = item.get("locator", {}).get("exhibit") if isinstance(item.get("locator"), dict) else None
-                        target = normalized_exhibit_label("figure", exhibit)
-                        matches = [
-                            row for row in rows
-                            if (
-                                normalized_exhibit_label("figure", row.get("label")) == target
-                                or normalized_exhibit_label("figure", row.get("label")).startswith(target + ":")
-                            )
-                        ]
-                        if not matches:
-                            errors.append(f"figure evidence for {finding_id} has no matching figure-audit row: {exhibit}")
-                        elif not any(finding_id in row.get("finding_ids", []) for row in matches):
-                            errors.append(f"figure evidence for {finding_id} is not mapped back from figure audit: {exhibit}")
+                        if error := exhibit_evidence_error(
+                            "figure", finding_id, exhibit, rows, current=compare_wording,
+                        ):
+                            errors.append(error)
 
         tables_path = review_dir / "evidence/tables.json"
         if run.get("mode") == "full" and tables_path.exists():
@@ -6893,7 +7636,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                     errors.append("table audit cannot confirm no tables when coverage contains table units")
                 if not table_coverage_ids and tables.get("no_tables_confirmed") is not True:
                     errors.append("table-free coverage requires no_tables_confirmed=true")
-                active_ids = {item.get("id") for item in active}
+                active_ids = {item.get("id") for item in active} | set_aside_ids
                 rendered_table_asset_owners: dict[str, tuple[str, str, Any, Any]] = {}
                 for row in rows:
                     mapped = row.get("finding_ids", [])
@@ -7207,15 +7950,10 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                         if not isinstance(item, dict) or item.get("type") != "table_cell":
                             continue
                         exhibit = item.get("locator", {}).get("exhibit") if isinstance(item.get("locator"), dict) else None
-                        target = normalized_exhibit_label("table", exhibit)
-                        matches = [
-                            row for row in rows
-                            if normalized_exhibit_label("table", row.get("label")) == target
-                        ]
-                        if not matches:
-                            errors.append(f"table-cell evidence for {finding_id} has no matching table-audit row: {exhibit}")
-                        elif not any(finding_id in row.get("finding_ids", []) for row in matches):
-                            errors.append(f"table-cell evidence for {finding_id} is not mapped back from table audit: {exhibit}")
+                        if error := exhibit_evidence_error(
+                            "table", finding_id, exhibit, rows, current=compare_wording,
+                        ):
+                            errors.append(error)
                 if completion_requested:
                     for row in rows:
                         if row.get("render_status") != "inspected":
@@ -7643,14 +8381,16 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
 
                                 if representation == "verbatim" and isinstance(
                                     canonical_content, str
-                                ) and content != canonical_content:
+                                ) and not matches_source_text(content, canonical_content):
                                     errors.append(
                                         f"{locator_label} is not verbatim at canonical record "
                                         f"{record_kind}:{record_id}"
                                     )
                                 if representation == "normalized_transcription" and isinstance(
                                     canonical_content, str
-                                ) and normalize_quote(content) != normalize_quote(canonical_content):
+                                ) and normalize_quote(content) != normalize_quote(
+                                    canonical_content
+                                ) and not same_transcription(content, canonical_content):
                                     errors.append(
                                         f"{locator_label} does not match normalized canonical record "
                                         f"{record_kind}:{record_id}"
@@ -7688,7 +8428,9 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                         domain_finding_union.update(mapped)
                         active_mapped: list[str] = []
                         for finding_id in mapped:
-                            if finding_id not in active_ids:
+                            if finding_id in set_aside_ids:
+                                active_mapped.append(finding_id)
+                            elif finding_id not in active_ids:
                                 errors.append(
                                     f"analytical entry {entry.get('id')} references unknown or inactive finding {finding_id}"
                                 )
@@ -7994,7 +8736,7 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                                     f"writing mechanics row {row_index}.occurrences[{occurrence_index}]",
                                     occurrence.get("reader_locator"),
                                 )
-                active_ids = {item.get("id") for item in active}
+                active_ids = {item.get("id") for item in active} | set_aside_ids
                 strict_writing_source_binding = (
                     strict_burden_coverage and writing_audit_version == "0.4"
                 )
@@ -8136,13 +8878,13 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                                 if isinstance(finding_id, str)
                             }
                             missing_owners = sorted(
-                                mapped_findings - support["finding_owners"]
+                                mapped_findings - support["finding_owners"] - set_aside_ids
                             )
                             if missing_owners:
-                                errors.append(
-                                    f"{row_label} finding links lack reciprocal passed evidence: "
-                                    + ", ".join(missing_owners)
-                                )
+                                errors.extend(missing_finding_support(
+                                    row_label, missing_owners, row_units,
+                                    source_binding_context, coverage_anchor_ids_by_unit,
+                                ))
                             if collection_name == "mechanics":
                                 if row.get("status") == "checked_clean_group" and not support[
                                     "absence_anchor_ids"
@@ -8490,28 +9232,38 @@ def validate_review(review_dir: Path, *, strict_complete: bool = False) -> list[
                             section_rows = writing.get("section_audit", [])
                             for row in section_rows if isinstance(section_rows, list) else []:
                                 section_name = row.get("section") if isinstance(row, dict) else None
-                                if isinstance(section_name, str) and normalize_quote(section_name) not in section_block:
+                                if not isinstance(section_name, str):
+                                    continue
+                                # The report prints a cleaned label: no trailing colon, an
+                                # escaped "|", and a page in place of an ingestion block.
+                                try:
+                                    printed_name = markdown_cell(reader_facing_locator(section_name, "section"))
+                                except ValueError:
+                                    printed_name = section_name
+                                if not any(
+                                    normalize_quote(name) in section_block
+                                    for name in (section_name, printed_name)
+                                ):
                                     errors.append(f"editing-comments section audit omits {section_name!r}")
-                        if strict_burden_coverage and writing_audit_version == "0.4":
+                        if (
+                            compare_wording
+                            and strict_burden_coverage
+                            and writing_audit_version == "0.4"
+                        ):
+                            printed_writing = printed_writing_audit(writing, set_aside_ids)
                             try:
                                 expected_writing_report = render_current_writing_report(
-                                    ledger,
-                                    writing,
+                                    with_sections(review_dir, ledger),
+                                    printed_writing,
                                     run,
                                 )
                             except (KeyError, TypeError, ValueError) as exc:
                                 errors.append(f"cannot render canonical editing-comments.md: {exc}")
                             else:
-                                if writing_report != expected_writing_report and (
-                                    writing_report != render_current_writing_report(
-                                        ledger, writing, run, legacy_comment_labels=True,
-                                    )
-                                ):
+                                if writing_report != expected_writing_report:
                                     errors.append(
                                         "editing-comments.md is not synchronized with evidence/writing.json, findings.json, and run.json"
                                     )
-
-    return errors
 
 
 def main() -> int:

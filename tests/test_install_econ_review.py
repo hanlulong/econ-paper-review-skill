@@ -759,6 +759,57 @@ class ManagedInstallerTests(unittest.TestCase):
             )
             self.assertTrue(Path(local_lookup.stdout.strip()).is_file())
 
+    def test_runtime_lookup_works_on_an_older_python(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = InstallerFixture(Path(tmp) / "source")
+            self.run_installer("--source", str(fixture.skill), "--support-only", "--global")
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with mock.patch.object(MODULE.Path, "home", return_value=self.support_home), \
+                    mock.patch.dict(
+                        os.environ,
+                        {"XDG_DATA_HOME": str(self.support_home / ".local" / "share")},
+                    ), \
+                    mock.patch.object(MODULE.sys, "version_info", (3, 9, 6, "final", 0)), \
+                    contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                self.assertEqual(
+                    MODULE.main(["--source", str(fixture.skill), "--runtime-path"]), 0
+                )
+                with self.assertRaisesRegex(MODULE.InstallError, "Python 3.10 or newer"):
+                    MODULE.main(["--source", str(fixture.skill), "--support-only", "--global"])
+            self.assertTrue(Path(stdout.getvalue().strip()).is_file())
+            self.assertEqual("", stderr.getvalue())
+
+    def test_failed_runtime_lookup_says_what_is_wrong(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = InstallerFixture(root / "source")
+            project = root / "project"
+            project.mkdir()
+            source = ("--source", str(fixture.skill))
+
+            def lookup(*scope: str) -> str:
+                result = self.run_installer(*source, "--runtime-path", *scope, check=False)
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+                self.assertEqual(1, len(result.stderr.strip().splitlines()), result.stderr)
+                return result.stderr
+
+            self.assertIn("No Econ Review runtime is recorded", lookup())
+            self.run_installer(*source, "--support-only", "--local", str(project))
+            self.assertIn("--local PROJECT", lookup())
+
+            resolved = self.run_installer(*source, "--runtime-path", "--local", str(project))
+            python = Path(resolved.stdout.strip())
+            python.rename(python.with_name("moved-python"))
+            self.assertIn("no longer works", lookup("--local", str(project)))
+            python.with_name("moved-python").rename(python)
+
+            (fixture.skill / "requirements-core.txt").write_text(
+                "# requirements of a newer release\n", encoding="utf-8"
+            )
+            message = lookup("--local", str(project))
+            self.assertIn("older requirements", message)
+            self.assertIn("--support-only --local", message)
+
     def test_incompatible_support_revisions_coexist_without_replacing_prior_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = InstallerFixture(Path(tmp) / "source")
@@ -1165,7 +1216,12 @@ class ManagedInstallerTests(unittest.TestCase):
             dry = self.run_installer(*arguments, "--dry-run")
             self.assertIn("Would keep current Review Desk:", dry.stdout)
             self.assertIn(f"Would keep current Review Desk launcher: {launcher}", dry.stdout)
-            self.assertIn(f"Would keep current Codex (project): {project / '.agents' / 'skills' / 'econ-review'}", dry.stdout)
+            # The installer prints the resolved project path; macOS temporary
+            # folders sit behind the /var -> /private/var link.
+            self.assertIn(
+                f"Would keep current Codex (project): {project.resolve() / '.agents' / 'skills' / 'econ-review'}",
+                dry.stdout,
+            )
             self.assertIn("Review Desk launch command", dry.stdout)
             self.assertNotIn("Would already", dry.stdout)
             self.assertNotIn("Restart or reload", dry.stdout)
@@ -1526,6 +1582,35 @@ class ManagedInstallerTests(unittest.TestCase):
             for client in (".claude-plugin", ".codex-plugin", "skills"):
                 self.assertTrue((fixture.skill / client).is_dir())
 
+    def test_setup_prints_and_records_the_installed_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = InstallerFixture(root / "source")
+            version_file = fixture.skill / "scripts" / "skill_version.py"
+            version_file.write_text('SKILL_VERSION = "1.2.3"\n', encoding="utf-8")
+            project = root / "project"
+            project.mkdir()
+            arguments = (
+                "--source", str(fixture.skill), "--local", str(project), "--codex", "--copy-only",
+            )
+            state_path = (
+                project / ".agents" / "skills" / "econ-review" / ".econ-review-install.json"
+            )
+            self.assertIn("Econ Review version: 1.2.3\n", self.run_installer(*arguments).stdout)
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state["skill_version"], "1.2.3")
+            self.assertIn("Already current", self.run_installer(*arguments).stdout)
+
+            # A copy installed before versions were recorded is not a user edit.
+            state.pop("skill_version")
+            state_path.write_text(json.dumps(state), encoding="utf-8")
+            version_file.write_text('SKILL_VERSION = "1.2.4"\n', encoding="utf-8")
+            updated = self.run_installer(*arguments)
+            self.assertIn("Econ Review version: 1.2.4\n", updated.stdout)
+            self.assertNotIn("Preserved", updated.stdout)
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state["skill_version"], "1.2.4")
+
     def test_plugin_shaped_standalone_install_is_migrated(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1853,7 +1938,45 @@ class ManagedInstallerTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 1)
             self.assertIn("refusing unsafe Codex", result.stderr)
+            self.assertIn(f"is a link to {outside.resolve()}", result.stderr)
+            self.assertIn("replace the link with a real folder", result.stderr)
             self.assertFalse((outside / "skills").exists())
+
+    @unittest.skipIf(os.name == "nt", "symlink creation is privilege-dependent on Windows")
+    def test_linked_client_folder_gets_advice_that_works(self) -> None:
+        # (link, its target, advice in the message, environment and client that follow it)
+        layouts = (
+            (".claude", "dotfiles/claude", "Set CLAUDE_CONFIG_DIR to {target}",
+             "{target}", "--claude"),
+            (".claude/skills", "dotfiles/claude/skills", "Set CLAUDE_CONFIG_DIR to {parent}",
+             "{parent}", "--claude"),
+            (".claude/skills", ".agents/skills", "install with --codex", None, "--codex"),
+        )
+        for number, (link_name, target_name, advice, config_dir, client) in enumerate(layouts):
+            with self.subTest(link=link_name, target=target_name), tempfile.TemporaryDirectory() as tmp:
+                fixture = InstallerFixture(Path(tmp) / "source")
+                home = Path(tmp).resolve() / f"home-{number}"
+                target = home / target_name
+                target.mkdir(parents=True)
+                link = home / link_name
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(target, target_is_directory=True)
+                names = {"target": target, "parent": target.parent}
+                arguments = ("--source", str(fixture.skill), "--global", "--copy-only")
+
+                refused = self.run_installer(
+                    *arguments, "--claude", env={"HOME": str(home)}, check=False
+                )
+                self.assertEqual(refused.returncode, 1)
+                self.assertIn(f"{link} is a link to {target}", refused.stderr)
+                self.assertIn(advice.format(**names), refused.stderr)
+
+                environment = {"HOME": str(home)}
+                if config_dir:
+                    environment["CLAUDE_CONFIG_DIR"] = config_dir.format(**names)
+                self.run_installer(*arguments, client, env=environment)
+                self.assertTrue((home / ".claude/skills/econ-review/SKILL.md").is_file())
+                self.assertTrue(link.is_symlink())
 
     def test_case_only_codex_home_alias_never_removes_current_install(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2014,7 +2137,78 @@ class ManagedInstallerTests(unittest.TestCase):
             result = self.run_installer(*arguments, "--refresh-runtime", check=False)
             self.assertEqual(result.returncode, 1)
             self.assertIn("no command output was echoed", result.stderr)
+            self.assertIn("The cause is not one that setup recognizes", result.stderr)
             self.assertEqual(marker.read_text(encoding="utf-8"), "previous runtime")
+
+    def test_unreachable_package_index_is_named_without_leaking_credentials(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = InstallerFixture(root / "source")
+            (fixture.skill / "requirements-core.txt").write_text("jsonschema\n", encoding="utf-8")
+            project = root / "project"
+            project.mkdir()
+            result = self.run_installer(
+                "--source",
+                str(fixture.skill),
+                "--local",
+                str(project),
+                "--codex",
+                env={
+                    # Port 9 (discard) refuses the connection at once.
+                    "PIP_INDEX_URL": "http://reader:s3cret-token@127.0.0.1:9/simple",
+                    "PIP_CONFIG_FILE": os.devnull,
+                    "PIP_RETRIES": "1",
+                    "NO_PROXY": "127.0.0.1",
+                },
+                check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("The package index could not be reached", result.stderr)
+            self.assertIn("allow network access", result.stderr)
+            self.assertNotIn("ready-made version", result.stderr)
+            self.assertIn("-m pip install --dry-run", result.stderr)
+            self.assertNotIn("s3cret-token", result.stdout + result.stderr)
+            self.assertNotIn("127.0.0.1", result.stdout + result.stderr)
+            self.assertFalse((project / ".agents").exists())
+
+    def test_pip_failures_are_classified_in_fixed_words(self) -> None:
+        # Fragments copied from pip 23.2.1 and 26.3.1, except the last four.
+        unanswered = (
+            "ERROR: Could not find a version that satisfies the requirement jsonschema (from versions: none)\n"
+            "ERROR: No matching distribution found for jsonschema\n"
+        )
+        cases = (
+            ("NewConnectionError('Failed to establish a new connection: [Errno 61] Connection refused')\n"
+             + unanswered, "could not be reached"),
+            ("NameResolutionError(\"Failed to resolve 'index.example'\")\n" + unanswered,
+             "could not be reached"),
+            ("SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED]'))\n" + unanswered,
+             "certificate check"),
+            ("OSError('Tunnel connection failed: 407 Proxy Authentication Required')\n" + unanswered,
+             "proxy asks for a login"),
+            ("WARNING: 401 Error, Credentials not correct for http://index.example/\n" + unanswered,
+             "refused the login"),
+            (unanswered, "offered no packages"),
+            ("ERROR: Could not find a version that satisfies the requirement jsonschema==999 "
+             "(from versions: 4.25.1, 4.26.0)\nERROR: No matching distribution found for jsonschema==999\n",
+             "no ready-made version"),
+            # The index answered, but every version needs a newer Python.
+            ("ERROR: Ignored the following versions that require a different python version: "
+             "13.0.0 Requires-Python >=3.11\n" + unanswered, "no ready-made version"),
+            # A retry that recovered is not the cause when a build then fails.
+            ("WARNING: Retrying after connection broken by 'ReadTimeoutError'\n"
+             "error: subprocess-exited-with-error\nERROR: Failed building wheel for cryptography\n",
+             "no ready-made version"),
+            ("ERROR: Could not install packages due to an OSError: [Errno 28] No space left on device\n",
+             "disk is full"),
+            ("something new", "not one that setup recognizes"),
+        )
+        for output, expected in cases:
+            with self.subTest(expected=expected):
+                reason = MODULE.pip_failure_reason(output + "https://reader:s3cret-token@index.example")
+                self.assertIn(expected, reason)
+                self.assertNotIn("s3cret-token", reason)
+                self.assertNotIn("index.example", reason)
 
     def test_missing_poppler_is_reported_without_system_install(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2099,6 +2293,21 @@ class ManagedInstallerTests(unittest.TestCase):
             )
             self.assertIn("Would create managed Python runtime", result.stdout)
             self.assertFalse((project / ".agents").exists())
+
+    def test_bash_setup_flag_alone_reaches_the_installer_message(self) -> None:
+        if os.name == "nt" or not Path("/bin/bash").is_file():
+            self.skipTest("Bash wrapper is not the native Windows entry point")
+        # macOS ships Bash 3.2, where an empty array under set -u is an error.
+        result = subprocess.run(
+            ["/bin/bash", str(ROOT / "scripts" / "install.sh"), "--setup"],
+            text=True,
+            capture_output=True,
+            check=False,
+            env={**os.environ, "HOME": str(self.support_home)},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("unbound variable", result.stderr)
+        self.assertIn("choose exactly one of --claude, --codex, or --all", result.stderr)
 
     def test_root_python_wrapper_delegates_to_canonical_setup_tool(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

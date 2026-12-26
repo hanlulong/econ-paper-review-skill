@@ -89,7 +89,10 @@
         "consequence": {"type": "string", "minLength": 1},
         "proposed_repair": {"type": ["string", "null"], "minLength": 1},
         "strongest_author_reply": {"type": ["string", "null"], "minLength": 1},
-        "disposition": {"enum": ["admitted", "weakened", "refuted", "merged", "bounded"]},
+        "disposition": {
+          "enum": ["admitted", "weakened", "refuted", "merged", "bounded", "user_excluded"],
+          "description": "In a later round, user_excluded marks a problem that is still in the paper but belongs to a comment the author set aside; finding_id names that comment."
+        },
         "disposition_reason": {"type": "string", "minLength": 1},
         "finding_id": {
           "type": ["string", "null"],
@@ -112,6 +115,15 @@
         },
         {
           "if": {"properties": {"disposition": {"const": "weakened"}}, "required": ["disposition"]},
+          "then": {
+            "properties": {
+              "finding_id": {"type": "string"},
+              "merged_into_candidate_id": {"type": "null"}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"disposition": {"const": "user_excluded"}}, "required": ["disposition"]},
           "then": {
             "properties": {
               "finding_id": {"type": "string"},

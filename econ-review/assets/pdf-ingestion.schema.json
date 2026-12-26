@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "allOf": [
     {
-      "if": {"properties": {"schema_version": {"enum": ["0.2", "0.3"]}}},
+      "if": {"properties": {"schema_version": {"enum": ["0.2", "0.3", "0.4"]}}},
       "then": {
         "required": ["proposals", "reconciliation"],
         "properties": {
@@ -23,7 +23,7 @@
       }
     },
     {
-      "if": {"properties": {"schema_version": {"const": "0.3"}}},
+      "if": {"properties": {"schema_version": {"enum": ["0.3", "0.4"]}}},
       "then": {"required": ["detector_contract"]}
     }
   ],
@@ -33,7 +33,7 @@
     "equations", "symbols", "proposal", "quality"
   ],
   "properties": {
-    "schema_version": {"enum": ["0.1", "0.2", "0.3"]},
+    "schema_version": {"enum": ["0.1", "0.2", "0.3", "0.4"]},
     "review_id": {"type": "string", "minLength": 1},
     "source_id": {"type": "string", "pattern": "^SRC-[0-9]{2,}$"},
     "source_role": {"enum": ["manuscript", "appendix", "supplement"]},
@@ -146,7 +146,20 @@
           "replacement_character_count": {"type": "integer", "minimum": 0},
           "private_use_character_count": {"type": "integer", "minimum": 0},
           "status": {"enum": ["extracted", "ocr_fallback", "bounded"]},
-          "warnings": {"type": "array", "items": {"type": "string", "minLength": 1}}
+          "warnings": {"type": "array", "items": {"type": "string", "minLength": 1}},
+          "unreadable_glyphs": {"type": "array", "items": {"$ref": "#/$defs/unreadableLine"}},
+          "margin_line_numbers": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["number", "y0", "y1"],
+              "properties": {
+                "number": {"type": "integer", "minimum": 0},
+                "y0": {"type": "number"},
+                "y1": {"type": "number"}
+              }
+            }
+          }
         }
       }
     },
@@ -222,6 +235,27 @@
     "bbox": {
       "type": "array", "minItems": 4, "maxItems": 4,
       "items": {"type": "number", "minimum": 0}
+    },
+    "unreadableLine": {
+      "type": "object", "additionalProperties": false,
+      "description": "One text-layer line with glyphs that carry no readable character. A box marks each glyph in text; likely names it only when its font identifies it.",
+      "required": ["block_id", "text", "glyphs", "ocr_text"],
+      "properties": {
+        "block_id": {"oneOf": [{"type": "string", "pattern": "^SRC-[0-9]{2,}-PDF-B[0-9]{4,}$"}, {"type": "null"}]},
+        "text": {"type": "string", "minLength": 1},
+        "glyphs": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["codepoint", "likely"],
+            "properties": {
+              "codepoint": {"type": "string", "pattern": "^U\\+[0-9A-F]{4,6}$"},
+              "likely": {"type": ["string", "null"], "minLength": 1}
+            }
+          }
+        },
+        "ocr_text": {"type": ["string", "null"]}
+      }
     },
     "tool": {
       "type": "object", "additionalProperties": false,

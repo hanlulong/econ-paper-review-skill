@@ -167,7 +167,10 @@
           "pattern": "^(?:FIG|TBL)-[0-9]{2,}$"
         },
         "duplicate_of": {"type": ["string", "null"], "minLength": 1},
-        "reason": {"type": ["string", "null"], "minLength": 1}
+        "reason": {
+          "type": ["string", "null"], "minLength": 1,
+          "description": "Why the object is not covered. For a covered pdf_equation, what the equation reads on the page image; null for every other covered object."
+        }
       },
       "allOf": [
         {
@@ -175,10 +178,16 @@
           "then": {
             "properties": {
               "coverage_unit_ids": {"minItems": 1},
-              "duplicate_of": {"type": "null"},
-              "reason": {"type": "null"}
+              "duplicate_of": {"type": "null"}
             }
           }
+        },
+        {
+          "if": {
+            "properties": {"state": {"const": "covered"}, "object_type": {"not": {"const": "pdf_equation"}}},
+            "required": ["state", "object_type"]
+          },
+          "then": {"properties": {"reason": {"type": "null"}}}
         },
         {
           "if": {"properties": {"state": {"const": "duplicate"}}, "required": ["state"]},

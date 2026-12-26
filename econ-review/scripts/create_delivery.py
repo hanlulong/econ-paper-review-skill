@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -20,10 +21,17 @@ from safe_io import (  # noqa: E402
     atomic_write_text,
     is_link_or_junction,
     require_valid_pdf_bytes,
+    sha256_bytes,
     strict_json_load,
 )
 from generate_pdf_report import build_professional_pdf, paper_identity  # noqa: E402
+from generate_reports import (  # noqa: E402
+    WRITING_NOT_CHECKED,
+    opening_verdict,
+    recommendation,
+)
 from latex_pdf_renderer import LatexRenderError  # noqa: E402
+from round_reconciliation import PRIOR_ROUND_DIR, set_aside_comments  # noqa: E402
 from validate_review import validate_review  # noqa: E402
 
 
@@ -36,6 +44,13 @@ READER_FILES = {
 }
 DELIVERY_ROOT_NAMES = {"README.md", PDF_NAME, "reports", "supporting"}
 DELIVERY_REPORT_NAMES = {Path(path).name for path in READER_FILES.values()}
+# The delivery README asks the author to save these Review Desk downloads here.
+HANDOFF_PATTERNS = (
+    "*review-actions*.json",
+    "revision-tasks*.json",
+    "revision-agent-brief*.md",
+    "revision-response*.json",
+)
 OS_JUNK_NAMES = {".ds_store", "thumbs.db", "desktop.ini"}
 NAVIGATION_BLOCK = re.compile(
     r"<!-- review-navigation:start -->.*?<!-- review-navigation:end -->",
@@ -77,47 +92,46 @@ def delivery_readme(review_dir: Path) -> str:
     substance = sum(row.get("report_channel", "substance") == "substance" for row in active)
     writing = sum(row.get("report_channel", "substance") == "writing" for row in active)
     posture_key = str(synthesis.get("review_posture") or "not_assessed")
-    posture = {
-        "reject": "Reject",
-        "weak_r_and_r": "Weak R&R",
-        "strong_r_and_r": "Strong R&R",
-        "accept": "Accept",
-        "not_assessed": "Not assessed",
-    }.get(posture_key, posture_key.replace("_", " ").title())
+    posture = recommendation(posture_key, run)
     mode = str(run.get("mode") or "review").title()
+    set_aside = set_aside_comments(review_dir, run).values()
+    verdict = opening_verdict(findings, synthesis, set_aside)
+    verdict_line = f"**{verdict}**\n\n" if verdict else ""
     paper_title, _, assessment_date = paper_identity(review_dir, run)
     writing_line = (
         "- [Editing comments](reports/editing-comments.md) - writing, terminology, mechanics, and presentation.\n"
         if (review_dir / "editing-comments.md").is_file()
         else ""
     )
+    later_round = (review_dir / "evidence" / "round-reconciliation.md").is_file()
     round_line = (
         "- [Round progress](reports/round-progress.md) - independent recheck of prior comments and new findings.\n"
-        if (review_dir / "evidence" / "round-reconciliation.md").is_file()
-        else ""
-    )
-    round_pdf_text = (
-        ", prior-round progress"
-        if (review_dir / "evidence" / "round-reconciliation.md").is_file()
+        if later_round
         else ""
     )
     date_line = f"Assessment date: {assessment_date}\n\n" if assessment_date else ""
     return (
         f"# {paper_title}\n\n"
-        f"**{mode} review. Recommendation: {posture}. "
-        f"{substance} substantive {'comment' if substance == 1 else 'comments'}; "
-        f"{writing} editing {'comment' if writing == 1 else 'comments'}.**\n\n"
+        + verdict_line
+        + f"**{mode} review. Recommendation: {posture}. "
+        f"{substance} substantive {'comment' if substance == 1 else 'comments'}"
+        + (
+            f"; {writing} editing {'comment' if writing == 1 else 'comments'}."
+            if writing_line or writing else f". {WRITING_NOT_CHECKED}"
+        )
+        + "**\n\n"
         + date_line
         + "Start with [paper-review.pdf](paper-review.pdf). It combines "
         + combined_contents(
             "the referee report",
+            *(["prior-round progress"] if later_round else []),
             *(["the editing comments"] if writing_line else []),
             "the revision plan",
-            *(["prior-round progress"] if round_pdf_text else []),
         )
         + " in one formatted document.\n\n"
         + "## Other reader files\n\n"
-        + "- [Referee report](reports/referee-report.md) - overall assessment and exhaustive detailed comments.\n"
+        + "- [Referee report](reports/referee-report.md) - overall assessment and detailed comments."
+        + (" A quick review looks for the main problems and does not list every one.\n" if run.get("mode") == "quick" else "\n")
         + round_line
         + writing_line
         + "- [Revision plan](reports/revision-plan.md) - prioritized actions and completion evidence.\n\n"
@@ -134,15 +148,28 @@ def delivery_readme(review_dir: Path) -> str:
         + "Your decisions are saved in that browser for that address only. Export them before you switch "
         + "browsers, computers, or the `--port` setting.\n\n"
         + "## Next round\n\n"
-        + "1. In Review Desk, decide every comment, open **My revision plan**, click **Download decisions** "
-        + "(it saves `<review-id>-review-actions.json`) and **Advanced task file** (`revision-tasks.json`), "
-        + "and save both in this folder.\n"
-        + "2. Revise the paper, or hand the exported revision plan to your agent.\n"
-        + "3. Ask your agent: \"Review the revised paper as round 2 using this review folder.\" "
-        + "The next round rechecks every decision and sweeps the whole paper again.\n\n"
+        + next_round_text(bool(active))
         + "## Supporting material\n\n"
         + "The `supporting/` folder keeps the source evidence and working files needed for later review rounds. "
         + "You normally do not need to open or edit it.\n"
+    )
+
+
+def next_round_text(has_open_comments: bool) -> str:
+    if not has_open_comments:
+        return (
+            "No comments are open, so no further round is needed. If the paper changes, ask your agent "
+            "for a new review.\n\n"
+        )
+    return (
+        "1. In Review Desk, decide every comment, open **My revision plan**, click **Download decisions** "
+        "(it saves `<review-id>-review-actions.json`) and **Advanced task file** (`revision-tasks.json`), "
+        "and save both in this folder.\n"
+        "2. Revise the paper, or hand the exported revision plan to your agent. If an agent did the work, "
+        "save its `revision-response.json` in this folder too.\n"
+        "3. Ask your agent: \"Review the revised paper as the next round of the review in this folder.\" "
+        "The next round rechecks every decision and sweeps the whole paper again. It gets a folder of its own, "
+        "so this review stays as it is.\n\n"
     )
 
 
@@ -192,6 +219,42 @@ def copy_reader_files(review_dir: Path, delivery_dir: Path, pdf_bytes: bytes) ->
             atomic_write_text(delivery_dir, destination, markdown)
 
 
+def is_handoff_file(path: Path) -> bool:
+    """Return whether a delivery entry is a saved Review Desk or agent handoff."""
+    return (
+        any(fnmatch.fnmatchcase(path.name.casefold(), pattern) for pattern in HANDOFF_PATTERNS)
+        and not is_link_or_junction(path)
+        and path.is_file()
+    )
+
+
+def reject_unexpected_entries(delivery_dir: Path) -> None:
+    """Stop when a rebuild would delete, or mix with, files this tool did not write."""
+    unexpected_root = sorted(
+        path.name for path in delivery_dir.iterdir()
+        if path.name not in DELIVERY_ROOT_NAMES
+        and path.name.casefold() not in OS_JUNK_NAMES
+        and not is_handoff_file(path)
+    )
+    if unexpected_root:
+        raise ValueError(
+            "reader delivery contains unexpected root entries; move them before rebuilding: "
+            + ", ".join(unexpected_root)
+        )
+    reports = delivery_dir / "reports"
+    if is_link_or_junction(reports) or not reports.is_dir():
+        return
+    unexpected_reports = sorted(
+        path.name for path in reports.iterdir()
+        if path.name not in DELIVERY_REPORT_NAMES and path.name.casefold() not in OS_JUNK_NAMES
+    )
+    if unexpected_reports:
+        raise ValueError(
+            "reader delivery reports contains unexpected entries; move them before rebuilding: "
+            + ", ".join(unexpected_reports)
+        )
+
+
 def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[Path]:
     """Reject ambiguous parent contents before refreshing generated reader files."""
     junk: list[Path] = []
@@ -200,15 +263,7 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
             if is_link_or_junction(path) or not path.is_file():
                 raise ValueError(f"delivery OS metadata must be a regular file: {path.name}")
             junk.append(path)
-    unexpected_root = sorted(
-        path.name for path in delivery_dir.iterdir()
-        if path.name not in DELIVERY_ROOT_NAMES and path.name.casefold() not in OS_JUNK_NAMES
-    )
-    if unexpected_root:
-        raise ValueError(
-            "reader delivery contains unexpected root entries; move them before rebuilding: "
-            + ", ".join(unexpected_root)
-        )
+    reject_unexpected_entries(delivery_dir)
     for name in ("README.md", PDF_NAME):
         path = delivery_dir / name
         if path.exists() and (is_link_or_junction(path) or not path.is_file()):
@@ -217,15 +272,6 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
     if reports.exists():
         if is_link_or_junction(reports) or not reports.is_dir():
             raise ValueError("delivery reports path must be a real directory")
-        unexpected_reports = sorted(
-            path.name for path in reports.iterdir()
-            if path.name not in DELIVERY_REPORT_NAMES and path.name.casefold() not in OS_JUNK_NAMES
-        )
-        if unexpected_reports:
-            raise ValueError(
-                "reader delivery reports contains unexpected entries; move them before rebuilding: "
-                + ", ".join(unexpected_reports)
-            )
         for path in reports.iterdir():
             if path.name.casefold() in OS_JUNK_NAMES:
                 if is_link_or_junction(path) or not path.is_file():
@@ -236,6 +282,41 @@ def validate_in_place_destination(review_dir: Path, delivery_dir: Path) -> list[
     if review_dir != delivery_dir / "supporting":
         raise ValueError("in-place reader delivery must contain the canonical supporting directory")
     return junk
+
+
+def earlier_round_files(review_dir: Path, delivery_dir: Path) -> list[str]:
+    """Name the files in a delivery folder that belong to the round before this one."""
+    run = load_object(review_dir / "run.json")
+    snapshots = review_dir / PRIOR_ROUND_DIR
+    if run.get("prior_round") is None or not snapshots.is_dir() or not delivery_dir.is_dir():
+        return []
+    prior = {path.name: path.read_bytes() for path in snapshots.glob("*.json")}
+    files = [
+        path.name for path in delivery_dir.iterdir()
+        if is_handoff_file(path) and path.read_bytes() in prior.values()
+    ]
+    # Finalizing the earlier round recorded the ledger that this round answers to.
+    receipt = review_dir / "finalization.json"
+    recorded = load_object(receipt).get("artifacts") if receipt.is_file() else None
+    if isinstance(recorded, dict) and recorded.get("findings.json") in map(sha256_bytes, prior.values()):
+        files += [name for name in ("README.md", PDF_NAME) if (delivery_dir / name).is_file()]
+    return sorted(files)
+
+
+def check_delivery_destination(review_dir: Path, delivery_dir: Path) -> None:
+    """Stop before finalization when the delivery folder could not be refreshed."""
+    review_dir = review_dir.expanduser().resolve(strict=True)
+    delivery_dir = delivery_dir.expanduser().resolve(strict=False)
+    if earlier := earlier_round_files(review_dir, delivery_dir):
+        raise ValueError(
+            f"{delivery_dir} still holds files of the earlier round: {', '.join(earlier)}. Finalizing here could "
+            "overwrite that round's report. Move this round's supporting/ into a new folder, such as "
+            "review-round-2/, and finalize it there; if these files are only copies, remove them instead"
+        )
+    if review_dir.name == "supporting" and review_dir.parent == delivery_dir:
+        validate_in_place_destination(review_dir, delivery_dir)
+    elif delivery_dir.is_dir():
+        reject_unexpected_entries(delivery_dir)
 
 
 def create_delivery(
@@ -331,6 +412,8 @@ def create_delivery(
         )
     if delivery_dir.exists() and not replace:
         raise ValueError("delivery directory already exists; pass --replace to rebuild it")
+    if delivery_dir.is_dir():
+        reject_unexpected_entries(delivery_dir)
     delivery_dir.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
         prefix="econ-review-delivery-", dir=delivery_dir.parent
@@ -345,6 +428,10 @@ def create_delivery(
             ),
         )
         copy_reader_files(review_dir, staged, pdf_bytes)
+        if delivery_dir.is_dir():
+            for path in delivery_dir.iterdir():
+                if is_handoff_file(path):
+                    shutil.copy2(path, staged / path.name)
         previous = None
         if delivery_dir.exists():
             previous = delivery_dir.with_name(f".{delivery_dir.name}.backup-{os.getpid()}")

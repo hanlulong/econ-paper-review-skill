@@ -6,6 +6,7 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { markdownHeadingSlug } from "../lib/review-documents";
+import { OmittedMarkdownImage, SafeMarkdownLink } from "../lib/safe-markdown-elements";
 
 export type MarkdownComponents = Components;
 
@@ -37,6 +38,8 @@ export default function MarkdownContent({
     return <Tag {...props} id={id}>{children}</Tag>;
   };
   const renderedComponents: Components = {
+    a: ({ href, children }) => <SafeMarkdownLink href={href}>{children}</SafeMarkdownLink>,
+    img: ({ alt }) => <OmittedMarkdownImage alt={alt} />,
     ...components,
     h1: heading("h1"),
     h2: heading("h2"),

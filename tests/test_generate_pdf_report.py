@@ -155,7 +155,7 @@ class GeneratePdfReportTests(unittest.TestCase):
                 "Detailed Editing Comments (1)", "Revision plan",
                 "Overall assessment", "Recommendation and main grounds",
                 "Editing assessment", "Highest-return editing revisions",
-                "How to use this plan", "P0 - essential before submission",
+                "How to use this plan", "P0 — essential before submission",
             ):
                 self.assertIn(destination, contents)
 
@@ -177,10 +177,11 @@ class GeneratePdfReportTests(unittest.TestCase):
                 ValueError, "exposes an internal source"
             ):
                 MODULE.assert_author_facing_markdown_safe(leaked, "report.md")
-        MODULE.assert_author_facing_markdown_safe(
+        for ordinary in (
             "The preferred estimator uses Method=OLS results.",
-            "report.md",
-        )
+            "The household block: equations (3) to (5) inherits the tie.",
+        ):
+            MODULE.assert_author_facing_markdown_safe(ordinary, "report.md")
 
         with tempfile.TemporaryDirectory() as temporary:
             target = self.copy_fixture(temporary)
@@ -333,15 +334,15 @@ class GeneratePdfReportTests(unittest.TestCase):
             self.assertIn("Beta bullet", text)
             self.assertIn("Read the revision plan.", " ".join(text.split()))
             self.assertNotIn("[revision plan](fix-plan.md)", text)
-            self.assertRegex(text, r"(?m)^-\s*$\nAlpha bullet$")
-            self.assertRegex(text, r"(?m)^-\s*$\nBeta bullet$")
-            self.assertRegex(text, r"(?m)^1\s*$\nFirst ordered$")
-            self.assertRegex(text, r"(?m)^2\s*$\nSecond ordered$")
-            self.assertRegex(text, r"(?m)^3\s*$\nThird ordered$")
-            self.assertNotRegex(text, r"(?m)^1\s*$\n(?:Alpha|Beta) bullet$")
+            self.assertRegex(text, r"(?m)^-\s+Alpha bullet$")
+            self.assertRegex(text, r"(?m)^-\s+Beta bullet$")
+            self.assertRegex(text, r"(?m)^1\s+First ordered$")
+            self.assertRegex(text, r"(?m)^2\s+Second ordered$")
+            self.assertRegex(text, r"(?m)^3\s+Third ordered$")
+            self.assertNotRegex(text, r"(?m)^1\s+(?:Alpha|Beta) bullet$")
             self.assertNotRegex(
                 text,
-                r"(?m)^1\s*$\n(?:Severity|Action|Payoff|Done when|Effort|Dependencies):",
+                r"(?m)^1\s+(?:Severity|Action|Payoff|Done when|Effort|Dependencies):",
             )
 
     def test_detailed_comment_headings_do_not_fill_the_contents_pages(self) -> None:
@@ -427,6 +428,107 @@ class GeneratePdfReportTests(unittest.TestCase):
             self.assertIn("An authenticated source transcription.", text)
             self.assertNotIn("[Reviewer observation]", text)
             self.assertNotIn("[Rendered transcription]", text)
+
+    def test_stars_links_and_quotations_survive_in_the_reportlab_pdf(self) -> None:
+        doi = "https://doi.org/10.1016/S0304-3932(02)00116-7"
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.copy_fixture(temporary)
+            report = target / "report.md"
+            report.write_text(
+                report.read_text(encoding="utf-8")
+                + "\n\n## Rendering check\n\n"
+                + "We see 0.031*** (0.010) and 0.012*** (0.004) if p<c, not p>c, at 5% & $20,000-$30,000.\n\n"
+                + "Then 0.12** for men but 0.05** for women, with $q^*$ and $p^*$.\n\n"
+                + f"**Smets (2003), [A \\[new\\] model](<{doi}>).** See [comparator 1]({doi}).\n\n"
+                + "> B_{t+1}=B_t; *** p<0.01, ** p<0.05, * p<0.1\n\n"
+                + "Replace “1990-2000” with “1990–2000”.\n\n"
+                + "| Object | Form |\n|---|---|\n| Posterior | P(A\\|B) |\n",
+                encoding="utf-8",
+            )
+            output = Path(temporary) / "hard.pdf"
+            output.write_bytes(MODULE.build_pdf(target, output, page_size="letter", font_dir=None))
+            reader = PdfReader(output)
+        text = " ".join(" ".join((page.extract_text() or "") for page in reader.pages).split())
+        for expected in (
+            "0.031*** (0.010) and 0.012*** (0.004) if p<c, not p>c, at 5% & $20,000-$30,000.",
+            "0.12** for men but 0.05** for women, with $q^*$ and $p^*$.",
+            "A [new] model",
+            "B_{t+1}=B_t; *** p<0.01, ** p<0.05, * p<0.1",
+            "“1990-2000” with “1990–2000”",
+            "P(A|B)",
+        ):
+            self.assertIn(expected, text)
+        addresses = {
+            annotation.get_object()["/A"]["/URI"]
+            for page in reader.pages
+            for annotation in page.get("/Annots") or []
+            if "/URI" in annotation.get_object().get("/A", {})
+        }
+        self.assertEqual(addresses, {doi})
+
+    def test_reportlab_keeps_the_quotation_with_the_issue_and_the_concern(self) -> None:
+        comments = "".join(
+            f"## PART{number:02}\n\n### {number}. Section {number}: A title\n"
+            f"<!-- finding_id: EMP-{number:02} -->\n\n"
+            f"**Issue**: OPEN{number:02} The point is stated in this sentence.\n\n**Relevant text**:\n\n"
+            f"> {'The manuscript says so. ' * 9}\n\n**Concern**: START{number:02} "
+            f"{'The reason follows here. ' * (18 + 5 * number)}\n\n**Suggestions**: Repair it.\n\n"
+            for number in range(1, 13)
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.copy_fixture(temporary)
+            (target / "report.md").write_text(
+                f"# Referee report\n\n{comments}", encoding="utf-8",
+            )
+            output = Path(temporary) / "portable.pdf"
+            output.write_bytes(MODULE.build_pdf(target, output, page_size="letter", font_dir=None))
+            pages = [page.extract_text() or "" for page in PdfReader(output).pages]
+        for number in range(1, 13):
+            with self.subTest(comment=number):
+                (page,) = [text for text in pages if f"OPEN{number:02}" in text]
+                self.assertIn(f"PART{number:02}", page)
+                self.assertIn(f"START{number:02}", page)
+
+    def test_characters_that_the_portable_fonts_lack_are_named(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            target = self.copy_fixture(temporary)
+            report = target / "report.md"
+            finding = re.search(r"finding_id: (\S+)", report.read_text(encoding="utf-8")).group(1)
+            report.write_text(
+                report.read_text(encoding="utf-8").replace("**Issue**: ", "**Issue**: 户 ", 1),
+                encoding="utf-8",
+            )
+            command = [
+                sys.executable, str(SCRIPT), str(target),
+                "--renderer", "reportlab", "--output", str(Path(temporary) / "out.pdf"),
+            ]
+            result = subprocess.run(command, capture_output=True, encoding="utf-8", check=True)
+        self.assertRegex(result.stdout, rf"note: report\.md: .*户 \(U\+6237, first in {finding}\)")
+
+    def test_text_after_a_one_line_equation_keeps_its_format_in_the_reportlab_pdf(self) -> None:
+        for equation in ("$$Y_t = C_t$$", "\\[Y_t = C_t\\]", "$$\nY_t = C_t\n$$"):
+            with self.subTest(equation=equation), tempfile.TemporaryDirectory() as temporary:
+                target = self.copy_fixture(temporary)
+                report = target / "report.md"
+                report.write_text(
+                    report.read_text(encoding="utf-8")
+                    + f"\n\n## Rendering check\n\n{equation}\n\n"
+                    + "The **next** paragraph cites [a page](https://example.org/p\u00e4per).\n",
+                    encoding="utf-8",
+                )
+                output = Path(temporary) / "equation.pdf"
+                output.write_bytes(MODULE.build_pdf(target, output, page_size="letter", font_dir=None))
+                reader = PdfReader(output)
+                text = " ".join(" ".join((page.extract_text() or "") for page in reader.pages).split())
+                addresses = [
+                    annotation.get_object()["/A"]["/URI"]
+                    for page in reader.pages
+                    for annotation in page.get("/Annots") or []
+                    if "/URI" in annotation.get_object().get("/A", {})
+                ]
+                self.assertIn("Y_t = C_t", text)
+                self.assertIn("The next paragraph cites a page.", text)
+                self.assertEqual(addresses, ["https://example.org/p%C3%A4per"])
 
     def test_cover_omits_internal_mode_audience_and_recommendation_cards(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -754,6 +856,74 @@ class GeneratePdfReportTests(unittest.TestCase):
             self.assertEqual(unrelated.read_text(encoding="utf-8"), "preserve me")
             self.assertEqual(obsolete.read_text(encoding="utf-8"), "old output")
             self.assertEqual((delivery_root / "paper-review.pdf").read_bytes(), pdf_before)
+
+    HANDOFF_FILES = (
+        "synthetic-valid-001-review-actions.json",
+        "revision-tasks.json",
+        "revision-tasks (1).json",
+        "revision-agent-brief.md",
+        "revision-response.json",
+        "revision-response.template.json",
+    )
+
+    def finalize_here(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(FINALIZER), *arguments, "--renderer", "reportlab"],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_saved_handoff_files_survive_the_next_finalization(self) -> None:
+        # The delivery README tells the author to save these files in the folder.
+        for separate in (False, True):
+            with self.subTest(separate=separate), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary) / "review"
+                target = Path(temporary) / "package" if separate else root / "supporting"
+                shutil.copytree(FIXTURE, target)
+                arguments = [str(target)] + (["--delivery-dir", str(root)] if separate else [])
+                first = self.finalize_here(*arguments)
+                self.assertEqual(first.returncode, 0, first.stderr)
+                for name in self.HANDOFF_FILES:
+                    (root / name).write_text(f"saved {name}\n", encoding="utf-8")
+                ledger_path = target / "findings.json"
+                ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+                ledger["findings"][0]["title"] = "The uniqueness claim fails when payoffs tie"
+                ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+                second = self.finalize_here(*arguments)
+                self.assertEqual(second.returncode, 0, second.stderr)
+                self.assertIn(
+                    "The uniqueness claim fails when payoffs tie",
+                    (root / "reports" / "referee-report.md").read_text(encoding="utf-8"),
+                )
+                for name in self.HANDOFF_FILES:
+                    self.assertEqual(
+                        (root / name).read_text(encoding="utf-8"), f"saved {name}\n"
+                    )
+
+    def test_an_unknown_delivery_entry_stops_finalization_before_it_changes_anything(self) -> None:
+        # A separate delivery folder is replaced as a whole, so an unknown file
+        # there would be deleted, not only left beside the new reports.
+        def hashes(folder: Path) -> dict[str, str]:
+            return {
+                path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in folder.rglob("*") if path.is_file()
+            }
+
+        for separate in (False, True):
+            for name in ("notes.txt", "reports/my-notes.md"):
+                with self.subTest(separate=separate, name=name), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary) / "review"
+                    target = Path(temporary) / "package" if separate else root / "supporting"
+                    shutil.copytree(FIXTURE, target)
+                    unknown = root / name
+                    unknown.parent.mkdir(parents=True, exist_ok=True)
+                    unknown.write_text("mine\n", encoding="utf-8")
+                    before = hashes(Path(temporary))
+                    arguments = [str(target)] + (["--delivery-dir", str(root)] if separate else [])
+                    result = self.finalize_here(*arguments)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(unknown.name, result.stderr)
+                    self.assertEqual(hashes(Path(temporary)), before)
 
 
 if __name__ == "__main__":

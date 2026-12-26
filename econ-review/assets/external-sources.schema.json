@@ -109,7 +109,18 @@
             {"type": "string", "format": "date"}
           ]
         },
-        "first_public_date_status": {"enum": ["verified", "reported", "unresolved"]},
+        "publication_date_precision": {
+          "enum": ["day", "month", "year"],
+          "description": "How much of publication_date is known. Store the first day of the month or year. Omit when the day is known."
+        },
+        "first_public_date_precision": {
+          "enum": ["day", "month", "year"],
+          "description": "How much of first_public_date is known. Store the first day of the month or year. Omit when the day is known."
+        },
+        "first_public_date_status": {
+          "enum": ["verified", "reported", "unresolved"],
+          "description": "Verified means verified at the stated precision."
+        },
         "work_family_id": {"type": "string", "pattern": "^WORK-[0-9]{2,}$"},
         "metadata_source_url": {"type": "string", "pattern": "^https://"},
         "record_status": {"enum": ["current", "corrected", "retracted", "withdrawn", "unknown"]},
@@ -131,6 +142,8 @@
             "source_type": {"type": "string", "pattern": "^EXT-[0-9]{2,}-SUP-[0-9]{2,}$"},
             "venue": {"type": "string", "pattern": "^EXT-[0-9]{2,}-SUP-[0-9]{2,}$"},
             "publication_date": {"type": "string", "pattern": "^EXT-[0-9]{2,}-SUP-[0-9]{2,}$"},
+            "publication_date_precision": {"type": "string", "pattern": "^EXT-[0-9]{2,}-SUP-[0-9]{2,}$"},
+            "first_public_date_precision": {"type": "string", "pattern": "^EXT-[0-9]{2,}-SUP-[0-9]{2,}$"},
             "first_public_date": {"type": "string", "pattern": "^EXT-[0-9]{2,}-SUP-[0-9]{2,}$"},
             "first_public_date_status": {"type": "string", "pattern": "^EXT-[0-9]{2,}-SUP-[0-9]{2,}$"},
             "metadata_source_url": {"type": "string", "pattern": "^EXT-[0-9]{2,}-SUP-[0-9]{2,}$"},
@@ -500,7 +513,7 @@
         "claim_text": {
           "type": "string",
           "minLength": 1,
-          "description": "A concise reviewer summary of the manuscript's literature or contribution claim, grounded by manuscript_anchor_ids. This field is not represented as a verbatim quotation in author-facing output."
+          "description": "The manuscript's literature or contribution claim, grounded by manuscript_anchor_ids: the paper's own sentence where one states the claim, otherwise a concise summary. The report puts it in quotation marks only when it is a sentence of the manuscript."
         },
         "manuscript_anchor_ids": {
           "type": "array",

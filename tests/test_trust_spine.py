@@ -521,6 +521,24 @@ class TrustSpineTests(unittest.TestCase):
                         errors,
                     )
 
+    def test_a_wrong_evidence_source_gives_the_path_and_the_id_to_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = self.copy_fixture(tmp)
+            ledger = json.loads((target / "findings.json").read_text(encoding="utf-8"))
+            run = json.loads((target / "run.json").read_text(encoding="utf-8"))
+            evidence = ledger["findings"][0]["evidence"][0]
+            manifest = json.loads(
+                (target / "evidence" / "source-manifest.json").read_text(encoding="utf-8")
+            )
+            anchor = next(row for row in manifest["anchors"] if row["id"] == evidence["anchor_id"])
+            source = next(row for row in manifest["sources"] if row["id"] == anchor["source_id"])
+            evidence["source"] = "ingestion/manuscript.md"
+            errors = MODULE.validate_trust_spine(target, run, ledger, MODULE.validate_schema)
+            self.assertTrue(any(
+                f"source does not match anchor {anchor['id']}; write its path {source['path']!r} "
+                f"or its ID {source['id']!r}" in error for error in errors
+            ), errors)
+
     def test_prefixed_normalized_transcription_matches_anchor_after_label(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = self.copy_fixture(tmp)

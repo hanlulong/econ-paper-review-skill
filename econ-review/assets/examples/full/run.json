@@ -1,0 +1,195 @@
+{
+  "schema_version": "0.4",
+  "review_id": "example-full-001",
+  "paper_title": "A Boundary Case in a Static Signaling Model",
+  "assessment_date": "2026-07-13",
+  "status": "draft",
+  "mode": "full",
+  "requested_mode": "full",
+  "delivered_mode": "full",
+  "mode_transition": "none",
+  "transition_reason": null,
+  "transition_source_review_id": null,
+  "finding_granularity": {
+    "policy": "one_per_defect",
+    "consolidation_policy": null,
+    "occurrence_basis": "related_locations",
+    "unique_defect_count": 2,
+    "occurrence_count": 3,
+    "evidence_record_count": 6
+  },
+  "provenance": {
+    "git_commit": null,
+    "git_dirty": null,
+    "source_tree_sha256": null,
+    "operating_system": "macOS 15",
+    "python_version": "3.12",
+    "node_version": null,
+    "package_versions": {},
+    "renderer": null,
+    "semantic_backend": null,
+    "ocr_backend": null,
+    "command": ["econ-review", "full", "sources/paper.md"],
+    "model_identity": null,
+    "prompt_identity": null,
+    "agent_count": 1
+  },
+  "target": {"venue": null, "tier": "unspecified"},
+  "paper_family": "theory",
+  "designs": ["static signaling model"],
+  "requested_addons": [],
+  "identity_handling": "identity_minimized",
+  "assessment_boundary": {
+    "sources": [
+      {
+        "source_id": "SRC-01",
+        "path": "sources/paper.md",
+        "status": "fully_read",
+        "notes": "Read in full.",
+        "sha256": "393cc4d5f9701fab039c77807fe6b47aaef9618fec9ee942652ad218fe5e53e5"
+      }
+    ],
+    "figures": "not_present",
+    "equations": "source_preserved",
+    "appendix": "not_available",
+    "notes": "The source is Markdown, so no compiled pages were checked."
+  },
+  "capabilities": {"live_literature_search": true, "replication_code": "not_supplied"},
+  "comment_policy": {"minimum_target": 0, "maximum": null, "substance_maximum": 100, "writing_maximum": 30, "exhaustive": true},
+  "stage_status": {
+    "intake": "passed",
+    "reconstruction": "passed",
+    "frontier": "passed",
+    "audit": "passed",
+    "counterargument": "passed",
+    "synthesis": "passed",
+    "verification": "passed",
+    "delivery": "pending"
+  },
+  "gates_loaded": [],
+  "counts": {"critical": 0, "major": 1, "minor": 1, "info": 0, "essential": 0},
+  "verification_passed": false,
+  "activated_burdens": [
+    {
+      "id": "claim_consistency",
+      "parent_id": "logical_validity",
+      "object_type": "claim",
+      "status": "active",
+      "activation_basis": "observed",
+      "triggers": [
+        {
+          "kind": "anchor",
+          "ref": "ANC-01",
+          "rationale": "The global uniqueness claim conflicts with the stated boundary case."
+        }
+      ],
+      "nonactivation_reason": null
+    },
+    {
+      "id": "logical_validity",
+      "parent_id": "logical_validity",
+      "object_type": "claim",
+      "status": "active",
+      "activation_basis": "observed",
+      "triggers": [
+        {
+          "kind": "anchor",
+          "ref": "ANC-01",
+          "rationale": "The proposition must be logically consistent with the boundary case."
+        }
+      ],
+      "nonactivation_reason": null
+    },
+    {
+      "id": "technical_validity",
+      "parent_id": "technical_validity",
+      "object_type": "theory",
+      "status": "active",
+      "activation_basis": "observed",
+      "triggers": [
+        {
+          "kind": "anchor",
+          "ref": "ANC-01",
+          "rationale": "The equilibrium statement requires a technically valid treatment of equality."
+        }
+      ],
+      "nonactivation_reason": null
+    },
+    {
+      "id": "methodological_validity",
+      "parent_id": "methodological_validity",
+      "object_type": "design",
+      "status": "active",
+      "activation_basis": "observed",
+      "triggers": [
+        {
+          "kind": "anchor",
+          "ref": "ANC-03",
+          "rationale": "The complete theoretical note is audited for whether its model domain can answer the stated uniqueness question."
+        }
+      ],
+      "nonactivation_reason": null
+    },
+    {
+      "id": "writing_mechanics",
+      "parent_id": "communication_integrity",
+      "object_type": "writing",
+      "status": "active",
+      "activation_basis": "observed",
+      "triggers": [
+        {
+          "kind": "anchor",
+          "ref": "ANC-02",
+          "rationale": "The proposition summary contains a subject-verb agreement error."
+        }
+      ],
+      "nonactivation_reason": null
+    },
+    {
+      "id": "source_support",
+      "parent_id": "source_support",
+      "object_type": "literature",
+      "status": "active",
+      "activation_basis": "observed",
+      "triggers": [
+        {
+          "kind": "anchor",
+          "ref": "ANC-03",
+          "rationale": "The complete manuscript was compared with the closest earlier work."
+        }
+      ],
+      "nonactivation_reason": null
+    },
+    {
+      "id": "figure_integrity",
+      "parent_id": "exhibit_integrity",
+      "object_type": "exhibit",
+      "status": "not_applicable",
+      "activation_basis": "not_applicable",
+      "triggers": [],
+      "nonactivation_reason": "The complete rendered source contains no figure or graphical object."
+    },
+    {
+      "id": "computational_validity",
+      "parent_id": "computational_validity",
+      "object_type": "computation",
+      "status": "active",
+      "activation_basis": "observed",
+      "triggers": [
+        {
+          "kind": "anchor",
+          "ref": "ANC-101",
+          "rationale": "One comment rests on a recomputed payoff comparison."
+        }
+      ],
+      "nonactivation_reason": null
+    }
+  ],
+  "telemetry": {
+    "passes": ["reconstruction", "substance audit", "writing audit", "verification"],
+    "agents_spawned": 0,
+    "wall_clock_seconds": null,
+    "input_tokens": null,
+    "output_tokens": null
+  }
+}

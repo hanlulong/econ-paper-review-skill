@@ -24,7 +24,8 @@ from safe_io import (  # noqa: E402
     strict_json_loads,
 )
 from trust_spine import (  # noqa: E402
-    EXTERNAL_METADATA_PROJECTION_FIELDS,
+    EXTERNAL_METADATA_PROJECTION_FIELDS,  # noqa: F401
+    bare_identifier,
     external_metadata_projection,
     validate_external_source_fragment,
 )
@@ -106,6 +107,22 @@ def _prepare(
         raise ValueError("spec.source.snapshot_path must be a string")
     source["snapshot_path"] = canonical_portable_path(snapshot_path)
 
+    metadata = source.get("bibliographic_metadata")
+    identifiers = metadata.get("identifiers") if isinstance(metadata, dict) else None
+    for identifier in identifiers if isinstance(identifiers, list) else []:
+        if isinstance(identifier, dict) and isinstance(identifier.get("value"), str):
+            identifier["value"] = bare_identifier(
+                identifier.get("scheme"), identifier["value"]
+            )
+
+    if isinstance(metadata, dict) and metadata.get("first_public_date_status") == "reported":
+        raise ValueError(
+            "spec.source.bibliographic_metadata.first_public_date_status is 'reported'. Which paper came "
+            "first can rest only on a date that a record of the paper shows. Open such a record, for example "
+            "the working-paper page, and write 'verified' with the precision it gives (day, month, or year). "
+            "If none can be opened, write 'unresolved' with first_public_date null"
+        )
+
     captures = spec.get("captures", [])
     if not isinstance(captures, list):
         raise ValueError("spec.captures must be an array")
@@ -120,8 +137,13 @@ def _prepare(
         excerpt = capture.get("excerpt")
         if not isinstance(excerpt, str) or not excerpt:
             raise ValueError(f"{label}.excerpt must be a nonempty string")
-        records.append(_support_record(capture.get("support_record"), f"{label}.support_record"))
-        excerpts.append(_normalize_lf(excerpt))
+        excerpt = _normalize_lf(excerpt)
+        record = _support_record(capture.get("support_record"), f"{label}.support_record")
+        # An abstract supports only its own words, so the excerpt is the proposition.
+        if record.get("access_scope") == "abstract" and "proposition" not in record:
+            record["proposition"] = " ".join(excerpt.split())
+        records.append(record)
+        excerpts.append(excerpt)
 
     metadata_capture = spec.get("metadata_projection")
     if metadata_capture is not None:
@@ -151,10 +173,9 @@ def _prepare(
             )
         if not isinstance(locator, str) or not locator:
             raise ValueError("spec.metadata_projection.locator must be a nonempty string")
-        metadata["field_support_record_ids"] = {
-            field: support_id for field in EXTERNAL_METADATA_PROJECTION_FIELDS
-        }
-        projection = _canonical_json(external_metadata_projection(source))
+        projected = external_metadata_projection(source)
+        metadata["field_support_record_ids"] = {field: support_id for field in projected}
+        projection = _canonical_json(projected)
         records.append(
             {
                 "id": support_id,

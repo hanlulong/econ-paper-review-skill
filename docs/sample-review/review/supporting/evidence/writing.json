@@ -2,8 +2,8 @@
   "schema_version": "0.4",
   "review_id": "synthetic-valid-001",
   "assessment_summary": "The synthetic manuscript is concise and readable. One objective subject-verb agreement error requires correction; no broader prose problem is present.",
-  "terminology_summary": "The fixture uses its equilibrium and boundary terminology consistently. No notation variant requires harmonization.",
-  "exhibit_summary": "The synthetic fixture contains no tables or figures, so no exhibit-writing issue is applicable.",
+  "terminology_summary": "The paper uses its terms for the equilibrium and the boundary case consistently. No symbol or term needs to change.",
+  "exhibit_summary": "The paper contains no tables or figures, so there is no exhibit wording to review.",
   "paper_type_lens": "Concise formal-theory paper with a proposition and boundary case.",
   "strengths": [
     "The synthetic manuscript states its model and proposition compactly."
@@ -58,7 +58,7 @@
       "reader_consequence": "The sentence states the paper's main proposition, making the agreement error unusually visible.",
       "priority": "required_copyedit",
       "render_verification": "verified_render",
-      "notes": "The singular grammatical subject is visible in the source and rendered fixture.",
+      "notes": "The singular subject is visible in both the source and the rendered page.",
       "coverage_unit_ids": ["paper"],
       "evidence_refs": [
         {"kind": "finding_evidence", "id": "EVD-WRT-01-A", "purpose": "direct_support"}

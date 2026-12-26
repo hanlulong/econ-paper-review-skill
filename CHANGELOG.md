@@ -5,6 +5,182 @@ All notable changes to Econ Review are recorded here. Versions follow
 `econ-review--vX.Y.Z`. The version is declared in both
 `econ-review/.claude-plugin/plugin.json` and `econ-review/.codex-plugin/plugin.json`.
 
+## 0.4.0 — not yet released
+
+This release fixes the problems that stopped or distorted finished reviews,
+makes the reports shorter and more accurate, and adds checks for four more
+research designs. Reviews finished with 0.3.3 still validate unchanged.
+
+### Finishing a review
+
+- A review with a finding under "Other major issues" can be finished again.
+  Since 0.3.0 the report no longer printed the IDs that its own check looks for,
+  so finalization failed (#46).
+- `finalize_review.py --preflight` lists every remaining problem at once, names
+  the finding each one belongs to, and changes nothing. A problem that occurs in
+  many places is stated once with its count; `--all-errors` prints every place.
+  Preflight also finds layout problems in the PDF and files that block the
+  delivery folder. A damaged file gives a list of what to fix instead of a crash.
+- The finalizer records the delivery step itself and writes every generated
+  file. Quick reviews with writing comments no longer need a hand-written
+  introduction.
+- Parallel requests, such as the same statistic for two samples, and ordinary
+  phrases such as "was written," or "block = 4 quarters" no longer stop
+  finalization.
+- Finished reviews record the Econ Review version that wrote them, so later
+  changes in report wording do not invalidate them. A review finished by an
+  earlier release stays valid as delivered; finalizing it again applies the
+  current rules, and the command says so.
+- Finalizing into a separate delivery folder no longer deletes your own files
+  there. An unknown file stops it before anything is changed.
+- The skill includes a finished quick review and a finished full review as
+  examples, lists which files are written by hand in each mode, and says how to
+  resume a review in a new session.
+
+### The report
+
+- Repair steps are no longer lost. Earlier versions dropped a suggestion when
+  40% of its words had already appeared, so a request to cluster by industry
+  could vanish after a request to cluster by state. This also happened in 0.3.x,
+  although the 0.3.0 notes said it could not.
+- When no journal is named, the report opens with a technical verdict: whether
+  the main claim is supported, and whether the paper must narrow its claim, needs
+  new analysis or a new solution, or both. The reason for the missing
+  recommendation stands beside it.
+- The report and the revision plan name the comments to settle before you reword
+  a number or a claim, because that work can change the results. "Other major
+  issues" lists comments by number and title instead of repeating them.
+- Comments no longer end with a routine "this shows X, not Y" sentence, and minor
+  and editing comments no longer end by saying what is not affected.
+- The revision plan is shorter. Each item gives the main repair, where to make
+  it, replacement wording if there is any, and how to tell that it is done. The
+  comment holds every step.
+- Suggested wording is checked against the whole review. It may not repeat a
+  cause, number, sign or scope that another comment disputes, and it keeps the
+  unfavorable part of a result.
+- Cited studies carry the year of the published version. A study that
+  contradicts a claim is reported with its result, even if only its abstract
+  could be read. Other works that a comment uses are listed with a full reference
+  at the end of the report.
+- Comment headings start with the section, table or figure where the package
+  knows it.
+- A quick review says so under the report title, and says when the writing was
+  not checked.
+- A new review cannot recommend Accept while a critical or major comment is
+  open, or Reject without a principal concern. In a later round, a Reject may
+  instead rest on a critical or major comment that you set aside; the report
+  names it.
+- When the only main concern is what the paper adds, the report no longer says
+  that its main claim is not supported.
+- In the PDF, significance stars, text after "<", dollar ranges, links and
+  quotations print as written. Long formulas, commands and addresses break across
+  lines, and a comment's issue, quotation and first lines of explanation stay on
+  one page. The fallback renderer no longer stops on starred estimates.
+
+### Checking the evidence
+
+- Before a comment says that the paper leaves something out, the review
+  searches the paper for it. The places read and the words searched for are
+  recorded in `evidence/verification.md`.
+- `stat_recompute.py` allows for rounding, so correctly rounded table numbers
+  are no longer called a mismatch. It also checks p-values, significance stars,
+  confidence intervals, differences, percent changes and two-group comparisons
+  of a yes-or-no outcome.
+- A proof is called wrong only with a counterexample, a failed step, or a
+  theorem whose condition is not met. Otherwise the review asks a question.
+- Working papers dated only to a month or year can count as earlier work.
+- A citation that does not support its sentence now leads to a comment, or is
+  named as one that could not be checked.
+- Ranges and derived numbers in a comment come from one stated case and carry
+  their assumptions. When one comment changes the sample or finds that two
+  policies move together, later tests and comparisons depend on it. When two
+  comments push an estimate in opposite directions, the review says which way the
+  balance goes or which check would settle it.
+- For model papers, the review checks which agents' problems and equilibrium
+  conditions are displayed and which are only asserted.
+
+### Research designs
+
+- New checks for randomized and survey experiments, shift-share and examiner
+  instruments, synthetic control, and local projections and VARs. Each is used
+  only when a headline claim relies on that design, cites the sources it was
+  checked against, and says what a reviewer should not ask for.
+- Corrected guidance for difference-in-differences, instrumental variables,
+  regression discontinuity, clustering, and sensitivity to omitted variables.
+  Points on which econometricians disagree are described that way.
+- The advice on the level of clustering covers both the design-based and the
+  model-based view, and gives the minimum that they share for ordinary panels.
+
+### PDF papers
+
+- Full reviews of a PDF can record economic terms, not only single symbols, in
+  the terminology map.
+- Papers read with OCR on every page no longer fail when they have figures or
+  equations, and one odd symbol no longer replaces a page's good text with OCR.
+- Double-spaced and line-numbered manuscripts read as continuous text, and a
+  sentence that runs over lines, blocks or pages can be quoted.
+- A table, figure or equation that the program cannot read can be marked as
+  covered once the reviewer has read it on the page image.
+
+### Second and later rounds
+
+- `round_reconciliation.py --start` opens the next round from your saved Review
+  Desk decisions. Each round has its own folder, such as `review-round-2`, and
+  finalizing stops before it can overwrite an earlier report.
+- A review can record that the paper still has a problem you chose to set aside,
+  instead of failing to finalize. When you set a critical or major comment aside,
+  the README and the report say so.
+- A comment that was resolved, replaced or set aside cannot come back under the
+  same ID in a later round.
+- When no comments are open, the README, report and revision plan say so.
+
+### Review Desk
+
+- Decisions are no longer lost when a review is open in two tabs, when a new
+  round starts, or when they come from a computer with a fast clock.
+- Reviews of a paper with an online appendix open, and each quoted passage is
+  checked against the document it came from.
+- Comments have the same numbers as in the report.
+- Two similar repair instructions, such as "Correct Table 1." and "Correct
+  Table 10.", are both shown.
+- The tools that build Review Desk are updated, which removes a critical Vite
+  problem. It could affect only a developer who exposes the development server to
+  a network, not the installed Review Desk.
+
+### Setup
+
+- The install prompt has your agent clone the repository and read the full guide
+  there. When Python packages cannot be installed, setup names the likely cause.
+- Setup prints the installed version, and explains what to do when a skills
+  folder is a symbolic link.
+- Pillow 13 and pypdf 7 are allowed. They fix published security problems in the
+  libraries that read images and PDFs. Python 3.10 keeps Pillow 12.3, because
+  Pillow 13 needs Python 3.11.
+
+### Upgrade notes
+
+- Finalizing an old, unfinished or reopened review with 0.4.0 applies the new
+  checks, including the search behind each comment about something missing. A
+  comment about something missing also needs one sentence that says so.
+- A PDF that 0.3.3 ingested needs `--force` to be ingested again, and block
+  numbers can change. Keep the existing ingestion for a review in progress.
+- Reviews that use the new freedoms may not validate with a 0.3.3 copy.
+- The core requirements changed, so the next setup builds a new managed Python
+  runtime instead of reusing the 0.3.3 one. This needs network access. Docling
+  is not in the new runtime; to keep using it, reinstall it after setup with the
+  commands in the 0.3.3 notes below.
+
+### Credits
+
+- Asking for a named failing step or a counterexample before calling a proof
+  wrong is an idea adapted from
+  [Davidvandijcke/coarse](https://github.com/Davidvandijcke/coarse) and
+  [gyf9712/stat-theory-skills](https://github.com/gyf9712/stat-theory-skills)
+  (both MIT; idea only, no code copied).
+- The work on missing information, proof claims and recomputed numbers was
+  guided by published tests of AI reviewers ([arXiv 2611.12820](https://arxiv.org/abs/2611.12820)
+  and [arXiv 2611.17052](https://arxiv.org/abs/2611.17052)).
+
 ## 0.3.3 — 2026-11-07
 
 A dependency release. Docling, the optional local proposal backend, moves to

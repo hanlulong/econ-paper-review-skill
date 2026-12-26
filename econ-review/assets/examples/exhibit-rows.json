@@ -1,0 +1,87 @@
+{
+  "about": "One row for figures.json and one for tables.json. Replace every value, including the hashes, which are placeholders. Set finding_ids to active findings, and give each figure and table its own coverage unit.",
+  "figure_row": {
+    "id": "FIG-01",
+    "source_id": "SRC-01",
+    "coverage_unit_id": "U-FIG-01",
+    "label": "Figure 1: Savings by month and group",
+    "pdf_pages": [12],
+    "source_locator": {"source_id": "SRC-01", "pages": [12], "context": "Page 12 of the manuscript, with the complete figure."},
+    "identity_keys": ["Figure 1", "Savings by month and group"],
+    "rendered_assets": [
+      {
+        "path": "evidence/pdf-ingestion/SRC-01/renders/page-0012.png",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "pdf_page": 12,
+        "render_type": "full_page",
+        "source_object_id": null,
+        "visible_identity": {
+          "basis": "figure_label",
+          "text": "Figure 1: Savings by month and group",
+          "status": "matched",
+          "notes": "The label printed on the page is the one in the text."
+        }
+      }
+    ],
+    "kind": "plot",
+    "visual_status": "clear",
+    "caption_text_status": "consistent",
+    "claim_correspondence_status": "issue",
+    "checks": {
+      "axes_scales_units": "Both axes are labeled; savings are in dollars and start at zero.",
+      "legend_series_panels": "Two series, treated and control, match the legend.",
+      "uncertainty": "No confidence bands are drawn, and the note does not say so.",
+      "legibility_accessibility": "The series can be told apart in grayscale.",
+      "visual_integrity": "The axis is not truncated."
+    },
+    "assessment_boundary": null,
+    "finding_ids": ["RESULT-02"],
+    "notes": "The text on page 11 calls the month-6 gap significant, but the figure shows no uncertainty."
+  },
+  "table_row": {
+    "id": "TBL-01",
+    "source_id": "SRC-01",
+    "coverage_unit_id": "U-TBL-01",
+    "label": "Table 2: Effect of reminders on savings",
+    "pdf_pages": [14],
+    "source_locator": {"source_id": "SRC-01", "pages": [14], "context": "Page 14 of the manuscript, with the complete table."},
+    "identity_keys": ["Table 2", "Effect of reminders on savings"],
+    "rendered_assets": [
+      {
+        "path": "evidence/pdf-ingestion/SRC-01/renders/page-0014.png",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "pdf_page": 14,
+        "render_type": "full_page",
+        "source_object_id": null,
+        "visible_identity": {
+          "basis": "table_label",
+          "text": "Table 2: Effect of reminders on savings",
+          "status": "matched",
+          "notes": "The label printed on the page is the one in the text."
+        }
+      }
+    ],
+    "render_status": "inspected",
+    "extraction_status": "consistent",
+    "visual_status": "clear",
+    "claim_correspondence_status": "consistent",
+    "checks": {
+      "number_title_panels": {"status": "clear", "result": "The number, title, and two panels match the text."},
+      "row_column_alignment": {"status": "clear", "result": "Every estimate sits under its column heading."},
+      "cell_completeness": {"status": "clear", "result": "The empty cells in column 1 are the omitted controls, as the note says."},
+      "units_transformations": {"status": "clear", "result": "Savings are in dollars; column 3 is in logs and is labeled so."},
+      "sample_denominator_support": {"status": "clear", "result": "The sample sizes add up to the 1,200 workers in Section 3."},
+      "uncertainty_inference": {"status": "clear", "result": "Standard errors are in parentheses, clustered by branch."},
+      "definitions_sources": {"status": "clear", "result": "The note defines each variable and names the survey."},
+      "cross_table_consistency": {"status": "clear", "result": "The control mean is the one in Table 1."},
+      "calculation_traceability": {
+        "status": "clear",
+        "result": "The percentage effect in the last row is the estimate divided by the control mean."
+      },
+      "text_claim_reconciliation": {"status": "clear", "result": "The 6 percent in the abstract is the estimate in column 2."}
+    },
+    "assessment_boundary": null,
+    "finding_ids": [],
+    "notes": "The page image was read separately from the extracted text."
+  }
+}

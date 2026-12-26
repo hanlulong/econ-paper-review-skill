@@ -1,6 +1,8 @@
 # A Boundary Case in a Static Signaling Model
 
-**Full review. Recommendation: Not assessed. 1 substantive comment; 1 editing comment.**
+**The main claim is not yet supported. The main concern can be corrected with the data or model in hand, but the conclusion may have to change.**
+
+**Full review. Recommendation: Not assessed, because no target journal was named. 1 substantive comment; 1 editing comment.**
 
 Assessment date: 2026-07-13
 
@@ -8,7 +10,7 @@ Start with [paper-review.pdf](paper-review.pdf). It combines the referee report,
 
 ## Other reader files
 
-- [Referee report](reports/referee-report.md) - overall assessment and exhaustive detailed comments.
+- [Referee report](reports/referee-report.md) - overall assessment and detailed comments.
 - [Editing comments](reports/editing-comments.md) - writing, terminology, mechanics, and presentation.
 - [Revision plan](reports/revision-plan.md) - prioritized actions and completion evidence.
 
@@ -21,8 +23,8 @@ Your decisions are saved in that browser for that address only. Export them befo
 ## Next round
 
 1. In Review Desk, decide every comment, open **My revision plan**, click **Download decisions** (it saves `<review-id>-review-actions.json`) and **Advanced task file** (`revision-tasks.json`), and save both in this folder.
-2. Revise the paper, or hand the exported revision plan to your agent.
-3. Ask your agent: "Review the revised paper as round 2 using this review folder." The next round rechecks every decision and sweeps the whole paper again.
+2. Revise the paper, or hand the exported revision plan to your agent. If an agent did the work, save its `revision-response.json` in this folder too.
+3. Ask your agent: "Review the revised paper as the next round of the review in this folder." The next round rechecks every decision and sweeps the whole paper again. It gets a folder of its own, so this review stays as it is.
 
 ## Supporting material
 

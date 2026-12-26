@@ -22,19 +22,17 @@ The synthetic manuscript is concise and readable. One objective subject-verb agr
 
 | Section | Current job | What works | Reader friction | Revision direction | Related comments |
 |---|---|---|---|---|---|
-| Complete synthetic manuscript | State the model, proposition, and boundary prediction. | The economic object and boundary case are easy to locate. | One subject-verb agreement error interrupts the proposition summary. | Correct the verb while preserving the concise structure. | Editing comment 1: The proposition summary has a subject-verb agreement error |
+| Complete synthetic manuscript | State the model, proposition, and boundary prediction. | The economic object and boundary case are easy to locate. | One subject-verb agreement error interrupts the proposition summary. | Correct the verb while preserving the concise structure. | Editing comment 1 |
 
 ## Terminology, definitions, and notation
 
-The fixture uses its equilibrium and boundary terminology consistently. No notation variant requires harmonization.
+The paper uses its terms for the equilibrium and the boundary case consistently. No symbol or term needs to change.
 
-| Object | Status | Preferred form | Variants checked | Locations checked | Related comments |
-|---|---|---|---|---|---|
-| equilibrium action | consistent | equilibrium action | equilibrium action | Complete synthetic manuscript | — |
+Checked and used consistently: equilibrium action.
 
 ## Tables and figures as writing
 
-The synthetic fixture contains no tables or figures, so no exhibit-writing issue is applicable.
+The paper contains no tables or figures, so there is no exhibit wording to review.
 
 ## Mechanics and copyedit inventory
 
@@ -44,11 +42,7 @@ The synthetic fixture contains no tables or figures, so no exhibit-writing issue
 <!-- occurrence_source: main_manuscript; render_verification: verified_render -->
 - **Section 3, paragraph 2:** Replace “The proposition characterize the model's comparative static.” with “The proposition characterizes the model's comparative static.”
 
-See editing comment 1: The proposition summary has a subject-verb agreement error for the full explanation and revision request.
-
-**Why it matters:** The sentence states the paper's main proposition, making the agreement error unusually visible.
-
-The singular grammatical subject is visible in the source and rendered fixture.
+See editing comment 1.
 
 ## Style and writing improvements
 
@@ -68,7 +62,7 @@ No costly repetition or conflicting duplicate framing was identified.
 **Relevant text**:
 > The proposition characterize the model's comparative static.
 
-**Concern**: The error appears in the sentence summarizing the main proposition, making a simple copyedit unusually visible. The surrounding prose is otherwise concise and readable. Only this occurrence was found in the supplied manuscript.
+**Concern**: The error appears in the sentence summarizing the main proposition, making a simple copyedit unusually visible. The surrounding prose is otherwise concise and readable.
 
 **Suggestions**: Replace “characterize” with “characterizes.”
 

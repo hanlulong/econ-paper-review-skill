@@ -1,6 +1,6 @@
 # Review Actions Handoff
 
-`review-actions.json` is an author-response sidecar, not a mutation of the verified findings ledger. It lets work recorded in the local viewer survive regeneration and inform a later review round.
+`review-actions.json`, which Review Desk saves as `<review-id>-review-actions.json`, is an author-response sidecar, not a mutation of the verified findings ledger. It lets work recorded in the local viewer survive regeneration and inform a later review round.
 
 The portable handoff records manuscript basenames or other non-sensitive labels plus a content hash when one was actually computed. It must not copy absolute paths, usernames, client names, or confidential directory structure from `run.json`. Full local provenance remains in the private review package.
 
@@ -21,16 +21,17 @@ Never translate `ready_for_recheck` into canonical `resolved` without reopening 
 
 ## Next-round intake
 
-When the user supplies a handoff:
+When the user supplies a handoff, open the new round as [revision-cycle.md](revision-cycle.md#3-next-round-intake) describes; its command makes the checks in steps 1 and 2 for the current export format, except the comparison of manuscript hashes. Then:
 
-1. Run `python3 "$SKILL_ROOT/scripts/validate_review_actions.py" <review-actions.json>`, which validates the schema, unique IDs, history order, and timestamps.
+1. Run `"$REVIEW_PYTHON" "$SKILL_ROOT/scripts/validate_review_actions.py" <review-actions.json>`, which validates the schema, unique IDs, history order, and timestamps.
 2. Compare `source_review_id`, source manuscript hashes when available, and the source fingerprint with the prior review package. Report mismatches; do not silently discard the file.
 3. Reconcile entries only by exact stable `finding_id`. A review round belongs to the same lineage only when it reviews a revision of the same manuscript and intentionally retains `run.review_id`; unrelated papers or fresh review exercises must use a new review ID. Retain a finding ID only when the underlying issue is the same, even if its wording or rank changes. Assign a new ID when the diagnosis materially changes. List unmatched prior entries and new current findings separately.
 4. For `ready_for_recheck`, inspect any note, the manuscript, exhibits, appendix, and affected claim family. Set the canonical finding to `resolved` only after the repair and its `resolved_when` condition pass.
 5. For `challenged`, rerun the counterargument and verification pass using the supplied response as an author-side claim. The result may remain open, become weakened, or be dismissed; record the evidence.
 6. Keep `deferred` findings active unless the paper has independently changed enough to resolve them.
 7. For `not_relevant` and `not_addressable`, retain the imported entry in the evidence trail but exclude that exact finding ID from the next-round active report, editing comments, viewer queue, and generated revision plan. Do not use the exclusion to suppress a materially new issue under a recycled ID.
-8. Preserve the handoff in the new review evidence trail and summarize imported, excluded, unmatched, and newly created findings in `evidence/verification.md`.
+   The audit files still say what the paper does. If the revised paper keeps the problem, keep the adverse status of each claim, coverage, exhibit, analytical, literature, or writing row, and cite the excluded ID in its `finding_ids`; for these rows it counts as the comment that the row needs. The finding's own evidence is gone, so support the row with `anchor` references instead of `finding_evidence`. In `evidence/candidates.json`, give the candidate the disposition `user_excluded` with the excluded ID as `finding_id`. Lists of open comments leave it out: `highest_return_finding_ids` and `finding_links` in `evidence/writing.json`, the concerns in `synthesis.json`, and `fix.dependencies` of the comments that remain. The recommendation still judges the paper as it stands. If a Reject rests on an excluded critical or major comment, say so in `posture_rationale` and cite its ID in the `finding_ids` of that support mapping, beside the claim it concerns; the report then names the comment. The assessment and the section table in `evidence/writing.json` are printed as you write them, so do not repeat the request there. This holds for comments set aside in this round or in an earlier one, and for no other inactive ID.
+8. `evidence/round-reconciliation.json` is the record of the handoff. Write `evidence/handoff-summary.md` only when something does not fit there, such as a manuscript hash that differs; a sentence for each is enough, for example “The decisions file was made with a later version of the paper than the one reviewed. The author confirmed that the decisions still hold.” Do not put the summary in `evidence/verification.md`: finalization rewrites that file from `verification.json`.
 
 For v0.4, also validate event UUID uniqueness, the immediate-predecessor parent chain, chronological order, replayed disposition, note, personal priority, reviewed state, and maximum sizes. Never trust client-supplied current fields when they disagree with the event chain. An excluded disposition must have `reviewed: true`.
 

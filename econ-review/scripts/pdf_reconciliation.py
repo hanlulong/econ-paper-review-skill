@@ -33,6 +33,9 @@ CRITICAL_TOKEN = re.compile(
     r"(?:[+\-−–±]?[0-9]+(?:[.,][0-9]+)*)|[=<>≤≥±×÷−]|[Α-ω]|(?:\\[A-Za-z]+)"
 )
 MIN_BLOCK_TEXT_SIMILARITY = 0.35
+# A bracket piece missing from the text layer is visible in the render and
+# changes no symbol, so it does not by itself call for a check.
+LARGE_BRACKET = "large bracket"
 
 
 class _PreparedBlockElement(NamedTuple):
@@ -293,7 +296,11 @@ def build_page_packets(
         reasons: list[str] = []
         if page["status"] == "bounded":
             reasons.append("no_usable_page_text")
-        if page["replacement_character_count"] or page["private_use_character_count"]:
+        unreadable = [
+            row for row in page.get("unreadable_glyphs", [])
+            if any(glyph["likely"] != LARGE_BRACKET for glyph in row["glyphs"])
+        ]
+        if page["replacement_character_count"] or page["private_use_character_count"] or unreadable:
             reasons.append("suspicious_glyphs")
         if page_objects:
             reasons.append("structured_or_visual_objects")
@@ -332,6 +339,9 @@ def build_page_packets(
             "adjacent_page_renders": adjacent,
             "adjudication_required": bool(reasons),
             "routing_reasons": reasons,
+            # Present only when there is something to check, so packets of
+            # older ingestions stay reproducible.
+            **({"unreadable_glyphs": unreadable} if unreadable else {}),
         })
     return {
         "schema_version": "0.1",

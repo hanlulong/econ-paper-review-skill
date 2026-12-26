@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import re
@@ -29,7 +30,9 @@ class GenerateReportsTests(unittest.TestCase):
         ledger = MODULE.load(FIXTURE / "findings.json")
         synthesis = MODULE.load(FIXTURE / "synthesis.json")
         run = MODULE.load(FIXTURE / "run.json")
-        self.assertEqual(MODULE.render_report(ledger, synthesis), (FIXTURE / "report.md").read_text(encoding="utf-8"))
+        self.assertEqual(
+            MODULE.render_report(ledger, synthesis, run=run), (FIXTURE / "report.md").read_text(encoding="utf-8"),
+        )
         self.assertEqual(MODULE.render_writing_report(FIXTURE, ledger), (FIXTURE / "editing-comments.md").read_text(encoding="utf-8"))
         self.assertEqual(
             MODULE.render_landing_page(FIXTURE, ledger, synthesis, run, include_writing=True),
@@ -41,22 +44,38 @@ class GenerateReportsTests(unittest.TestCase):
         )
 
     def test_suggestions_state_a_paraphrased_repair_once(self) -> None:
-        # Pairs taken from the bundled sample review, where both versions were printed.
         cases = (
             ("Delete one occurrence of the.", "Change the the to the.", "Delete one occurrence of the."),
             (
-                "Change 34 percent to 3.4 percent and audit every headline magnitude for decimal consistency.",
-                "Replace 34 percent with 3.4 percent and synchronize the chosen log-point or percent transformation across all summaries.",
-                "Change 34 percent to 3.4 percent and audit every headline magnitude for decimal consistency.",
+                "Change 34 percent to 3.4 percent and check the abstract.",
+                "Replace 34 percent with 3.4 percent.",
+                "Change 34 percent to 3.4 percent and check the abstract.",
             ),
             (
-                "Correct the record to The Economic Journal, 2011, 121(552):505-532, with the verified DOI.",
-                "Replace the journal, year, volume, and issue with the official record and add the verified DOI.",
-                "Correct the record to The Economic Journal, 2011, 121(552):505-532, with the verified DOI.",
+                "Narrow the claim in Section 3.",
+                "Narrow the claim in Section 3. Narrow the claim in Section 3.",
+                "Narrow the claim in Section 3.",
+            ),
+            # The fuller version of a step takes the place of the shorter one.
+            (
+                "Correct the second paragraph.",
+                "Replace of with for in the second paragraph.",
+                "Replace of with for in the second paragraph.",
+            ),
+            (
+                "Re-estimate Table 2 with standard errors clustered by state. Cite the panel in Section 2.",
+                "Re-estimate Table 2 with standard errors clustered by state and report the number of clusters.",
+                "Re-estimate Table 2 with standard errors clustered by state and report the number of clusters. "
+                "Cite the panel in Section 2.",
             ),
         )
         for what, how, expected in cases:
-            self.assertEqual(MODULE.merge_repair(what, how), expected)
+            with self.subTest(how=how):
+                self.assertEqual(MODULE.merge_repair(what, how), expected)
+        # Of these two, only the longer one asks for both sets of results.
+        both = "Report results with and without controls."
+        for pair in ((both, "Report results without controls."), ("Report results without controls.", both)):
+            self.assertEqual(MODULE.merge_repair(*pair), both)
         # New implementation detail and contingencies are kept.
         merged = MODULE.merge_repair(
             "Treat the current causal magnitude as provisional and narrow the claim.",
@@ -68,6 +87,83 @@ class GenerateReportsTests(unittest.TestCase):
             MODULE.split_sentences("Encode Pedro H. C. Sant'Anna and A. Colin Cameron. Rebuild it."),
             ["Encode Pedro H. C. Sant'Anna and A. Colin Cameron.", "Rebuild it."],
         )
+
+    def test_suggestions_keep_every_distinct_instruction(self) -> None:
+        # Each pair shares most of its words. Before 0.4.0 the report printed
+        # one sentence of most of them, and the validator refused others.
+        pairs = (
+            # From the bundled sample review: the second sentence names a new step.
+            (
+                "Change 34 percent to 3.4 percent and audit every headline magnitude for decimal consistency.",
+                "Replace 34 percent with 3.4 percent and synchronize the chosen log-point or percent transformation across all summaries.",
+            ),
+            (
+                "Correct the record to The Economic Journal, 2011, 121(552):505-532, with the verified DOI.",
+                "Replace the journal, year, volume, and issue with the official record and add the verified DOI.",
+            ),
+            (
+                "Report the first-stage F-statistic for the full sample in Table 2.",
+                "Report the first-stage F-statistic for the rural sample in Table 2.",
+            ),
+            (
+                "Report the first-stage F-statistic for the 1990 instrument.",
+                "Report the first-stage F-statistic for the 2000 instrument.",
+            ),
+            (
+                "Re-estimate Table 2 with standard errors clustered by state.",
+                "Re-estimate Table 2 with standard errors clustered by industry, because treatment is assigned at the industry level.",
+            ),
+            (
+                "Cluster the standard errors by municipality in the event study and heterogeneity tables.",
+                "Report wild-cluster bootstrap intervals for the event study and heterogeneity tables by municipality.",
+            ),
+            ("Report clustered standard errors in Table 2.", "Cluster the standard errors in Table 2 by state."),
+            ("Report the welfare gain under the baseline calibration.", "Report the welfare gain under the alternative calibration."),
+            ("Compare outcomes with the treated group.", "Compare outcomes with the never-treated group."),
+            ("Compare outcomes with the treated group.", "Compare outcomes with the newly treated group."),
+            ("Compare treated states before 2008 with control states after 2008.", "Compare control states before 2008 with treated states after 2008."),
+            ("Correct Table 1 to report medians.", "Correct Table 4 to report medians."),
+            ("Correct Table 1.", "Correct Table 10."),
+            ("Report the sample.", "Report the sample size."),
+            # The second request is narrower, or is a second thing to do.
+            ("Report the F statistic.", "Report the F statistic for the rural sample."),
+            ("Report the mean wage.", "Report the mean wage by region."),
+            ("Delete the claim.", "Delete the claim from the abstract."),
+            ("Add controls.", "Add controls to Table 2."),
+            ("Report the F statistic.", "Also report the F statistic and its p-value for women."),
+            ("Explain how the instrument was chosen.", "Explain why the instrument was chosen."),
+            ("State who was surveyed.", "State what was surveyed."),
+            ("Move the table to the appendix.", "Move the table from the appendix."),
+            ("Cluster the standard errors by state.", "Explain why you cluster the standard errors by state."),
+            ("Correct panel A of Table 3.", "Correct panel B of Table 3."),
+            ("Report results with controls.", "Report results without controls."),
+            ("Report the bounds.", "Report the bounds if the leads persist."),
+            ("Report the bounds.", "Should the leads persist, report the bounds."),
+            ("Add controls to Table 2.", "Report controls in Table 2."),
+            ("Use one lag.", "Use two lags."),
+            ("Change the elasticity to 0.5.", "Change the elasticity to -0.5."),
+            ("Keep firms with p < 0.05.", "Keep firms with p > 0.05."),
+            ("Define $e_{it}$ by firm.", "Define $e_{is}$ by firm."),
+            ("Correct the preposition in the second paragraph.", "Replace of with for in the second paragraph."),
+            ("Correct the abstract.", "Change that to which."),
+            ("Delete the stray comma in the abstract.", "Delete which."),
+            ("报告结果。", "报告结果，如果趋势持续。"),
+            (
+                "Report the sample size and drop the estimates of Table 3.",
+                "Report the estimates of Table 3.",
+            ),
+        )
+        for pair in pairs:
+            for first, second in (pair, pair[::-1]):
+                with self.subTest(first=first, second=second):
+                    self.assertEqual(MODULE.merge_repair(first, second), f"{first} {second}")
+        self.assertEqual(MODULE.merge_repair("…", "Cluster."), "… Cluster.")
+        # Two sentences together do not make a third one redundant.
+        three = (
+            "Report the IV estimates for men in Table 2. Report the OLS estimates for women in Table 3.",
+            "Report the IV estimates for women in Table 3.",
+        )
+        self.assertEqual(MODULE.merge_repair(*three), " ".join(three))
 
     def test_dedupe_keeps_short_specific_and_non_latin_sentences(self) -> None:
         merge = MODULE.merge_repair
@@ -120,6 +216,40 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertIn("Cluster by state.", report)
         self.assertIn("Pre-2010 only.", report)
 
+    def test_concern_prints_the_evidence_limit_only_when_it_is_new(self) -> None:
+        row = copy.deepcopy(MODULE.load(FIXTURE / "findings.json")["findings"][0])
+        row.update(
+            title="Figure 2 does not support parallel trends",
+            issue="Productivity was already rising in the three years before connection.",
+            why_it_matters="Early districts may have been growing faster, so the estimate can include that growth.",
+            reader_effect="",
+        )
+        cases = (
+            # The limit repeats the comment, so it stays in the ledger.
+            ("The figure establishes a rise before connection; it does not establish parallel trends.", False),
+            ("Figure 2 shows a jump in the year of connection, but it does not support parallel trends.", False),
+            # Each of these tells the author something more.
+            ("The figure establishes a rise before connection; it does not show whether prices rose too.", True),
+            ("The figure shows a gap of 2.1 points; it does not establish parallel trends.", True),
+            ("The districts were chosen before 2008.", True),
+        )
+        for boundary, printed in cases:
+            with self.subTest(boundary=boundary):
+                row["evidence_boundary"] = boundary
+                self.assertEqual(boundary in MODULE.detail_block(1, row), printed)
+        # In a small comment it would be a reassuring last sentence.
+        row["evidence_boundary"] = "Column 1, which has no controls, is unaffected."
+        for change, printed in (
+            ({"severity": "critical"}, True), ({"severity": "major"}, True),
+            ({"severity": "minor"}, False), ({"severity": "info"}, False),
+            ({"severity": "major", "report_channel": "writing"}, False),
+        ):
+            with self.subTest(change=change):
+                self.assertEqual(row["evidence_boundary"] in MODULE.detail_block(1, {**row, **change}), printed)
+        # A Concern is never left empty.
+        row.update(severity="minor", why_it_matters="", evidence_boundary=cases[0][0])
+        self.assertIn(cases[0][0], MODULE.detail_block(1, row))
+
     def test_concern_drops_sentences_that_restate_the_issue(self) -> None:
         concern = MODULE.restated_concern_removed(
             "Table 1 reports an employee mean above the employee maximum.",
@@ -130,6 +260,16 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertIn("A mean cannot exceed the maximum", concern)
         self.assertIn("Readers cannot trust", concern)
         self.assertNotIn("Table 1 reports", concern)
+        # A sentence that shares most words with the issue can still say something new.
+        self.assertEqual(
+            MODULE.restated_concern_removed(
+                "The elasticity is identified from variation across states.",
+                "Prices differ across states for other reasons.",
+                "The elasticity is not identified from variation across states.",
+            ),
+            "Prices differ across states for other reasons. "
+            "The elasticity is not identified from variation across states.",
+        )
 
     def test_verbatim_quotes_rejoin_pdf_line_breaks(self) -> None:
         row = {
@@ -171,6 +311,72 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertTrue(citation.startswith("Giulia Canzian, Samuele Poy, and Simone Schüller (2019), [Broadband"))
         self.assertTrue(citation.endswith(", Regional Science and Urban Economics, doi:10.1016/j.regsciurbeco.2019.03.002"))
 
+    def test_citation_year_belongs_to_the_version_whose_venue_is_printed(self) -> None:
+        # Karlan et al. circulated in 2010 and appeared in Management Science in 2016.
+        dates = {"first_public_date": "2010-07-01", "publication_date": "2016-12-01"}
+        for metadata, year in (
+            (dates, "2016"),
+            ({"first_public_date": "2010-07-01", "publication_date": None}, "2010"),
+        ):
+            with self.subTest(year=year):
+                citation = MODULE._source_citation({
+                    "id": "EXT-01", "title": "How Reminders Increase Saving",
+                    "bibliographic_metadata": {
+                        **metadata, "authors": [{"name": "Dean Karlan"}], "venue": "Management Science",
+                    },
+                })
+                self.assertEqual(citation, f"Dean Karlan ({year}), How Reminders Increase Saving, Management Science")
+
+    def test_each_suggested_revision_follows_its_own_study(self) -> None:
+        def source(number: int) -> dict:
+            return {"id": f"EXT-0{number}", "title": f"Study {number}", "stable_id": f"doi:10.1/{number}"}
+
+        def comparison(number: int, relation: str) -> dict:
+            return {
+                "id": f"LIT-CMP-0{number}", "source_id": f"EXT-0{number}", "claim_id": "LIT-CLM-01",
+                "relation_type": relation, "assessment_state": "supported",
+                "source_contribution": f"Study {number} reports a gain", "overlap": f"Study {number} asks the same",
+                "surviving_difference": f"Study {number} uses bank records",
+            }
+
+        def screening(number: int, *comparisons: int, change: str) -> dict:
+            return {
+                "id": f"LIT-SCR-0{number}", "comparison_ids": [f"LIT-CMP-0{item}" for item in comparisons],
+                "materiality": "material", "materiality_effect": "narrows_contribution",
+                "disposition": "material_prior_work", "recommended_change": change,
+            }
+
+        lines = MODULE.contribution_comparison_lines({
+            "schema_version": "0.4",
+            "sources": [source(1), source(2), source(3)],
+            "frontier_audit": {
+                "work_families": [],
+                "claim_assessments": [{
+                    "id": "LIT-CLM-01", "claim_text": "Reminders raise saving everywhere",
+                    "assessment": "contradicted", "assessment_note": "Study 2 finds no gain",
+                    "fair_restatement": "Reminders raised saving in one factory.",
+                }],
+                # The closest study is printed first, whatever the order here.
+                "literature_comparisons": [
+                    comparison(1, "adjacent_contribution"), comparison(2, "closest_antecedent"),
+                    comparison(3, "material_overlap"),
+                ],
+                "candidate_screening": [
+                    screening(1, 1, change="Compare the sizes."),
+                    screening(2, 2, change="Cite Study 2 first."),
+                    screening(3, 3, change="Compare the sizes."),
+                ],
+            },
+        })
+        text = "\n".join(lines)
+        self.assertEqual(
+            [line.split(".")[0] for line in lines if line.startswith("**Study") or line.startswith("**Suggested")],
+            ["**Study 2", "**Suggested revision:** Cite Study 2 first",
+             "**Study 3", "**Suggested revision:** Compare the sizes", "**Study 1"],
+        )
+        self.assertEqual(text.count("Compare the sizes."), 1)
+        self.assertNotIn("Suggested revisions", text)
+
     def test_author_artifacts_have_compact_cross_navigation(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         synthesis = MODULE.load(FIXTURE / "synthesis.json")
@@ -193,9 +399,11 @@ class GenerateReportsTests(unittest.TestCase):
         for audit_label in ("Linked findings", "verified render", "**Result:**", "**Checked:**"):
             self.assertNotIn(audit_label, visible_writing)
             self.assertNotIn(audit_label, visible_report)
-        self.assertIn("This can be corrected within the current design.", visible_report)
+        self.assertIn(
+            "The main concern can be corrected with the data or model in hand, but the conclusion may have to change.",
+            visible_report,
+        )
         self.assertIn("The proposition characterizes the model's comparative static.", visible_writing)
-        self.assertIn("**Why it matters:**", visible_writing)
 
     def test_landing_page_is_viewer_optional_and_maps_manifest_documents(self) -> None:
         landing = MODULE.render_landing_page(
@@ -286,7 +494,7 @@ class GenerateReportsTests(unittest.TestCase):
             self.assertIn("## Progress since the prior review", report)
             self.assertIn("1 prior comment resolved", report)
             self.assertIn("3 prior comments still active", report)
-            self.assertIn("1 prior comment excluded by the user", report)
+            self.assertIn("1 prior comment set aside by the author", report)
             self.assertIn("2 new issues", report)
             self.assertLess(
                 report.index("## Progress since the prior review"),
@@ -401,8 +609,11 @@ class GenerateReportsTests(unittest.TestCase):
         synthesis = MODULE.load(FIXTURE / "synthesis.json")
         synthesis["principal_concerns"] = []
         synthesis["other_major_finding_ids"] = []
+        ledger["findings"][0].update(severity="minor", decision_role="revision_value", essential=False)
         rendered = MODULE.render_report(ledger, synthesis)
-        self.assertIn("No verified issue currently meets", rendered)
+        self.assertIn("No issue found in this review would prevent publication by itself.", rendered)
+        self.assertIn("No other issue is likely to change the overall assessment.", rendered)
+        self.assertIn("Nothing in this review overturns the main claim. The comments ask for smaller corrections.", rendered)
 
     def test_verified_material_comparators_are_named_in_the_referee_report(self) -> None:
         external = {
@@ -496,12 +707,15 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertIn("is convincing only in a narrower form", rendered)
         self.assertIn("A more defensible formulation is", rendered)
         self.assertIn(
-            "The manuscript's relevant claim is: "
-            "This is the first paper to characterize the equality boundary.",
+            "The paper claims, in short: This is the first paper to characterize the equality boundary. "
+            "That claim is convincing only in a narrower form. The earlier work",
             rendered,
         )
+        # What the two papers share stays in the evidence file.
+        self.assertNotIn("Both papers characterize", rendered)
+        self.assertNotIn("The proof object is the same", rendered)
         self.assertLess(
-            rendered.index("The manuscript's relevant claim is"),
+            rendered.index("The paper claims, in short:"),
             rendered.index("A Synthetic Closest Result"),
         )
         self.assertNotIn("The manuscript states:", rendered)
@@ -547,8 +761,36 @@ class GenerateReportsTests(unittest.TestCase):
         comparison_text = "\n".join(
             MODULE.contribution_comparison_lines(multiple_claims)
         )
-        self.assertEqual(comparison_text.count("One relevant claim is"), 1)
-        self.assertEqual(comparison_text.count("Another relevant claim is"), 1)
+        self.assertIn(
+            "The literature bears on these claims of the paper:\n\n"
+            "1. This is the first paper to characterize the equality boundary. That claim is convincing only",
+            comparison_text,
+        )
+        self.assertIn(
+            "\n2. The application is entirely new to this literature. The prior paper studies a neighboring application. ",
+            comparison_text,
+        )
+        self.assertNotIn("The paper claims", comparison_text)
+        self.assertNotIn("That claim may hold", comparison_text)
+
+        # A sentence of the paper is quoted, across the line breaks of its text layer.
+        manuscript = "We ask a question. This is the first\npaper to charac-\nterize the equality boundary. It is long."
+        self.assertIn(
+            "The paper claims: “This is the first paper to characterize the equality boundary.” That claim is",
+            "\n".join(MODULE.contribution_comparison_lines(external, manuscript=manuscript)),
+        )
+        # So is a sentence that carries TeX commands in the source.
+        tex = r"This is \emph{the first} paper to characterize~the \textbf{equality} boundary."
+        self.assertIn(
+            "The paper claims: “This is the first paper to characterize the equality boundary.” That claim is",
+            "\n".join(MODULE.contribution_comparison_lines(external, manuscript=tex)),
+        )
+        quoted = "\n".join(MODULE.contribution_comparison_lines(multiple_claims, manuscript=manuscript))
+        self.assertIn("1. “This is the first paper to characterize the equality boundary.” That claim is", quoted)
+        self.assertIn("\n2. The application is entirely new to this literature. The prior", quoted)
+        summary = json.loads(json.dumps(external))
+        summary["frontier_audit"]["claim_assessments"][0]["claim_text"] = "The manuscript presents the boundary as new."
+        self.assertTrue(MODULE.contribution_comparison_lines(summary)[0].startswith("The manuscript presents the"))
         self.assertNotIn("Taken together, these comparisons change", comparison_text)
 
         external["frontier_audit"]["claim_assessments"][0]["assessment_note"] = (
@@ -571,6 +813,12 @@ class GenerateReportsTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "reader-facing prose rather than internal identifiers"):
             MODULE.contribution_comparison_lines(external)
+
+    def test_manuscript_text_holds_only_the_paper(self) -> None:
+        text = MODULE.manuscript_text(FIXTURE)
+        self.assertIn("The equilibrium action is unique for every parameter value.", text)
+        with tempfile.TemporaryDirectory() as temporary:
+            self.assertEqual(MODULE.manuscript_text(Path(temporary)), "")
 
     def test_context_only_supported_comparison_stays_out_of_referee_report(self) -> None:
         external = {
@@ -776,6 +1024,89 @@ class GenerateReportsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     MODULE.render_current_writing_report(ledger, writing, run)
 
+    def test_copyedit_inventory_lists_only_corrections_and_gaps(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        run = MODULE.load(FIXTURE / "run.json")
+        writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
+        issue = writing["mechanics"][0]
+
+        def inventory(*rows: dict) -> str:
+            draft = {**writing, "mechanics": [{**issue, **row} for row in rows]}
+            report = MODULE.render_current_writing_report(ledger, draft, run)
+            section = report.split("## Mechanics and copyedit inventory\n\n", 1)[1].split("\n## ", 1)[0]
+            return re.sub(r"<!--.*?-->\n?", "", section)
+
+        clean = {"kind": "punctuation", "status": "checked_clean_group", "occurrences": [], "finding_ids": []}
+        bounded = {**clean, "kind": "hyphenation", "status": "bounded", "notes": "The scan blurs the hyphens on p. 4"}
+        text = inventory(
+            {"kind": "other", "notes": "Confirmed on the page image. Use the singular throughout."},
+            clean, bounded, {"kind": "other", "finding_ids": [], "notes": "Checked in the source."},
+        )
+        self.assertEqual(re.findall(r"^### .+$", text, re.MULTILINE), ["### 1. Hyphenation", "### 2. Further corrections"])
+        self.assertTrue(inventory({"kind": "other"}).startswith("### 1. Corrections\n"))
+        self.assertIn("This category could not be fully checked. The scan blurs the hyphens on p. 4.", text)
+        self.assertNotIn("Punctuation", text)
+        self.assertNotIn("No correction is needed in this category", text)
+        self.assertNotIn("for the full explanation", text)
+        # Process notes stay in the ledger. Advice to the author is printed.
+        self.assertNotIn("page image", text)
+        self.assertNotIn("Checked in the source", text)
+        self.assertIn("Use the singular throughout.", text)
+        for advice in (
+            "The word extraction is misspelled twice; correct both.",
+            "Checked against Table 2, the number should be 0.34.",
+            "The rendering of the minus sign needs math mode.",
+        ):
+            self.assertIn(advice, inventory({"notes": advice}))
+        # Only a correction without its own comment is explained here.
+        self.assertEqual(text.count("**Why it matters:**"), 1)
+        # A bounded kind says so even when some corrections were found.
+        partial = inventory({"status": "bounded", "notes": "Two pages were unreadable."})
+        self.assertIn("Replace “", partial)
+        self.assertIn("This category could not be fully checked. Two pages were unreadable.", partial)
+        self.assertIn("No correction to grammar", inventory(clean))
+
+    def test_editing_report_names_related_comments_of_both_reports(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
+        run = MODULE.load(FIXTURE / "run.json")
+        first = next(row for row in ledger["findings"] if row["id"] == "LOGIC-01")
+        ledger["findings"].append({**first, "id": "LOGIC-02", "severity": "minor", "title": "A second point"})
+        writing["section_audit"][0]["finding_ids"] = ["WRT-01", "LOGIC-02", "LOGIC-01", "LOGIC-02"]
+        writing["consistency_groups"][0]["finding_ids"] = ["LOGIC-02"]
+        writing["mechanics"][0]["finding_ids"] = ["LOGIC-01", "WRT-01"]
+        report = MODULE.render_current_writing_report(ledger, writing, run)
+        self.assertIn("| Comments 1 and 2; editing comment 1 |", report)
+        self.assertIn("| Comment 2 |", report)
+        self.assertIn("See Comment 1; editing comment 1.", report)
+        self.assertNotIn("Related comment |", report)
+        self.assertNotIn("Related comment;", report)
+        for kind in ("section_audit", "mechanics"):
+            with self.subTest(kind=kind):
+                draft = copy.deepcopy(writing)
+                draft[kind][0]["finding_ids"] = ["LOGIC-09"]
+                with self.assertRaisesRegex(ValueError, rf"{kind}\[0\]\.finding_ids names LOGIC-09"):
+                    MODULE.render_current_writing_report(ledger, draft, run)
+
+    def test_the_terminology_table_lists_only_what_needs_a_change(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
+        run = MODULE.load(FIXTURE / "run.json")
+        row = writing["consistency_groups"][0]
+        table = "| Object | Status |"
+        report = MODULE.render_current_writing_report(ledger, writing, run)
+        self.assertNotIn(table, report)
+        self.assertIn("\n\nChecked and used consistently: equilibrium action.\n\n## Tables and figures", report)
+        writing["consistency_groups"] += [
+            {**row, "object": "payoff"},
+            {**row, "object": "tie rule", "status": "issue", "finding_ids": ["WRT-01"]},
+        ]
+        report = MODULE.render_current_writing_report(ledger, writing, run)
+        self.assertIn(table, report)
+        self.assertIn("| tie rule | issue |", report)
+        self.assertNotIn("| payoff |", report)
+        self.assertIn("Checked and used consistently: equilibrium action; payoff.", report)
+
     def test_structured_style_and_redundancy_rows_are_rendered(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
@@ -837,6 +1168,7 @@ class GenerateReportsTests(unittest.TestCase):
             "block model paragraph",
             "Equation block following Proposition 2",
             "Section 3, block 2",
+            "Section 3.1, household block: equations (3) to (5)",
             "Method=OLS results",
         ):
             with self.subTest(readable=readable):
@@ -862,6 +1194,9 @@ class GenerateReportsTests(unittest.TestCase):
             "Location block=ABC123",
             "Location block: ABC123",
             "Location block id=ABC123",
+            "Location block: SRC-01-PDF-B0012",
+            "PDF-B0012; page=3; method=other",
+            "a note; page=3",
             "Location SHA256: " + "a" * 64,
             "Location extraction_method=pdf_text_layer",
         ):
@@ -869,10 +1204,20 @@ class GenerateReportsTests(unittest.TestCase):
                 ValueError, "exposes an internal source"
             ):
                 MODULE.assert_author_facing_markdown_safe(leaked, "report.md")
-        MODULE.assert_author_facing_markdown_safe(
+        for ordinary in (
             "The main specification uses Method=OLS results.",
-            "report.md",
-        )
+            "The wage-setting block: equations (3) to (5) inherits the tie.",
+            "The moving-block bootstrap uses block = 4 quarters.",
+            "The exogenous block: AR1 processes for productivity and spending.",
+            "Treatment was randomized within block: schools in one block share a tie.",
+            "> Household block: an equilibrium action is unique for any b.",
+        ):
+            with self.subTest(ordinary=ordinary):
+                MODULE.assert_author_facing_markdown_safe(ordinary, "report.md")
+        with self.assertRaisesRegex(ValueError, "under '2. Table 1: The mean': 'ANC-99' in "):
+            MODULE.assert_author_facing_markdown_safe(
+                "### 1. Section 2: The tie\n\nText.\n\n### 2. Table 1: The mean\n\nSee ANC-99.\n", "report.md",
+            )
 
         writing = MODULE.load(FIXTURE / "evidence" / "writing.json")
         writing["assessment_summary"] += " Audit source ANC-99."
@@ -986,6 +1331,95 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertIn("Section 3.4 — sample exclusions:", heading)
         self.assertEqual(heading.count(":"), 1)
 
+    def test_comment_heading_gives_section_exhibit_and_page_once(self) -> None:
+        row = copy.deepcopy(MODULE.load(FIXTURE / "findings.json")["findings"][0])
+        table = "Table 1 reports mean employment above the maximum"
+        cases = (
+            ({"section": "5", "exhibit": "Table 3", "page": 14}, "The errors are too small",
+             "Section 5, Table 3, p. 14: The errors are too small"),
+            ({"section": "Table 1", "exhibit": "Table 1", "page": 5}, "The means differ", "Table 1, p. 5: The means differ"),
+            # The title names the table already.
+            ({"section": "Table 1", "exhibit": "Table 1"}, table, table),
+            ({"section": "4.2", "exhibit": "Table 1"}, table, f"Section 4.2: {table}"),
+            ({"section": "4.2"}, "Repeated article in Section 4.2", "Repeated article in Section 4.2"),
+            ({"section": "Table 1"}, "Table 10 is cut off", "Table 1: Table 10 is cut off"),
+            ({"section": "Conclusion"}, "The conclusion calls the program cheap", "The conclusion calls the program cheap"),
+            # These words need not mean the section of that name.
+            ({"section": "Results"}, "The results depend on trimming", "Results: The results depend on trimming"),
+            ({"section": "Data", "page": 4}, "Data on wages are missing", "Data, p. 4: Data on wages are missing"),
+            ({"page": 7}, "The figure has no units", "p. 7: The figure has no units"),
+            # A page alone does not lead the heading when the package knows more.
+            ({"section": "Table 1", "page": 5}, table, f"Table 1, p. 5: {table}"),
+            ({"exhibit": "Table 1", "page": 5}, table, f"Table 1, p. 5: {table}"),
+            ({"section": "Abstract", "page": 1}, "The abstract is wrong", "Abstract, p. 1: The abstract is wrong"),
+            ({}, "The figure has no units", "Manuscript: The figure has no units"),
+            ({}, "The paper studies another rule", "Title: The paper studies another rule", ["Title", "Section 2"]),
+            # Another first place need not be where the evidence sits.
+            ({}, "The figure has no unit label", "Manuscript: The figure has no unit label", ["Section 2", "Title"]),
+            # A label that carries ingestion data is left out when the section is enough.
+            ({"section": "4.2", "exhibit": "PDF-B0012"}, "The figure has no units", "Section 4.2: The figure has no units"),
+        )
+        for locator, title, expected, *places in cases:
+            with self.subTest(expected=expected):
+                row.update(title=title, related_locations=places[0] if places else [])
+                row["evidence"][0]["locator"] = locator
+                self.assertEqual(MODULE.detail_block(3, row).splitlines()[0], f"### 3. {expected}")
+
+    def test_missing_section_comes_from_the_anchor_or_its_coverage_unit(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        units = [
+            {"type": "section", "label": "Section 5, Results", "anchor_ids": ["ANC-51", "ANC-52"]},
+            {"type": "section", "label": "Results and scope", "anchor_ids": ["ANC-53"]},
+            {"type": "table", "label": "Table 9", "anchor_ids": ["ANC-54"]},
+        ]
+        locators = {
+            "ANC-41": "PDF p. 5, Section 4.2, paragraph 2", "ANC-42": "PDF p. 11, Appendix B, Labor",
+            "ANC-43": "PDF p. 8, Sections 4 to 6", "ANC-51": "PDF p. 6, bbox 1,2,3,4, block SRC-01-PDF-B0215",
+            "ANC-52": "PDF p. 7, bbox 1,2,3,4", "ANC-53": "Last paragraph", "ANC-54": "PDF p. 9, bbox 1,2,3,4",
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary)
+            (target / "evidence").mkdir()
+
+            def heading(locator: dict, *anchors: str, units: list = units) -> str:
+                (target / "evidence" / "source-manifest.json").write_text(json.dumps(
+                    {"anchors": [{"id": key, "locator": value} for key, value in locators.items()]}), encoding="utf-8")
+                (target / "evidence" / "coverage.json").write_text(json.dumps({"units": units}), encoding="utf-8")
+                row = copy.deepcopy(ledger["findings"][0])
+                row.update(title="The mean exceeds the maximum in Table 1", related_locations=[])
+                row["evidence"][0].update(
+                    locator=locator, **({"anchor_id": anchors[0]} if len(anchors) == 1 else
+                                        {"anchor_id": None, "anchor_ids": list(anchors)}),
+                )
+                located = MODULE.with_sections(target, {"findings": [row]})["findings"][0]
+                self.assertEqual(row["evidence"][0]["locator"], locator)
+                return MODULE.comment_heading(located, row["title"]).split(": ", 1)[0]
+
+            for locator, anchors, expected in (
+                ({"page": 5, "exhibit": "Table 1"}, ["ANC-51", "ANC-41"], "Section 4.2, p. 5"),
+                ({"page": 11}, ["ANC-42"], "Appendix B, p. 11"),
+                ({"page": 6}, ["ANC-51"], "Section 5, p. 6"),
+                ({"page": None}, ["ANC-53"], "Results and scope"),
+                # The package does not know the section, or it belongs to another page.
+                ({"page": 8}, ["ANC-43"], "p. 8"),
+                ({"page": 9}, ["ANC-54"], "p. 9"),
+                ({"page": 9, "exhibit": "Table 1"}, ["ANC-54", "ANC-41"], "Table 1, p. 9"),
+                # The reviewer's own section stays.
+                ({"section": "6", "page": 5}, ["ANC-41"], "Section 6, p. 5"),
+            ):
+                with self.subTest(locator=locator, anchors=anchors):
+                    self.assertEqual(heading(locator, *anchors), expected)
+            whole = [{"type": "section", "label": "Complete manuscript", "anchor_ids": ["ANC-51"]}]
+            self.assertEqual(heading({"page": 6}, "ANC-51", units=whole), "p. 6")
+
+    def test_heading_falls_back_to_the_page_before_the_file(self) -> None:
+        # Text of an ingested PDF often has a page and a file but no section.
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        row = json.loads(json.dumps(ledger["findings"][0]))
+        locator = {key: None for key in row["evidence"][0]["locator"]}
+        row["evidence"][0]["locator"] = {**locator, "page": 12, "file": "evidence/source/original.pdf"}
+        self.assertIn(" p. 12: ", MODULE.detail_block(1, row).splitlines()[0])
+
     def test_reviewer_observation_renders_without_internal_label_or_quote(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")
         row = json.loads(json.dumps(ledger["findings"][0]))
@@ -1017,6 +1451,11 @@ class GenerateReportsTests(unittest.TestCase):
             self.assertFalse((target / "editing-comments.md").exists())
             landing = (target / "README.md").read_text(encoding="utf-8")
             self.assertNotIn("[Editing comments](editing-comments.md)", landing)
+            self.assertIn(
+                "**Inventory:** 1 substantive comment and 1 principal publication concern. "
+                "This review did not check the writing.\n", landing,
+            )
+            self.assertNotIn("0 editing comments", landing)
             report = (target / "report.md").read_text(encoding="utf-8")
             self.assertNotIn("editing comments", report.lower())
             self.assertNotIn("The companion editing comments contains", report)
@@ -1073,6 +1512,341 @@ class GenerateReportsTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("synthesis.json.review_posture must be a non-empty string", result.stderr)
             self.assertNotIn("Traceback", result.stderr)
+
+    @staticmethod
+    def write_other_major_variant(target: Path) -> None:
+        """Turn the fixture's one principal concern into an other-major issue."""
+
+        shutil.copytree(FIXTURE, target)
+
+        def update(name: str, change) -> None:
+            path = target / name
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            change(payload)
+            path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+        def demote(ledger: dict) -> None:
+            row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
+            row.update({"severity": "major", "decision_role": "posture_material", "essential": False})
+
+        def move(synthesis: dict) -> None:
+            synthesis["principal_concerns"] = []
+            synthesis["other_major_finding_ids"] = ["LOGIC-01"]
+            synthesis["support_mappings"] = [
+                row for row in synthesis["support_mappings"] if row["target_id"] != "PC-01"
+            ]
+
+        update("findings.json", demote)
+        update("synthesis.json", move)
+        update("run.json", lambda run: run["counts"].update({"critical": 0, "major": 1, "essential": 0}))
+
+    def test_other_major_issue_is_linked_without_a_visible_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            self.write_other_major_variant(target)
+            report = MODULE.render_report(
+                MODULE.load(target / "findings.json"), MODULE.load(target / "synthesis.json")
+            )
+        section = report.split("## Other major issues", 1)[1].split("\n## ", 1)[0]
+        # Review Desk only turns a marker that has its own line into a button.
+        self.assertRegex(section, r"(?m)^- \*\*.+\n\n<!-- linked_finding_ids: LOGIC-01 -->$")
+        self.assertNotIn("LOGIC-01", re.sub(r"<!--.*?-->", "", section))
+
+    def test_other_major_issue_gives_only_the_number_and_title_of_its_comment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            self.write_other_major_variant(target)
+            ledger = MODULE.load(target / "findings.json")
+            report = MODULE.render_report(ledger, MODULE.load(target / "synthesis.json"))
+        row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
+        section = report.split("## Other major issues", 1)[1].split("\n## ", 1)[0]
+        self.assertTrue(section.startswith(f"\n\n- **Comment 1:** {row['title']}.\n\n<!--"), section)
+        # The comment states the issue, so the opening does not copy it. After a
+        # title that names a defect, what the repair achieves would read as its effect.
+        self.assertNotIn(row["fix"]["publishability"], section)
+        self.assertNotIn(row["issue"], section)
+        self.assertNotIn(row["why_it_matters"], section)
+
+    def test_review_with_an_other_major_issue_finalizes(self) -> None:
+        # Issue #46: the generator omitted the ID that the validator requires,
+        # so no full review with an other-major finding could be finalized.
+        finalizer = ROOT / "econ-review" / "scripts" / "finalize_review.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "review"
+            self.write_other_major_variant(target)
+            for arguments in ([], ["--check"]):
+                result = subprocess.run(
+                    [sys.executable, str(finalizer), str(target), "--renderer", "reportlab", *arguments],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_opening_reaches_every_major_comment(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
+        ledger["findings"] += [
+            {**row, "id": "NUM-01", "severity": "major", "decision_role": "revision_value", "essential": False,
+             "title": "The abstract reports ten times the estimate",
+             "issue": "The abstract says 34 percent and Table 2 says 3.4 percent"},
+            {**row, "id": "SCOPE-01", "severity": "minor", "decision_role": "revision_value", "essential": False,
+             "title": "One number in the text is rounded", "issue": "The text rounds 0.24 to 0.3."},
+        ]
+        report = MODULE.render_report(ledger, synthesis)
+        section = report.split("## Other major issues", 1)[1].split("\n## ", 1)[0]
+        # No finding was called an important issue for the assessment, but the
+        # wrong number in the abstract must still be reachable from the opening.
+        self.assertIn("No other issue is likely to change the overall assessment.", section)
+        self.assertIn(
+            "These major comments still need a response:\n\n"
+            "- **Comment 2:** The abstract reports ten times the estimate.\n\n"
+            "<!-- linked_finding_ids: NUM-01 -->",
+            section,
+        )
+        self.assertNotIn("rounded", section)
+        # The list points to the comment. It does not copy its Concern.
+        self.assertNotIn(row["why_it_matters"], section)
+        landing = MODULE.render_landing_page(
+            FIXTURE, ledger, synthesis, MODULE.load(FIXTURE / "run.json"), include_writing=True,
+        )
+        self.assertIn("The referee report also lists 1 other major issue.", landing)
+
+    def test_repairs_of_the_principal_concerns_are_summed_up_once(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        concern = synthesis["principal_concerns"][0]
+
+        def variant(posture: str, *repairs: str) -> dict:
+            return {**synthesis, "review_posture": posture, "principal_concerns": [
+                {**concern, "id": f"PC-0{index}", "repairability": repair, "upgrade_condition": "Publish the score"}
+                for index, repair in enumerate(repairs, start=1)
+            ]}
+
+        draft = variant("not_assessed", "additional_analysis", "claim_narrowing", "additional_analysis")
+        summary = "Issues 1 and 3 need new analysis. The claims can be narrowed to meet issue 2."
+        # Here no comment behind the issues has to be settled before a claim is reworded.
+        ledger["findings"][0].update(severity="major", repairability="claim_narrowing")
+        ledger["findings"][0]["fix"]["strategy"] = "narrow_claim"
+        report = MODULE.render_report(ledger, draft)
+        self.assertIn(f"## Issues that could prevent publication\n\n{summary}\n\n### 1. ", report)
+        self.assertEqual(report.count("the result may change"), 1)
+        # The repair follows the reasons as an instruction, without a lead-in that does not fit it.
+        self.assertEqual(report.count(f"{concern['rationale']}\n\nPublish the score. See Comment 1."), 3)
+        self.assertNotIn("What would change the assessment", report)
+        landing = MODULE.render_landing_page(FIXTURE, ledger, draft, MODULE.load(FIXTURE / "run.json"), True)
+        self.assertEqual(landing.count(summary), 1)
+        self.assertIn("Work through the [revision plan](fix-plan.md) in the order given.", landing)
+        # The verdict has already said what a single concern takes.
+        self.assertEqual(MODULE.repair_summary(ledger, variant("not_assessed", "redesign")), "")
+        self.assertEqual(MODULE.repair_summary(ledger, variant("reject", "redesign")), "Issue 1 needs a different design.")
+        with self.assertRaisesRegex(ValueError, r"principal_concerns\[0\]\.repairability has unsupported value"):
+            MODULE.repair_summary(ledger, variant("reject", "someday"))
+
+    def test_repair_summary_promises_neither_a_result_nor_that_wording_is_enough(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        row = ledger["findings"][0]
+        ledger["findings"] = [
+            {**row, "id": f"LOGIC-0{rank}", "importance_rank": rank, "severity": severity, "repairability": repairability,
+             "decision_role": "posture_material", "fix": {**row["fix"], "strategy": strategy, "dependencies": []}}
+            for rank, (severity, repairability, strategy) in enumerate((
+                ("major", "claim_narrowing", "narrow_claim"),
+                ("major", "additional_analysis", "add_analysis"),
+                ("major", "within_current_design", "correct_error"),
+                ("minor", "within_current_design", "correct_error"),
+            ), start=1)
+        ]
+
+        def summary(*concerns: tuple[str, list[str]]) -> str:
+            return MODULE.repair_summary(ledger, {"review_posture": "reject", "principal_concerns": [
+                {"repairability": repairability, "finding_ids": ids} for repairability, ids in concerns
+            ]})
+
+        self.assertEqual(summary(("claim_narrowing", ["LOGIC-01"])), "The claims can be narrowed to meet issue 1.")
+        # Comment 2 comes before any new wording. The author learns that, and no issue is passed over.
+        self.assertEqual(
+            summary(("claim_narrowing", ["LOGIC-02", "LOGIC-01"]), ("claim_narrowing", ["LOGIC-01"])),
+            "The claims can be narrowed to meet issue 2. For issue 1, settle Comment 2 before you narrow the claim.",
+        )
+        corrected = "Issue 1 can be corrected with the data or model in hand"
+        self.assertEqual(
+            summary(("within_current_design", ["LOGIC-03"])), f"{corrected}, but the conclusion may have to change.",
+        )
+        self.assertEqual(summary(("within_current_design", ["LOGIC-04"])), f"{corrected}.")
+
+    def test_missing_recommendation_says_why_beside_it(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        run = MODULE.load(FIXTURE / "run.json")
+        reason = "Not assessed, because no target journal was named\n"
+        self.assertIn(f"**Recommendation**: {reason}", MODULE.render_report(ledger, synthesis, run=run))
+        self.assertIn(
+            f"**Recommendation:** {reason}", MODULE.render_landing_page(FIXTURE, ledger, synthesis, run, True),
+        )
+        for target, posture, expected in (
+            ({"venue": "Journal of Examples", "tier": None}, "not_assessed", "Not assessed"),
+            ({"venue": None, "tier": "leading-field"}, "not_assessed", "Not assessed"),
+            ({"venue": None, "tier": "unspecified"}, "reject", "Reject"),
+        ):
+            with self.subTest(target=target, posture=posture):
+                self.assertEqual(MODULE.recommendation(posture, {"target": target}), expected)
+
+    def test_principal_concern_ends_with_its_comment_numbers(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        row = next(item for item in ledger["findings"] if item["id"] == "LOGIC-01")
+        ledger["findings"] += [{**row, "id": "LOGIC-02"}, {**row, "id": "LOGIC-03"}]
+        for ids, expected in (
+            (["LOGIC-01"], "See Comment 1."),
+            (["LOGIC-03", "LOGIC-01"], "See Comments 1 and 3."),
+            (["LOGIC-02", "LOGIC-03", "LOGIC-01"], "See Comments 1, 2 and 3."),
+        ):
+            with self.subTest(ids=ids):
+                synthesis["principal_concerns"][0]["finding_ids"] = ids
+                report = MODULE.render_report(ledger, synthesis)
+                concern = report.split("### 1. ", 1)[1].split("\n## ", 1)[0].rstrip()
+                self.assertTrue(concern.endswith(expected), concern[-80:])
+
+    def test_comments_that_can_change_the_results_are_settled_first(self) -> None:
+        base = MODULE.load(FIXTURE / "findings.json")["findings"][0]
+
+        def order(*rows: tuple, principal: tuple[int, ...] = (), basis: str = "claim_exceeds_evidence") -> str:
+            findings = []
+            for rank, (severity, repairability, strategy, *dependencies) in enumerate(rows, start=1):
+                findings.append({
+                    **base, "id": f"LOGIC-0{rank}", "importance_rank": rank, "severity": severity,
+                    "decision_role": "posture_material", "repairability": repairability,
+                    "fix": {**base["fix"], "strategy": strategy, "dependencies": dependencies},
+                    "critique_basis": basis if rank == 1 else "claim_exceeds_evidence",
+                })
+            concerns = [{"finding_ids": [f"LOGIC-0{rank}"]} for rank in principal]
+            return MODULE.order_of_work({"findings": findings}, {"principal_concerns": concerns})
+
+        wording = ("major", "claim_narrowing", "narrow_claim")
+        error = ("major", "within_current_design", "correct_error")
+        analysis = ("major", "additional_analysis", "add_analysis")
+        self.assertEqual(order(wording, error), "")
+        self.assertEqual(order(wording, analysis), "Comment 2")
+        self.assertEqual(order(("critical", "within_current_design", "clarify_or_disclose"), wording), "Comment 1")
+        self.assertEqual(order(("critical", "claim_narrowing", "narrow_claim"), error), "")
+        # The correction of a number that carries a principal concern can change the result.
+        self.assertEqual(order(wording, error, principal=(1, 2)), "Comment 2")
+        self.assertEqual(order(wording, ("minor", *error[1:]), principal=(1, 2)), "")
+        # Another major comment waits for the first one.
+        self.assertEqual(order(error, (*wording, "LOGIC-01")), "Comment 1")
+        self.assertEqual(order(error, ("minor", *wording[1:], "LOGIC-01")), "")
+        self.assertEqual(order(error, wording, (*analysis, "LOGIC-01")), "Comments 1 and 3")
+        # A small contribution changes no result, unless another major comment waits for that one.
+        small = ("major", "no_clear_fix", "other")
+        self.assertEqual(order(small, wording, principal=(1,)), "Comment 1")
+        self.assertEqual(order(small, wording, principal=(1,), basis="contribution_or_positioning"), "")
+        self.assertEqual(order(small, (*wording, "LOGIC-01"), basis="contribution_or_positioning"), "Comment 1")
+        # New analysis can change the results, also when it is meant to enlarge the contribution.
+        self.assertEqual(order(analysis, wording, basis="contribution_or_positioning"), "Comment 1")
+        # With nothing left over, there is no order to give.
+        self.assertEqual(order(analysis, analysis), "")
+
+    def test_opening_names_what_to_settle_first_and_nothing_as_short_to_fix(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        row = ledger["findings"][0]
+        ledger["findings"].append({
+            **row, "id": "NUM-01", "severity": "major", "decision_role": "revision_value", "essential": False,
+            "fix": {**row["fix"], "effort": "minutes"},
+        })
+        report = MODULE.render_report(ledger, synthesis)
+        self.assertIn(
+            "\n\nBefore you reword a number or a claim, settle Comment 1, because that work can change the results."
+            "\n\n## Issues that could prevent publication\n", report,
+        )
+        self.assertNotIn("short to fix", report)
+
+    def test_review_without_a_venue_leads_with_a_technical_verdict(self) -> None:
+        ledger = MODULE.load(FIXTURE / "findings.json")
+        synthesis = MODULE.load(FIXTURE / "synthesis.json")
+        concern = synthesis["principal_concerns"][0]
+
+        # A comment whose repair is only to narrow the claim.
+        ledger["findings"].append({
+            **ledger["findings"][0], "id": "SCOPE-01", "severity": "major", "repairability": "claim_narrowing",
+            "fix": {**ledger["findings"][0]["fix"], "strategy": "narrow_claim"},
+        })
+
+        def lead(*changes: dict, posture: str = "not_assessed") -> str:
+            draft = {
+                **synthesis, "review_posture": posture,
+                "principal_concerns": [{**concern, **change} for change in changes],
+            }
+            section = MODULE.render_report(ledger, draft).split("## Recommendation and main grounds\n\n", 1)[1]
+            return section.split("\n\n", 1)[0]
+
+        analysis = {"repairability": "additional_analysis"}
+        narrowing = {"repairability": "claim_narrowing", "finding_ids": ["SCOPE-01"]}
+        corrected = "can be corrected with the data or model in hand, but the conclusion may have to change."
+        cases = (
+            ((narrowing,), "The main claim is not yet supported. The claim can be narrowed to meet the main concern."),
+            # New wording is not enough when a comment behind the concern can change the result.
+            (({"repairability": "claim_narrowing"},),
+             "The main claim is not yet supported. The paper must narrow its claim, and the result may change."),
+            ((concern,), f"The main claim is not yet supported. The main concern {corrected}"),
+            # The heaviest repair decides, and a claim that must be narrowed is named beside it.
+            ((concern, analysis),
+             "The main claim is not yet supported. The paper needs new analysis, not only rewording, "
+             "and the result may change."),
+            ((narrowing, analysis),
+             "The main claim is not yet supported. The paper must narrow its claim and also needs new analysis, "
+             "and the result may change."),
+            ((narrowing, concern, concern),
+             f"The main claim is not yet supported. The paper must narrow its claim. The other main concerns {corrected}"),
+            ((narrowing, {"repairability": "no_clear_fix"}),
+             "The main claim is not yet supported. The paper must narrow its claim. "
+             "There is no clear way to fix the other main concern in the present paper."),
+            ((narrowing, {"repairability": "new_evidence"}),
+             "The main claim is not yet supported. The paper needs new evidence or a narrower claim."),
+            (({**analysis, "upgrade_condition": "The transition, solved again with interest, shows lower debt."},),
+             "The main claim is not yet supported. The paper needs a new solution of its model, "
+             "not only rewording, and the result may change."),
+            (({"decision_effect": "posture_material", "repairability": "new_evidence"},),
+             "The main claim is not yet fully supported. The paper needs new evidence or a narrower claim."),
+        )
+        for changes, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(lead(*changes), expected)
+        # A comment on the contribution says nothing against the main claim.
+        ledger["findings"].append({
+            **ledger["findings"][0], "id": "CONTRIB-01", "severity": "major",
+            "critique_basis": "contribution_or_positioning", "repairability": "no_clear_fix",
+        })
+        small = {"finding_ids": ["CONTRIB-01"], "repairability": "no_clear_fix"}
+        reworded = {**small, "repairability": "within_current_design"}
+        sound = "The main concern is what the paper adds, not whether its results hold."
+        doubt = {"decision_effect": "posture_material"}
+        for changes, others, expected in (
+            ((small,), [], f"{sound} There is no clear way to fix the main concern in the present paper."),
+            ((reworded,), [], f"{sound} The main concern can be corrected with the data or model in hand."),
+            ((small, small), [], "The main concerns are about what the paper adds, not whether its results hold. "
+             "There is no clear way to fix the main concerns in the present paper."),
+            # A comment on the results still counts, beside that concern or among the other major comments.
+            ((small, doubt), [], "The main claim is not yet fully supported. "
+             "There is no clear way to fix the main concern in the present paper."),
+            ((small,), ["SCOPE-01"], "The main claim is not yet fully supported. "
+             "There is no clear way to fix the main concern in the present paper."),
+            ((small, concern), [], "The main claim is not yet supported. "
+             "There is no clear way to fix the main concerns in the present paper."),
+        ):
+            with self.subTest(expected=expected, others=others):
+                synthesis["other_major_finding_ids"] = others
+                self.assertEqual(lead(*changes), expected)
+        # A review without any comment does not speak of comments.
+        self.assertEqual(
+            MODULE.technical_verdict(
+                {**ledger, "findings": []},
+                {**synthesis, "principal_concerns": [], "other_major_finding_ids": []},
+            ),
+            ("Nothing in this review overturns the main claim.", ""),
+        )
+        # With a recommendation, the recommendation leads.
+        self.assertEqual(lead(concern, posture="weak_r_and_r"), "**Recommendation**: Weak R&R")
 
     def test_unknown_other_major_finding_fails_with_reference_context(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

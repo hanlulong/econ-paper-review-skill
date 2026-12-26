@@ -5,6 +5,62 @@ export type ReviewTextAnchor = {
   content_sha256: string;
 };
 
+/** Source text plus the positions of characters that JavaScript stores as two units. */
+export type ManuscriptText = { text: string; astral: readonly number[] };
+
+export type LoadedManuscripts = {
+  bySource: Readonly<Record<string, ManuscriptText>>;
+  primaryId: string | null;
+  notice: string;
+};
+
+export const NO_MANUSCRIPTS: LoadedManuscripts = { bySource: {}, primaryId: null, notice: "" };
+
+/**
+ * Index one source text. Review packages count characters (code points), while
+ * JavaScript strings count UTF-16 units, so every character above U+FFFF, such
+ * as a mathematical italic beta, would shift all later passages by one.
+ */
+export function prepareManuscriptText(text: string): ManuscriptText {
+  const astral: number[] = [];
+  for (let index = 0, character = 0; index < text.length; index += 1, character += 1) {
+    if (text.codePointAt(index)! > 0xffff) {
+      astral.push(character);
+      index += 1;
+    }
+  }
+  return { text, astral };
+}
+
+function utf16Offset(manuscript: ManuscriptText, character: number): number {
+  let low = 0;
+  let high = manuscript.astral.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (manuscript.astral[middle] < character) low = middle + 1;
+    else high = middle;
+  }
+  return character + low;
+}
+
+/** Read every selected source text. One unreadable text costs only its own context, never the review. */
+export async function loadManuscriptTexts(
+  selection: { paths: ReadonlyMap<string, string>; primaryId: string | null; notice: string },
+  read: (path: string) => Promise<string>,
+): Promise<LoadedManuscripts> {
+  const bySource: Record<string, ManuscriptText> = {};
+  let notice = selection.notice;
+  await Promise.all(Array.from(selection.paths, async ([sourceId, path]) => {
+    try {
+      const text = await read(path);
+      if (text) bySource[sourceId] = prepareManuscriptText(text);
+    } catch {
+      notice = `The text file ${path.split("/").at(-1)} could not be read, so passages from it are not shown. The comments and their quoted evidence are complete.`;
+    }
+  }));
+  return { bySource, primaryId: selection.primaryId && bySource[selection.primaryId] ? selection.primaryId : null, notice };
+}
+
 export type ManuscriptExcerpt = {
   before: string;
   highlight: string;
@@ -55,6 +111,10 @@ function isWordCharacter(value: string | undefined): boolean {
   return Boolean(value && WORD_CHARACTER.test(value));
 }
 
+function isLowSurrogate(unit: number): boolean {
+  return unit >= 0xdc00 && unit <= 0xdfff;
+}
+
 /** Move a bounded slice inward only when it would begin or end inside a word. */
 export function alignContextToWordBoundaries(manuscript: string, start: number, end: number): [number, number] {
   let alignedStart = Math.max(0, Math.min(manuscript.length, start));
@@ -71,12 +131,15 @@ export function alignContextToWordBoundaries(manuscript: string, start: number, 
   ) {
     while (alignedEnd > alignedStart && isWordCharacter(manuscript[alignedEnd - 1])) alignedEnd -= 1;
   }
+  // Never begin or end between the two halves of one character.
+  if (isLowSurrogate(manuscript.charCodeAt(alignedStart))) alignedStart += 1;
+  if (alignedEnd > alignedStart && isLowSurrogate(manuscript.charCodeAt(alignedEnd))) alignedEnd -= 1;
   return [alignedStart, Math.max(alignedStart, alignedEnd)];
 }
 
 /** Resolve one manifest anchor without falling through to an unrelated passage. */
 export function exactAnchorExcerpt(
-  manuscript: string,
+  source: string | ManuscriptText,
   anchor: ReviewTextAnchor,
   hashText: (value: string) => string,
   contextBefore = 700,
@@ -86,7 +149,10 @@ export function exactAnchorExcerpt(
   if (anchor.start_char === null || anchor.end_char === null) {
     return message("This source passage does not declare a text span. Use the checked evidence and its manuscript location.");
   }
-  const { start_char: start, end_char: end } = anchor;
+  const prepared = typeof source === "string" ? prepareManuscriptText(source) : source;
+  const manuscript = prepared.text;
+  const start = utf16Offset(prepared, anchor.start_char);
+  const end = utf16Offset(prepared, anchor.end_char);
   if (start < 0 || end < start || end > manuscript.length || hashText(manuscript.slice(start, end)) !== anchor.content_sha256) {
     return message("This source passage did not match the loaded manuscript text and was not highlighted. Use the checked evidence and verify the review package.");
   }

@@ -51,15 +51,18 @@
 支持 macOS、Windows 和 Linux。推荐以独立技能（standalone skill）方式安装，可在 Claude Code 中保留简短的 `/econ-review` 命令、在 Codex 中保留 `$econ-review` 调用方式。将以下内容原样粘贴到任一客户端即可（安装指令面向智能体，请保持英文原文）：
 
 ```text
-Install or update Econ Review as a standalone skill for this client. Read and
-follow the complete instructions at
-https://github.com/hanlulong/econ-paper-review-skill/blob/main/INSTALL.md.
-Handle installation, same-client migration, and verification yourself; keep
-exactly one active copy for this client, do not change the other client, and do
-not ask me to run commands. Report completion or the one genuine blocker.
+Install or update Econ Review as a standalone skill for this client. Clone
+https://github.com/hanlulong/econ-paper-review-skill to a temporary folder, read
+INSTALL.md in that copy from start to finish, and follow its agent installation
+contract. Do not work from a summary of the web page. Handle installation,
+same-client migration, and verification yourself; keep exactly one active copy
+for this client, do not change the other client, and do not ask me to run
+commands. Report completion or the one genuine blocker.
 ```
 
-以后需要更新时，粘贴同一段话即可；安装流程是幂等的，并会复用兼容的运行环境。更新还会修复 v0.3.0 之前安装的独立副本：这些副本带有插件清单，因而在 Claude Code 中显示为 `econ-review@skills-dir`、在 Codex 中显示为 `econ-review:econ-review`。需要本机已有 Python 3.10+（`venv` 与 pip 引导可用）。macOS 自带的 `python3` 是 3.9；请先从 [python.org](https://www.python.org/downloads/macos/) 安装 Python 3.13 或 3.14（3.15 在 macOS 测试中可以运行，但部分依赖尚未提供 3.15 预编译包，因此 3.13 或 3.14 更稳妥），或运行 `brew install python@3.12` 或 `uv python install 3.12`，再粘贴上面的提示。完整解析 PDF 稿件还需要 `PATH` 中有 [Poppler](https://poppler.freedesktop.org/)；不需要 TeX、Pandoc、Node.js，也不需要管理员权限。
+以后需要更新时，粘贴同一段话即可；安装流程是幂等的，并会复用兼容的运行环境。更新还会修复 v0.3.0 之前安装的独立副本：这些副本带有插件清单，因而在 Claude Code 中显示为 `econ-review@skills-dir`、在 Codex 中显示为 `econ-review:econ-review`。
+
+安装需要 `git`（Mac 上如果没有，先运行 `xcode-select --install`）、约 90 MB 磁盘空间、网络连接，以及本机已有的 Python 3.10+（`venv` 与 pip 引导可用）。安装过程会写入项目以外的目录，因此在沙箱中运行的智能体（例如 Codex）会先请你批准；请予以批准，否则安装无法完成。macOS 自带的 `python3` 是 3.9；请先从 [python.org](https://www.python.org/downloads/macos/) 安装 Python 3.13 或 3.14（3.15 在 macOS 测试中可以运行，但部分依赖尚未提供 3.15 预编译包，因此 3.13 或 3.14 更稳妥），或运行 `brew install python@3.12` 或 `uv python install 3.12`，再粘贴上面的提示。完整解析 PDF 稿件还需要 `PATH` 中有 [Poppler](https://poppler.freedesktop.org/)；不需要 TeX、Pandoc、Node.js，也不需要管理员权限。
 
 <details>
 <summary>从代码检出直接安装独立技能</summary>
@@ -73,7 +76,7 @@ python3 scripts/install_econ_review.py --global --all --with-review-desk
 
 在 macOS 上，如果安装新版 Python 后 `python3 --version` 仍显示 3.9，请改用带版本号的解释器运行这些命令，例如用 `python3.12` 代替 `python3`。
 
-只为单个客户端安装时，用 `--claude` 或 `--codex` 替换 `--all`。在原生 Windows 上，请在 PowerShell 中运行 `python scripts\install_econ_review.py --global --all --with-review-desk`。使用本机可用的 Python 3.10+ 命令即可，无需可选的 `py` 启动器。如果本机有可用且兼容的 LuaLaTeX 或 Tectonic 渲染器，报告会优先使用；否则使用持续维护的内置 PDF 渲染器。Review Desk 为预构建版本，不需要 Node.js 或 npm。迁移、更新、源码安装与项目级安装见 [INSTALL.md](INSTALL.md)。
+只为单个客户端安装时，用 `--claude` 或 `--codex` 替换 `--all`。在原生 Windows 上，请在 PowerShell 中运行 `python scripts\install_econ_review.py --global --all --with-review-desk`。使用本机可用的 Python 3.10+ 命令即可，无需可选的 `py` 启动器。如果本机有可用且兼容的 LuaLaTeX 或 Tectonic 渲染器，报告会优先使用；否则使用持续维护的内置 PDF 渲染器。Review Desk 为预构建版本，不需要 Node.js 或 npm。迁移、更新、源码安装、项目级安装，以及 `~/.claude` 是符号链接或依赖包下载失败时的处理办法，见 [INSTALL.md](INSTALL.md)。
 
 </details>
 
@@ -124,6 +127,10 @@ Reconstruct the theory and empirical design before giving detailed comments.
 
 > [!IMPORTANT]
 > **完整评审通常需要 30 分钟或更久**；篇幅长、技术性强、需要联网核对文献的论文可能明显更久。请让它运行到底——保证意见可信的验证环节发生在运行后期。需要快速把握最大风险时，请使用 `quick` 模式。
+>
+> **完整评审刚开始时，请先别离开。** 智能体可能会先问你是不是论文作者、评审结果要存放在哪里；接着它会说明自己如何理解论文的问题、研究设计和主要结果，等你确认或纠正之后，才开始写意见。要是它理解有误，这时纠正最省事。运行途中，客户端还可能请你批准执行命令或写入文件，这取决于你的权限设置。
+>
+> **如果想让它独自跑完，** 请在请求里事先回答上述问题，并加上一句 "run unattended; do not stop for confirmation"（无人值守运行，不必停下来等我确认）。评审记录会注明你没有确认过它对论文的理解。另外，请选用不会停下来等待批准的权限模式：Claude Code 的 [auto 模式](https://code.claude.com/docs/en/permission-modes)适合长时间任务；accept-edits 模式只自动批准文件编辑和少数常用命令，其余命令仍需你批准。
 
 然后把待办清单交给你的智能体——修改计划正是为此而写：
 
@@ -149,6 +156,8 @@ AI 同行评审通常败在两点之一：要么凭空捏造，要么给你一�
 
 任何类型的经济学论文：实证、实验、描述性、预测与机器学习、结构式、理论、宏观以及混合型。评审会适配论文的实际路数——识别策略、统计推断、逻辑与证明、量级解读、贡献定位、术语、图表、参考文献和可复现性。
 
+七类研究设计有专门的核查清单，仅当论文确实依赖该设计时才启用：双重差分、工具变量、断点回归、随机实验与调查实验、shift-share 与审查员（法官）工具变量、合成控制，以及局部投影与 VAR。每份清单也写明审稿人不应提出哪些要求。
+
 **不止经济学。** 这些核查针对的是"证据如何支撑论断"——研究设计、因果推断、估计与推断、形式化模型与证明、表格与图形、可复现性——因此金融、会计、管理学、政治学、公共政策及其他实证社会科学的论文也能获得同样深度的评审。期刊规范与文献检索目前以经济学为先；无法评估的领域特有问题会明确说明，而不是妄加猜测。
 
 ## 它不做什么
@@ -163,12 +172,14 @@ AI 同行评审通常败在两点之一：要么凭空捏造，要么给你一�
 
 | | econ-review（本技能） | Refine.ink |
 |---|---|---|
-| **费用** | 非商业用途免费，源代码公开（source-available）——使用你自己的 Claude Code 或 Codex 订阅 | 首份文档免费，之后每次评审 $49.99（套餐价每次 $30–40，2026 年 11 月价格） |
-| **多轮迭代** | 为多轮修改而设计：评审 → 在 Review Desk 中逐条决策 → 智能体修改 → 下一轮复核每项决定 | 每次评审消耗一个付费额度（单次购买、套餐或月度订阅，订阅起价每月 $40 含 1 次评审） |
-| **交付物** | 审稿报告 + 经验证的详细意见 + 编辑性意见 + 面向智能体的修改计划 | 审稿式实质性意见 |
-| **论文去向** | 在你自己的智能体内运行；不向我们上传任何内容，适用你现有 AI 服务商的条款 | 上传至其服务（SOC 2 / ISO 27001 认证，不用论文训练模型） |
+| **费用** | 非商业用途免费，源代码公开（source-available）——使用你自己的 Claude Code 或 Codex 订阅 | 首份文档免费，之后每次评审 $49.99（套餐价每次 $30–40，2026 年 12 月价格） |
+| **多轮迭代** | 为多轮修改而设计：评审 → 在 Review Desk 中逐条决策 → 智能体修改 → 下一轮复核每项决定 | 可将修改稿与上一次评审逐条对照（测试版）；每次评审消耗一个付费额度（单次购买、套餐或月度订阅，订阅起价每月 $40 含 1 次评审） |
+| **交付物** | 审稿报告 + 经验证的详细意见 + 编辑性意见 + 面向智能体的修改计划 | 总体评价 + 针对推理、数值、证据和行文的详细意见（定位到原文段落，并标注严重程度与修改工作量）+ 可就意见追问的对话功能 + API |
+| **论文去向** | 在你自己的智能体内运行；不向我们上传任何内容，适用你现有 AI 服务商的条款 | 上传至其服务（通过 ISO 27001 认证和 SOC 2 Type 2 审计，不用论文训练模型） |
 | **开放程度** | 全部提示词、核查规则与评分标准都在本仓库——可阅读、可派生、可按领域调校 | 闭源流水线 |
 | **上手门槛** | 需要 Claude Code 或 Codex | 无——上传 PDF 即可 |
+
+2026 年 8 月，Refine [宣布](https://www.refine.ink/blog/economics-journal-partnerships)美国经济学会（AEA）和计量经济学会（Econometric Society）已在出版流程中使用其服务，主要用于在论文发表前核查技术细节与行文表述。
 
 其他托管审稿服务——referee3.app、斯坦福的 PaperReview.ai——在这些取舍上与 Refine 属于同一侧。
 
@@ -194,7 +205,7 @@ AI 同行评审通常败在两点之一：要么凭空捏造，要么给你一�
 ## 路线图
 
 - 盲测基准：错误嵌入稿件而非在文中自述，并附密封的答案；在此之前不发布查准率、查全率或任何对比性结论
-- 更多针对具体研究设计的核查（RCT、shift-share、合成控制、结构式、宏观 VAR）
+- 更多针对具体研究设计的核查（结构估计、校准的宏观模型）
 - 面向"作者—执行智能体—复审"多轮交接的易用性改进
 - **托管版本**——上传 PDF 即可获得完整评审，无需命令行。后续推出。
 

@@ -3,12 +3,15 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { generateReviewActionsPayload, reconcileReviewActions, updateReviewAction } from "../lib/review-actions.ts";
+import { reviewCommentNumbers } from "../lib/review-comment-labels.ts";
 import {
   buildAgentResponseTemplate,
   buildRevisionTasks,
   commitRevisionNoteDrafts,
   deterministicJson,
+  mergeDistinctText,
   renderRevisionAgentBrief,
+  suggestionText,
 } from "../lib/revision-plan.ts";
 
 const T0 = "2026-07-12T12:00:00.000Z";
@@ -109,6 +112,20 @@ test("draft notes are verbatim, override saved notes, and do not get reformatted
   assert.match(brief, /Missing decisions — do not implement this draft/);
 });
 
+test("the agent brief leads with the report's comment numbers and keeps exact finding IDs", () => {
+  const payload = buildRevisionTasks({
+    source_review_id: "review-1",
+    source_review_fingerprint: "ledger-v1",
+    findings,
+    entries: { "ITEM-04": action("ITEM-04", { disposition: "not_relevant", reviewed: true, response_note: "Out of scope." }) },
+  });
+  const brief = renderRevisionAgentBrief(payload, reviewCommentNumbers(findings));
+  // ITEM-01 is stored second but is the report's first comment.
+  assert.match(brief, /^## Unassigned · Comment 1 \(ITEM-01\) — ITEM-01 title$/m);
+  assert.match(brief, /^- \*\*Comment 1 \(ITEM-01\):\*\* mark reviewed/m);
+  assert.match(brief, /^### Comment 3 \(ITEM-04\) — ITEM-04 title$/m);
+});
+
 test("agent tasks omit internal reviewer-observation storage labels", () => {
   const derived = finding("ITEM-07", { rank: 7, ordinal: 7 });
   derived.evidence[0].representation = "reviewer_observation";
@@ -121,6 +138,59 @@ test("agent tasks omit internal reviewer-observation storage labels", () => {
   });
   assert.equal(payload.tasks[0].relevant_text, "The table and text report different samples.");
   assert.doesNotMatch(renderRevisionAgentBrief(payload), /\[Reviewer observation\]/);
+});
+
+test("joined text keeps both instructions when they differ in a number, sign, symbol, negation, or scope", () => {
+  for (const [first, second] of [
+    ["Correct Table 1.", "Correct Table 10."],
+    ["Correct Fig. A1.", "Correct Fig. A2. Compare it with Fig. A1."],
+    ["State that β < 0.", "State that β > 0."],
+    ["Set θ = 0.", "Set φ = 0."],
+    ["Define C.", "Define c."],
+    ["Drop the claim.", "Do not drop the claim."],
+    ["Report the sample.", "Report the sample size."],
+    ["Report the mean", "Report the mean by region."],
+  ]) {
+    assert.equal(mergeDistinctText(first, second), `${first} ${second}`);
+    assert.equal(mergeDistinctText(second, first), `${second} ${first}`);
+  }
+});
+
+test("joined text states a text once when the other has all its sentences", () => {
+  const longer = "Correct Table 1. Then rebuild Table 10 from the same sample.";
+  assert.equal(mergeDistinctText("Correct Table 1.", longer), longer);
+  assert.equal(mergeDistinctText(longer, "Correct  Table 1"), longer);
+  assert.equal(mergeDistinctText("Then rebuild Table 10 from the same sample.", longer), longer);
+  assert.equal(mergeDistinctText("Add a rule.", "Add a rule."), "Add a rule.");
+  assert.equal(mergeDistinctText("", "Add a rule."), "Add a rule.");
+  assert.equal(mergeDistinctText("Add a rule.", undefined), "Add a rule.");
+});
+
+test("suggestions give the minimum repair and then the steps, as the printed comment does", async () => {
+  const written = finding("ITEM-08", { rank: 8, ordinal: 8 });
+  written.minimum_repair = "Run the shock under both rules, or drop the claim about the rule.";
+  written.fix = { ...written.fix, what: "Rerun the model.", how: "The first option needs no new data." };
+  assert.equal(suggestionText(written), "Run the shock under both rules, or drop the claim about the rule. The first option needs no new data.");
+  const [task] = buildRevisionTasks({
+    source_review_id: "review-1", source_review_fingerprint: "ledger-v1", findings: [written], entries: {},
+  }).tasks;
+  assert.equal(task.suggestions, suggestionText(written));
+  // Ledgers from before contract v0.4 have no minimum repair.
+  assert.equal(suggestionText(finding("ITEM-09", { rank: 9, ordinal: 9 })), "Revise ITEM-09. Explain the comparison for ITEM-09.");
+
+  const fixture = new URL("../../tests/fixtures/valid-review/", import.meta.url);
+  const comments = await Promise.all(["report.md", "editing-comments.md"].map(
+    (name) => readFile(new URL(name, fixture), "utf8"),
+  ));
+  const ledger = JSON.parse(await readFile(new URL("findings.json", fixture), "utf8"));
+  for (const row of ledger.findings) {
+    assert.ok(comments.some((text) => text.includes(`**Suggestions**: ${suggestionText(row)}\n`)), row.id);
+  }
+
+  // The comment pane and the copied brief use the same text, and one merge rule.
+  const workspace = await readFile(new URL("../app/review-workspace.tsx", import.meta.url), "utf8");
+  assert.equal(workspace.match(/suggestionText\(selected\)/g)?.length, 2);
+  assert.doesNotMatch(workspace, /function mergeDistinctText|mergeDistinctText\([^)]*fix\./);
 });
 
 test("task JSON, plan IDs, and response templates are deterministic and schema-shaped", async () => {

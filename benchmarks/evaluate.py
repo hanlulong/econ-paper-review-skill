@@ -38,7 +38,11 @@ DIAGNOSIS_FIELDS = (
 
 
 def concept_matches(finding_payloads: list[tuple[str, str]], patterns: list[str]) -> list[dict]:
-    """Return auditable per-finding matches; never join diagnoses across findings."""
+    """Return auditable per-finding matches; never join diagnoses across findings.
+
+    A match means only that the words appear. A comment that praises the paper
+    can match, so a match is a place to start reading and never a detection.
+    """
 
     matches: list[dict] = []
     for finding_id, payload in finding_payloads:
@@ -76,6 +80,11 @@ def evaluate_case(case: dict, *, reviews: Path = REVIEWS, finalizer: Path = FINA
             "rubric_source": case.get("paper"),
             "status": "not_run",
         }
+
+    # A delivered review keeps its canonical files in supporting/.
+    supporting = review_dir / "supporting"
+    if (supporting / "run.json").is_file():
+        review_dir = supporting
 
     try:
         run = load_json(review_dir / "run.json")
@@ -136,8 +145,6 @@ def evaluate_case(case: dict, *, reviews: Path = REVIEWS, finalizer: Path = FINA
         concept["id"]: concept_matches(finding_payloads, concept["patterns"])
         for concept in case["forbidden_issue_concepts"]
     }
-    required = {concept_id: bool(matches) for concept_id, matches in required_matches.items()}
-    forbidden = {concept_id: bool(matches) for concept_id, matches in forbidden_matches.items()}
     finalization = subprocess.run(
         [sys.executable, str(finalizer), str(review_dir), "--check"],
         cwd=ROOT,
@@ -165,11 +172,11 @@ def evaluate_case(case: dict, *, reviews: Path = REVIEWS, finalizer: Path = FINA
         "forbidden_active_burdens": sorted(
             set(case.get("forbidden_active_burden_ids", [])) & active
         ),
-        "required_issue_concepts": required,
-        "required_issue_matches": required_matches,
-        "forbidden_false_positives": forbidden,
-        "forbidden_issue_matches": forbidden_matches,
-        # Context for reading recall: more findings can match more patterns.
+        # Reading aids only. Nothing below decides whether the case passes.
+        "keyword_mentions": {
+            "expected_issues": required_matches,
+            "unwanted_issues": forbidden_matches,
+        },
         "active_substance_count": len(finding_payloads),
         "active_writing_count": active_writing_count,
     }
@@ -189,8 +196,6 @@ def result_failed(result: dict, *, require_all: bool) -> bool:
         or result["missing_active_parent_burdens"]
         or result["missing_not_applicable_parent_burdens"]
         or result["forbidden_active_burdens"]
-        or not all(result["required_issue_concepts"].values())
-        or any(result["forbidden_false_positives"].values())
     )
 
 
@@ -218,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         json.dumps(
             {
-                "schema_version": "0.3",
+                "schema_version": "0.4",
                 "mode": "require_all" if args.require_all else "available_only",
                 "rubric_case_count": len(cases),
                 "executed_package_count": len(evaluated),

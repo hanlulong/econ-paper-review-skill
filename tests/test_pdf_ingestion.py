@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -153,6 +154,75 @@ Q
         writer.write(handle)
 
 
+def make_text_pdf(
+    path: Path, pages: list[tuple[list[tuple[Any, ...]], str]], symbol: str = "",
+    math_font: tuple[str, dict[int, str]] | None = None,
+) -> None:
+    """Pages of positioned text, each with extra drawing commands.
+
+    An item is (x, y, text) or (x, y, text, size). A tilde in the text is drawn
+    in a second font whose text layer gives ``symbol`` for it, as a math font
+    with a broken character map does. ``math_font`` names that font and gives
+    the glyph names of its codes; the tilde then draws its first code.
+    """
+    writer = PdfWriter()
+
+    def font(code_map: str = "", named: tuple[str, dict[int, str]] | None = None) -> Any:
+        value = DictionaryObject({
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+            NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
+        })
+        if named:
+            value[NameObject("/BaseFont")] = NameObject(f"/{named[0]}")
+            value[NameObject("/FontDescriptor")] = writer._add_object(DictionaryObject({
+                NameObject("/Type"): NameObject("/FontDescriptor"),
+                NameObject("/FontName"): NameObject(f"/{named[0]}"),
+                NameObject("/Flags"): NumberObject(4),
+                NameObject("/FontBBox"): ArrayObject([NumberObject(item) for item in (0, -200, 1000, 800)]),
+                NameObject("/ItalicAngle"): NumberObject(0), NameObject("/StemV"): NumberObject(80),
+                NameObject("/Ascent"): NumberObject(800), NameObject("/Descent"): NumberObject(-200),
+                NameObject("/CapHeight"): NumberObject(700), NameObject("/MissingWidth"): NumberObject(500),
+            }))
+            value[NameObject("/Encoding")] = DictionaryObject({
+                NameObject("/Type"): NameObject("/Encoding"),
+                NameObject("/Differences"): ArrayObject([
+                    item for code, name in named[1].items() for item in (NumberObject(code), NameObject(f"/{name}"))
+                ]),
+            })
+        if code_map:
+            mapping = DecodedStreamObject()
+            mapping.set_data(
+                b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapType 2 def\n"
+                b"1 begincodespacerange <00> <FF> endcodespacerange\n"
+                b"1 beginbfchar <7E> <" + code_map.encode("utf-16-be").hex().encode("ascii") + b"> endbfchar\n"
+                b"endcmap end end"
+            )
+            value[NameObject("/ToUnicode")] = writer._add_object(mapping)
+        return writer._add_object(value)
+
+    fonts = DictionaryObject({NameObject("/F1"): font(), NameObject("/F2"): font(symbol, math_font)})
+    drawn = "~" if math_font is None else f"\\{next(iter(math_font[1])):03o}"
+    for items, drawing in pages:
+        commands = [drawing]
+        for x, y, text, *size in items:
+            parts = [f"BT {x} {y} Td"]
+            for index, piece in enumerate(re.split("(~)", text)):
+                escaped = drawn if piece == "~" else (
+                    piece.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+                )
+                parts.append(f"/F{1 + index % 2} {size[0] if size else 11} Tf ({escaped}) Tj")
+            commands.append(" ".join([*parts, "ET"]))
+        page = writer.add_blank_page(width=612, height=792)
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): fonts})
+        stream = DecodedStreamObject()
+        stream.set_data("\n".join(commands).encode("cp1252"))
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    with path.open("wb") as handle:
+        writer.write(handle)
+
+
 def package(review: Path, source_id: str = "SRC-01") -> Path:
     return review / "evidence" / "pdf-ingestion" / source_id
 
@@ -227,6 +297,20 @@ class PdfCommandDiscoveryTests(unittest.TestCase):
             self.assertEqual(MODULE.command_version("pdfinfo", ["-v"]), "pdfinfo 1.0")
         self.assertEqual(runner.call_args.kwargs["encoding"], "utf-8")
         self.assertEqual(runner.call_args.kwargs["errors"], "replace")
+
+    @unittest.skipIf(os.name == "nt", "the stand-in tool is a shell script")
+    def test_ingestion_finds_tools_beside_the_interpreter_as_the_doctor_does(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            python = Path(tmp) / "python3"
+            pdfinfo = Path(tmp) / "pdfinfo"
+            pdfinfo.write_text("#!/bin/sh\necho 'Pages: 3'\n", encoding="utf-8")
+            pdfinfo.chmod(0o700)
+            with mock.patch.dict(MODULE.os.environ, {"PATH": "/nonexistent"}), \
+                    mock.patch.object(MODULE.sys, "executable", str(python)):
+                self.assertEqual(MODULE.command_path("pdfinfo"), str(pdfinfo))
+                self.assertEqual(MODULE.parse_pdfinfo(Path("paper.pdf")), {"Pages": "3"})
+                with self.assertRaisesRegex(MODULE.IngestionError, "unavailable: pdftotext"):
+                    MODULE.run(["pdftotext", "-v"])
 
 
 class PdfXmlSanitizationTests(unittest.TestCase):
@@ -341,10 +425,18 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             "Appendix Table D.1 reports the corresponding estimates.",
             "Table 2 and Figure 3 provide the remaining results.",
             "Table 4 is discussed in the next section.",
+            "Table 5 collects robustness checks. Column (1) repeats the main specification.",
+            "Figure 2 in Appendix B plots the raw data.",
+            "Figure 4 panel (a) compares the two groups.",
+            "Table 5. We then turn to the mechanism behind the",
+            "Table 5. Column (1) repeats the main specification.",
         )
         for text in prose:
             with self.subTest(text=text):
                 self.assertEqual(self.classify(text)[0], "paragraph")
+        for text in ("Table 5 Robustness", "Table 5. Robustness", "Table 5 continued", "Table 5 (continued)"):
+            with self.subTest(text=text):
+                self.assertEqual(self.classify(text)[0], "caption_table")
 
     def test_clear_prose_equalities_are_not_equation_candidates(self) -> None:
         prose = (
@@ -367,6 +459,9 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             with self.subTest(fragment=fragment):
                 self.assertNotEqual(self.classify(fragment)[0], "heading")
         self.assertEqual(self.classify("A Introduction")[0], "heading")
+        self.assertEqual(self.classify("INTRODUCTION")[0], "heading")
+        # A line of a sentence that happens to start with a single letter.
+        self.assertNotEqual(self.classify("a municipality, commercial providers connected local firms")[0], "heading")
         self.assertFalse(MODULE.math_dominated_heading_text("Section α"))
         self.assertFalse(MODULE.math_dominated_heading_text("Risk-sharing"))
         self.assertFalse(MODULE.math_dominated_heading_text("β convergence"))
@@ -910,6 +1005,276 @@ class PdfIngestionTests(unittest.TestCase):
             (current / "source-manifest.generated.json").write_bytes(MODULE.canonical_json(generated))
             result = self.run_cli("check", str(current), check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def manifest(self, output: Path) -> dict[str, Any]:
+        self.assertEqual(self.run_cli("check", str(output)).returncode, 0)
+        return json.loads((output / "ingestion.json").read_text())
+
+    def test_legacy_v03_package_remains_verifiable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf, review = root / "synthetic.pdf", root / "review"
+            make_pdf(pdf)
+            current = self.ingest(pdf, review)
+            manifest = json.loads((current / "ingestion.json").read_text())
+            manifest["schema_version"] = "0.3"
+            for page in manifest["pages"]:
+                page.pop("unreadable_glyphs")
+                page.pop("margin_line_numbers")
+            manifest["detector_contract"] = {"version": "1", "source_sha256": "0" * 64}
+            manifest["pipeline_fingerprint"] = MODULE.pipeline_fingerprint(
+                {
+                    **manifest["configuration"], "source_id": manifest["source_id"],
+                    "source_role": manifest["source_role"],
+                },
+                manifest["toolchain"], pipeline_version="0.3", detector_contract=manifest["detector_contract"],
+            )
+            ingestion_bytes = MODULE.canonical_json(manifest)
+            (current / "ingestion.json").write_bytes(ingestion_bytes)
+            generated = json.loads((current / "source-manifest.generated.json").read_text())
+            extraction = generated["sources"][0]["extraction"]
+            extraction["ingestion_manifest_sha256"] = MODULE.sha256_bytes(ingestion_bytes)
+            extraction["pipeline_fingerprint"] = manifest["pipeline_fingerprint"]
+            (current / "source-manifest.generated.json").write_bytes(MODULE.canonical_json(generated))
+            result = self.run_cli("check", str(current), check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(shutil.which("tesseract"), "Tesseract is not installed")
+    def test_ocr_page_keeps_its_figure_and_equation(self) -> None:
+        # The objects used to name native blocks that OCR text had replaced,
+        # and the whole ingestion was discarded.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "synthetic.pdf"
+            make_pdf(pdf)
+            manifest = self.manifest(self.ingest(pdf, root / "review", "--ocr", "always"))
+            self.assertEqual([row["kind"] for row in manifest["blocks"]], ["ocr_text"])
+            block = manifest["blocks"][0]["id"]
+            self.assertEqual([row["transcription"]["caption_block_id"] for row in manifest["figures"]], [block])
+            self.assertEqual([row["transcription"]["block_id"] for row in manifest["equations"]], [block])
+
+    PROSE = (
+        "We estimate the effect of the minimum wage on employment using a panel",
+        "of counties. The identifying assumption is that treated and control",
+        "counties would have followed parallel trends absent the policy change.",
+    )
+
+    def unreadable_page(self, root: Path, symbol: str, *extra: str) -> dict[str, Any]:
+        pdf = root / "glyph.pdf"
+        lines = [(72, 700 - 14 * index, text) for index, text in enumerate(self.PROSE)]
+        make_text_pdf(pdf, [([*lines, (72, 640, "The coefficient ~ measures the effect of the policy.")], "")], symbol)
+        return self.manifest(self.ingest(pdf, root / "review", *extra))
+
+    def test_bracket_pieces_do_not_replace_the_native_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            page = self.unreadable_page(Path(tmp), "\uf8ee", "--ocr", "auto")["pages"][0]
+            self.assertEqual(page["text_method"], "pdf_text_layer")
+            self.assertEqual(page["private_use_character_count"], 0)
+            self.assertEqual(page["unreadable_glyphs"], [])
+            self.assertEqual(page["warnings"], [])
+
+    @unittest.skipUnless(shutil.which("tesseract"), "Tesseract is not installed")
+    def test_one_unreadable_glyph_keeps_native_text_with_ocr_beside_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = self.unreadable_page(root, "\uf062", "--ocr", "auto")
+            page = manifest["pages"][0]
+            self.assertEqual(page["text_method"], "pdf_text_layer")
+            markdown = (package(root / "review") / "manuscript.md").read_text()
+            self.assertIn(self.PROSE[0], markdown)
+            self.assertNotIn(MODULE.GLYPH_PLACEHOLDER, markdown)
+            self.assertEqual(len(page["unreadable_glyphs"]), 1)
+            row = page["unreadable_glyphs"][0]
+            self.assertEqual(row["glyphs"][0]["codepoint"], "U+F062")
+            self.assertIn("measures the effect", row["ocr_text"])
+            block = next(block for block in manifest["blocks"] if block["id"] == row["block_id"])
+            self.assertEqual(block["confidence"], "low")
+            self.assertTrue(any("measures the effect" in warning for warning in page["warnings"]))
+            self.assertTrue(
+                list((package(root / "review") / "pages").glob("*.ocr.txt")), "the OCR text is kept for comparison",
+            )
+
+    def test_symbol_dropped_from_the_text_layer_is_recorded_where_it_stood(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = self.unreadable_page(root, "\x0f", "--ocr", "auto")
+            page = manifest["pages"][0]
+            self.assertEqual(page["text_method"], "pdf_text_layer")
+            self.assertEqual(len(page["unreadable_glyphs"]), 1)
+            row = page["unreadable_glyphs"][0]
+            self.assertEqual(row["text"], "The coefficient \u25a1 measures the effect of the policy.")
+            self.assertEqual(row["glyphs"], [{"codepoint": "U+000F", "likely": None}])
+            self.assertTrue(any("check the page render before quoting" in warning for warning in page["warnings"]))
+            packet = json.loads((package(root / "review") / "reconciliation" / "page-packets.json").read_text())["pages"][0]
+            self.assertIn("suspicious_glyphs", packet["routing_reasons"])
+
+    def test_renumbered_math_font_is_read_by_its_own_glyph_names(self) -> None:
+        # Distiller and Ghostscript renumber embedded fonts. Read by the usual
+        # position in the font, this epsilon would be reported as a Theta and
+        # this sum as a large bracket.
+        for font, names, expected in (
+            ("HKBCNA+CMMI12", {2: "epsilon1", 3: "alpha"}, "ε"),
+            ("QTPJOZ+CMEX10", {1: "summationtext"}, "∑"),
+            ("QTPJOZ+CMEX10", {4: "parenleftbigg"}, MODULE.LARGE_BRACKET),
+            ("QTPJOZ+CMMI12", {2: "g17"}, None),
+        ):
+            with self.subTest(names=names), tempfile.TemporaryDirectory() as tmp:
+                pdf = Path(tmp) / "font.pdf"
+                make_text_pdf(pdf, [([(72, 700, "The error ~ is independent of the policy.")], "")], math_font=(font, names))
+                pages, blocks, _ = MODULE.parse_bbox_layout(pdf, Path(tmp), "SRC-01")
+                self.assertEqual(blocks[0]["raw_text"], "The error is independent of the policy.")
+                self.assertEqual([
+                    glyph["likely"] for row in pages[0]["unreadable_glyphs"] for glyph in row["glyphs"]
+                ], [expected])
+
+    @unittest.skipUnless(shutil.which("tesseract"), "Tesseract is not installed")
+    def test_page_that_lost_most_of_its_symbols_is_read_by_ocr(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "lost.pdf"
+            make_text_pdf(pdf, [([(72, 700 - 30 * row, "T~e e~~ect o~ t~e ~age", 16) for row in range(4)], "")], "\x0f")
+            page = self.manifest(self.ingest(pdf, root / "review", "--ocr", "auto"))["pages"][0]
+            self.assertEqual(page["text_method"], "ocr")
+
+    def test_math_font_names_the_symbol_a_control_code_draws(self) -> None:
+        self.assertEqual(MODULE.likely_glyph("\x0f", "ABCDEF+CMMI10"), "ε")
+        self.assertEqual(MODULE.likely_glyph("\x00", "ABCDEF+CMSY10"), "−")
+        self.assertEqual(MODULE.likely_glyph("\x12", "ABCDEF+CMEX10"), MODULE.LARGE_BRACKET)
+        self.assertEqual(MODULE.likely_glyph("\uf062", "ABCDEF+SymbolMT"), "β")
+        self.assertIsNone(MODULE.likely_glyph("\x0f", "ABCDEF+Helvetica"))
+        self.assertIsNone(MODULE.likely_glyph("\x0f", None))
+
+    LINES = (
+        "We estimate the effect of the minimum wage on employment using a panel",
+        "of counties. The identifying assumption is that treated and control",
+        "counties would have followed parallel trends absent the policy change.",
+        "We find that a ten percent increase in the minimum wage reduces teen",
+        "employment by 1.2 percent, and that the effect is concentrated in",
+        "tradable industries. These results are robust to alternative control",
+        "groups and to the inclusion of trends that differ by region. Our next",
+        "contribution is to show that the effect is heterogeneous. Large firms",
+        "do not adjust employment, whereas small firms reduce hours by half.",
+    )
+
+    def test_margin_line_numbers_stay_out_of_the_reading_surface(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "numbered.pdf"
+            lines = [*self.LINES, *self.LINES[:3]]
+            page = [(110, 700 - 24 * index, text) for index, text in enumerate(lines)]
+            numbers = [(84, 700 - 24 * index, str(index + 1), 8) for index in range(len(lines))]
+            make_text_pdf(pdf, [([*page, *numbers], "")])
+            output = self.ingest(pdf, root / "review")
+            manifest = self.manifest(output)
+            self.assertEqual(
+                [row["number"] for row in manifest["pages"][0]["margin_line_numbers"]], list(range(1, 13)),
+            )
+            self.assertEqual("\n".join(row["raw_text"] for row in manifest["blocks"]), "\n".join(lines))
+            for block in manifest["blocks"]:
+                self.assertGreaterEqual(block["bbox"][0], 109)
+            self.assertTrue(any("margin line numbers" in row for row in manifest["quality"]["warnings"]))
+            self.assertEqual(manifest["quality"]["status"], "ready_for_review")
+
+    def test_every_fifth_line_number_is_recognized(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "fifth.pdf"
+            lines = [*self.LINES, *self.LINES, *self.LINES[:5]]
+            page = [(110, 740 - 24 * index, text) for index, text in enumerate(lines)]
+            numbers = [(84, 740 - 24 * index, str(index + 1), 8) for index in range(4, len(lines), 5)]
+            make_text_pdf(pdf, [([*page, *numbers], "")])
+            manifest = self.manifest(self.ingest(pdf, root / "review"))
+            self.assertEqual(
+                [row["number"] for row in manifest["pages"][0]["margin_line_numbers"]], [5, 10, 15, 20],
+            )
+
+    def test_first_column_of_wide_appendix_tables_is_kept(self) -> None:
+        # Tables wider than their notes, on every page of an appendix.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "appendix.pdf"
+            years = [
+                item for index, year in enumerate(range(1990, 2002))
+                for item in ((60, 660 - 16 * index, str(year)), (300, 660 - 16 * index, f"0.{41 + index}"))
+            ]
+            notes = [(110, 440 - 14 * index, line, 10) for index, line in enumerate(self.LINES[:5])]
+            make_text_pdf(pdf, [([(110, 700, f"Table A{page}: Robustness"), *years, *notes], "") for page in (1, 2, 3)])
+            output = self.ingest(pdf, root / "review")
+            self.assertTrue(all(not page["margin_line_numbers"] for page in self.manifest(output)["pages"]))
+            self.assertEqual((output / "manuscript.md").read_text().count("1994"), 3)
+
+    def test_column_of_years_is_not_taken_for_line_numbers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "years.pdf"
+            text = [(110, 740 - 14 * index, line) for index, line in enumerate(self.LINES)]
+            years = [
+                item for index, year in enumerate(range(1990, 1999))
+                for item in ((72, 560 - 14 * index, str(year)), (180, 560 - 14 * index, f"0.{41 + index}"))
+            ]
+            make_text_pdf(pdf, [(text, ""), (text, ""), (text, ""), ([*text, *years], "")])
+            output = self.ingest(pdf, root / "review")
+            self.assertTrue(all(not page["margin_line_numbers"] for page in self.manifest(output)["pages"]))
+            self.assertIn("1994", (output / "manuscript.md").read_text())
+
+    def test_detached_equation_number_is_joined_to_its_equation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "equation.pdf"
+            text = [(72, 700 - 14 * index, line, 12) for index, line in enumerate(self.LINES[:3])]
+            make_text_pdf(pdf, [([
+                *text, (230, 620, "Y = a + b D + e"), (438, 620, "(2.1)"),
+                (72, 560, "Table 1 reports the estimates of the main equation for all the counties."),
+                (150, 530, "(1)"), (250, 530, "(2)"), (350, 530, "(3)"),
+            ], "")])
+            manifest = self.manifest(self.ingest(pdf, root / "review"))
+            self.assertEqual(len(manifest["equations"]), 1)
+            equation = manifest["equations"][0]
+            self.assertEqual(equation["transcription"]["equation_number"], "(2.1)")
+            self.assertEqual(equation["transcription"]["raw_unicode"], "Y = a + b D + e\n(2.1)")
+            self.assertLess(equation["bbox"][0], 230)
+            self.assertGreater(equation["bbox"][2], 460)
+
+    def test_equation_number_without_an_equation_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "equation.pdf"
+            text = [(72, 700 - 14 * index, line, 12) for index, line in enumerate(self.LINES[:3])]
+            make_text_pdf(pdf, [([*text, (448, 620, "(7)")], "")])
+            manifest = self.manifest(self.ingest(pdf, root / "review"))
+            self.assertEqual(manifest["equations"], [])
+            self.assertTrue(any("equation number(s) (7)" in row for row in manifest["pages"][0]["warnings"]))
+
+    def test_plot_grid_is_not_listed_as_a_table(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "grid.pdf"
+            rules = "\n".join(
+                [f"100 {y} m 400 {y} l S" for y in range(300, 501, 40)]
+                + [f"{x} 300 m {x} 500 l S" for x in range(100, 401, 50)]
+            )
+            text = [(72, 700 - 14 * index, line) for index, line in enumerate(self.LINES[:3])]
+            make_text_pdf(pdf, [([*text, (110, 470, "High", 9), (110, 310, "Low", 9)], rules)])
+            manifest = self.manifest(self.ingest(pdf, root / "review"))
+            self.assertEqual(manifest["tables"], [])
+            self.assertTrue(any("nearly empty grid" in row for row in manifest["quality"]["warnings"]))
+            # A dropped plot frame is not a limit on the review.
+            self.assertEqual(manifest["quality"]["status"], "ready_for_review")
+
+    def test_plot_below_a_table_does_not_take_its_caption(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "both.pdf"
+            axes = "\n".join(["150 420 m 450 420 l S", "150 520 m 450 520 l S", "150 600 m 450 600 l S",
+                              "150 420 m 150 600 l S", "300 420 m 300 600 l S", "450 420 m 450 600 l S"])
+            table = [(150, 740, "Table 2: Main estimates")] + [
+                item for index in range(4) for item in ((150, 715 - 16 * index, f"Row {index + 1}"), (400, 715 - 16 * index, f"0.0{index + 1}"))
+            ]
+            make_text_pdf(pdf, [([*table, (150, 390, "Figure 2: Event study")], axes)])
+            manifest = self.manifest(self.ingest(pdf, root / "review"))
+            self.assertEqual([row["caption"] for row in manifest["tables"]], ["Table 2: Main estimates"])
+            self.assertEqual(manifest["tables"][0]["status"], "bounded")
+            self.assertLess(manifest["tables"][0]["bbox"][1], 60)
 
 
 if __name__ == "__main__":
