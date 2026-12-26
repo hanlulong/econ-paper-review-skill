@@ -41,10 +41,11 @@ These fields are printed too:
 | Field | Where it is printed, and how to write it |
 |---|---|
 | `related_locations` | the plan, after the place in the heading |
-| `fix.patch` | only the plan: `before` is the paper's present text and `after` the new one. Where a number is still open, leave a marked slot, such as `[estimate, 95 percent interval, all respondents]`, or give no patch. A comment that mentions "the suggested title" must give the title itself |
+| `fix.patch` | only the plan: `before` is the paper's present text and `after` the new one. Where a number is still open, leave a marked slot, such as `[estimate, 95 percent interval, all respondents]`, or give no patch. Write a formula in `after` as LaTeX between dollar signs. A comment that mentions "the suggested title" must give the title itself |
 | `fix.claim_narrowing_alternative` | only the plan, and only where narrowing the claim is the repair and `fix.patch` is `null`: a narrower claim that the paper or the cited work supports, as a sentence for the paper; `null` when there is none or no claim is at stake |
 | `fix.effort`, `fix.dependencies` | only the plan; a dependency appears as the comment it names |
 | `rationale`, then `upgrade_condition` (`synthesis.json`) | the opening, for each principal concern: full sentences, the second an instruction that says what to do |
+| `upgrade_conditions` (`synthesis.json`) | the list under "The assessment would improve with these revisions": each an instruction, such as "Report whether the gain remains when ...", and never a result that the author should obtain, such as "The gain remains when ..." |
 | `claim_text`, `assessment_note`, `fair_restatement` (`external-sources.json`) | the literature section. `claim_text` is the claim itself in the paper's words, without a lead-in such as "The manuscript presents" |
 
 The plan prints its fields without the comment, so each must be clear alone. Name the calculation, the range, or the studies it uses; do not write "the calculation above" or "these studies". After any late change of wording, read the field alone again and check what "this" and "in that case" now refer to. `repairability`, `fix.effort`, and `fix.requires_new_data` describe `minimum_repair`; a costlier repair that keeps the broader claim goes in `fix.how`, with what it needs.
