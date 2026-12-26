@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import hashlib
 import io
@@ -104,6 +105,27 @@ class GeneratePdfReportTests(unittest.TestCase):
             self.assertEqual(data, rendered.pdf_bytes)
             self.assertIs(profile, rendered.profile)
             self.assertEqual(latex_build.call_args.kwargs["renderer"], "lualatex")
+
+    def test_a_font_missing_from_tex_leaves_the_report_to_reportlab(self) -> None:
+        problem = MODULE.LatexInstallError("lualatex: no Japanese font;\n- install one")
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(MODULE, "select_healthy_renderer", return_value=("lualatex", ())), \
+                mock.patch.object(MODULE, "_latex_is_available", return_value=True), \
+                mock.patch.object(MODULE, "render_review_pdf", side_effect=problem):
+            target = self.copy_fixture(temporary)
+
+            def build(renderer: str):
+                return MODULE.build_professional_pdf(
+                    target, Path(temporary) / "out.pdf", page_size="letter", font_dir=None, renderer=renderer,
+                )
+
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                data, profile = build("auto")
+            with self.assertRaises(MODULE.LatexInstallError):
+                build("lualatex")
+        self.assertTrue(data.startswith(b"%PDF-"))
+        self.assertIsNone(profile)
+        self.assertRegex(printed.getvalue(), r"^note: .*no Japanese font; - install one\n$")
 
     def test_pdf_is_deterministic_and_contains_every_reader_output(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

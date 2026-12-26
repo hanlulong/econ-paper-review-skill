@@ -31,6 +31,7 @@ from east_asian import (  # noqa: E402
     has_east_asian, is_right_to_left, join_lines, may_break, missing_characters, printable_form,
 )
 from latex_pdf_renderer import (  # noqa: E402
+    LatexInstallError,
     LatexRenderError,
     RenderProfile,
     ReviewDocument,
@@ -1211,6 +1212,7 @@ def build_professional_pdf(
     Auto-selection uses a minimal compile to reject executables that cannot
     actually run (for example, ``latexmk`` without Perl).  Once a healthy TeX
     backend is selected, a content error is never hidden by a ReportLab retry.
+    ReportLab takes over only when TeX lacks a package or font for this report.
     """
     if renderer not in SUPPORTED_RENDERERS:
         raise ValueError(f"renderer must be one of {', '.join(SUPPORTED_RENDERERS)}")
@@ -1219,7 +1221,8 @@ def build_professional_pdf(
     review_dir = review_dir.resolve(strict=True)
     if renderer == "reportlab":
         return build_pdf(review_dir, output, page_size=page_size, font_dir=font_dir), None
-    if renderer == "auto":
+    automatic = renderer == "auto"
+    if automatic:
         selected, _health_diagnostics = select_healthy_renderer()
         if selected is None:
             return build_pdf(review_dir, output, page_size=page_size, font_dir=font_dir), None
@@ -1233,13 +1236,20 @@ def build_professional_pdf(
             "the manuscript title could not be verified; set run.json.paper_title "
             "or supply a title-bearing Markdown extraction"
         )
-    result = render_review_pdf(
-        paper_title=paper_title,
-        assessment_date=_review_date(raw_date, assessment_date),
-        documents=_latex_documents(review_dir),
-        renderer=renderer,
-        page_size=page_size,
-    )
+    try:
+        result = render_review_pdf(
+            paper_title=paper_title,
+            assessment_date=_review_date(raw_date, assessment_date),
+            documents=_latex_documents(review_dir),
+            renderer=renderer,
+            page_size=page_size,
+        )
+    except LatexInstallError as problem:
+        if not automatic:
+            raise
+        reason = " ".join(str(problem).split())
+        print(f"note: the portable PDF renderer is used, because TeX cannot set this report: {reason}")
+        return build_pdf(review_dir, output, page_size=page_size, font_dir=font_dir), None
     return result.pdf_bytes, result.profile
 
 
