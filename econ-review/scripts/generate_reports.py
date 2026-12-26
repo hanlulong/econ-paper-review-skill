@@ -288,7 +288,7 @@ def finding_context(row: dict[str, Any]) -> str:
 def clean_join(*values: Any) -> str:
     parts: list[str] = []
     for value in values:
-        text = " ".join(drop_pdf_markers(str(value or "")).split()).strip()
+        text = one_line(drop_pdf_markers(str(value or "")))
         if text and text not in parts:
             parts.append(text)
     return " ".join(parts)
@@ -331,8 +331,10 @@ _DEDUP_SYNONYMS = {
 # A sentence ends at ., ! or ? (optionally followed by a closing quote or
 # bracket) and whitespace, when the next sentence starts with a capital letter,
 # an opening quote or a bracket. Sentences rarely start with a digit, so a
-# locator such as "Sec. 3" or "p. 7" is never split.
-_SENTENCE_BREAK_CANDIDATE = re.compile(r"[.!?][”’\"')\]]*\s+(?=[A-Z“‘\"(\[])")
+# locator such as "Sec. 3" or "p. 7" is never split. An English sentence may end
+# with a Chinese quotation ("…唯一。” Then …"). The sentences inside a quotation
+# stay together, because the paper's words must not be merged.
+_SENTENCE_BREAK_CANDIDATE = re.compile(r"[.!?。！？][”’\"')\]」』）]*\s+(?=[A-Z“‘\"(\[])")
 # Abbreviations that end with a period but do not end a sentence (compared
 # case-insensitively, without the final period).
 _NON_TERMINAL_ABBREVIATIONS = frozenset("""
@@ -611,7 +613,7 @@ def displayed_passage(row: dict[str, Any]) -> str:
         # the text layer cannot tell a compound from a soft hyphen.
         content = content.replace("\r\n", "\n").replace("\r", "\n")
         content = re.sub(r"(?<=\w-)[ \t]*(?<!\n)\n(?!\n)[ \t]*(?=[a-z])", "", content)
-        content = re.sub(r"[ \t]*(?<!\n)\n(?!\n)[ \t]*", " ", content)
+        content = join_lines(content)
     return quote(content)
 
 
@@ -1582,10 +1584,7 @@ def _markdown_label(value: str) -> str:
 
 
 def _sentence(value: Any) -> str:
-    text = " ".join(str(value or "").split()).strip()
-    if text and not re.search(r"[.?!][”’\"')]*$", text):
-        text += "."
-    return text
+    return with_full_stop(one_line(str(value or "")))
 
 
 def _source_citation(source: dict[str, Any]) -> str:
@@ -2460,8 +2459,7 @@ def render_current_writing_report(
                 )
             context = finding_context(row)
             title = optional_text(row, "title", context) or required_text(row, "issue", context)
-            punctuated_title = title if title.endswith((".", "?", "!")) else title + "."
-            lines.append(f"{index}. **{punctuated_title}** {constructive_feedback(row)}")
+            lines.append(f"{index}. **{_sentence(title)}** {constructive_feedback(row)}")
     else:
         lines.append("No active editing finding currently requires a prioritized revision.")
 
