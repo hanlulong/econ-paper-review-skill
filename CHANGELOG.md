@@ -50,7 +50,7 @@ All notable changes to Econ Review are recorded here. Versions follow
   finalize it again.
 - These changes were tested only on macOS.
 
-## 0.4.0 — not yet released
+## 0.4.0 — 2026-12-25
 
 This release fixes the problems that stopped or distorted finished reviews,
 makes the reports shorter and more accurate, and adds checks for four more
@@ -186,11 +186,19 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - Reviews of a paper with an online appendix open, and each quoted passage is
   checked against the document it came from.
 - Comments have the same numbers as in the report.
+- The installed Review Desk shows its interface in a sans-serif font, Arial where
+  the computer has it, and code in a monospace font. A missing font setting had
+  left most text in the browser's default font, often Times. In a window about
+  800 pixels wide, items in the top and bottom bars no longer overlap.
 - Two similar repair instructions, such as "Correct Table 1." and "Correct
   Table 10.", are both shown.
 - The tools that build Review Desk are updated, which removes a critical Vite
   problem. It could affect only a developer who exposes the development server to
   a network, not the installed Review Desk.
+- The development version of Review Desk now runs on Vite alone. The unused
+  hosting setup (Vinext, Next.js, and Cloudflare) is gone, and with it about 350
+  packages. `npm start` no longer answers other computers on the network. The
+  commands keep their names, and the installed Review Desk does not change.
 
 ### Setup
 

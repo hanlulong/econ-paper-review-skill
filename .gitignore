@@ -16,6 +16,8 @@ review/
 skills-lock.json
 /review-viewer/public/reviews/
 /review-viewer/public/sample-review/
+/review-viewer/public/.review*/
+/review-viewer/.review-test-backup-*/
 /benchmarks/reviews/
 /review-viewer/node_modules/
 /review-viewer/.vite/

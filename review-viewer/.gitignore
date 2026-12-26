@@ -44,3 +44,5 @@ next-env.d.ts
 /work/
 /public/reviews/
 /public/sample-review/
+/public/.review*/
+/.review-test-backup-*/
