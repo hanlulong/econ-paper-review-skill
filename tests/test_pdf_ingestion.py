@@ -754,6 +754,16 @@ class ColumnOrderTests(unittest.TestCase):
             self.assertEqual([id(block) for block in ordered], [id(block) for block in blocks])
             self.assertTrue(unclear)
 
+    def test_paragraphs_that_alternate_between_the_columns_are_reported(self) -> None:
+        paragraphs = [
+            self.block(*((*side, 60 + 160 * part + 12 * line) for line in range(12)))
+            for part in range(4) for side in ((60, 295), (316, 550))
+        ]
+        lines = {id(block): block["lines"] for block in paragraphs}
+        self.assertEqual(MODULE.read_by_column(paragraphs, lines, 305), (paragraphs, True))
+        in_order = paragraphs[::2] + paragraphs[1::2]
+        self.assertEqual(MODULE.read_by_column(in_order, lines, 305), (in_order, False))
+
     def test_columns_in_the_right_order_stay_as_they_are(self) -> None:
         pages = [self.two_columns(count=50, leading=12)] * 2
         self.assertEqual(self.read(pages)[0], self.as_poppler_reads(pages))

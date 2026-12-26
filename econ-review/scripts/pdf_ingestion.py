@@ -1061,7 +1061,7 @@ def read_by_column(
         # For each line of prose in Poppler's order: its column, and whether it fills it.
         text = [(box[0] >= gutter - 5, box[2] - box[0] >= 0.8 * width) for box in prose if between(box)]
         jumps = sum(1 for before, after in zip(text, text[1:]) if before[0] != after[0])
-        if jumps < max(6, 0.2 * len(text)):
+        if jumps < 6:
             continue
         filled = [[full for right, full in text if right == side] for side in (False, True)]
         if (
