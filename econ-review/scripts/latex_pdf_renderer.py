@@ -1459,6 +1459,9 @@ def _command(toolchain: _Toolchain, build_dir: Path) -> list[str]:
             "-file-line-error",
             f"-outdir={build_dir}",
             f"-auxdir={build_dir}",
+            # LuaLaTeX rewrites its shared font cache now and then.  When another
+            # TeX job did so, latexmk would compile again until it gives up.
+            "-e", "$hash_calc_ignore_pattern{'luc'} = '^';",
             r"-pdflualatex=lualatex %O --no-shell-escape %S",
             "review.tex",
         ]

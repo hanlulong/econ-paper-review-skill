@@ -1020,6 +1020,24 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
             last_page_containing(priority_sentinel), last_page_containing(action_sentinel)
         )
 
+    @unittest.skipUnless(shutil.which("latexmk"), "latexmk is not installed")
+    def test_a_font_cache_that_another_job_changes_causes_no_failure(self) -> None:
+        # The reference needs two passes, and each pass finds another cache file.
+        source = (
+            "\\documentclass{article}\\begin{document}\\section{A}\\label{a}\\ref{a}\\directlua{"
+            "local cache = io.open('new', 'w') cache:write(os.time() + os.clock()) cache:close() "
+            "os.rename('new', 'font.luc') kpse.record_input_file('font.luc')}\\end{document}\n"
+        )
+        (toolchain,) = MODULE._toolchains("latexmk-lualatex")
+        with tempfile.TemporaryDirectory(prefix="econ-review-cache-") as temporary:
+            root = Path(temporary)
+            (root / "build").mkdir()
+            (root / "review.tex").write_text(source, encoding="utf-8")
+            code, log, _elapsed = MODULE._run_toolchain(
+                toolchain, root=root, build_dir=root / "build", environment=os.environ, timeout=90,
+            )
+        self.assertEqual(code, 0, log[-1500:])
+
     def test_real_compile_is_professional_letter_pdf_and_reproducible(self) -> None:
         comment_sentinel = "Individual concern excluded from contents"
         literature_sentinel = "The closest study estimates a related margin in a different institutional setting."
