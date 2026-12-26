@@ -14,7 +14,7 @@ All notable changes to Econ Review are recorded here. Versions follow
   language. Suggested wording for the paper is in the paper's language.
 - The PDF report shows these languages with or without LaTeX. You do not need to
   install a font.
-- Headings, captions, and references such as 第三节 and 表1 are recognized. A
+- Headings, captions, and places such as 第三节 and 表1 are recognized. A
   comment that says the paper leaves something out needs a search in the paper's
   own words; a search with English words alone is not accepted.
 - A scanned paper needs the Tesseract data for its language. If the data are
@@ -44,9 +44,10 @@ All notable changes to Econ Review are recorded here. Versions follow
 
 ### Upgrade notes
 
-- The package is about 3 MB larger to download, because it includes the fonts.
-- Finalize a finished review again before you check it with the new version. The
-  report template changed, so `--check` rejects the older PDF.
+- The package is about 3 MB larger to download and takes about 6 MB more disk
+  space, because it includes the fonts.
+- A review that an earlier version finished stays valid. You do not need to
+  finalize it again.
 - These changes were tested only on macOS.
 
 ## 0.4.0 — not yet released

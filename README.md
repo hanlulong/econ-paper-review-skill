@@ -69,7 +69,7 @@ before v0.3.0, which carried plugin manifests and therefore appeared as
 `econ-review@skills-dir` in Claude Code and `econ-review:econ-review` in Codex.
 
 Installing needs `git` (on a Mac without it, run `xcode-select --install`),
-about 90 MB of disk space, network access, and an existing Python 3.10+ with
+about 100 MB of disk space, network access, and an existing Python 3.10+ with
 working `venv` and pip bootstrapping support. Setup writes outside your project,
 so an agent that works in a sandbox, as Codex does, asks before it runs setup;
 approve that request, or setup cannot finish. On macOS the built-in `python3` is
