@@ -141,11 +141,13 @@ The canonical page transcription keeps Poppler's block order. It does not
 impose a global top-to-bottom/left-to-right sort, because that interleaves
 lines from two-column papers. Poppler itself interleaves them when the lines
 are widely spaced; the ingester then puts the left column before the right one.
-It moves nothing in a one-column paper or below the caption of a table that
-spans both columns, where two columns of text can be the cells of a table. When
-the order of such a page may still be wrong, the page record carries a warning:
-read that page from its render. Geometry-sensitive table and figure operations
-sort locally for their own purpose without changing reading order.
+It moves nothing in a one-column paper, or directly above or below the caption
+of a table that spans both columns, where two columns of text can be the cells
+of a table. When the order of such a page may still be wrong, the page record
+carries a warning: read that page from its render. A wide table without a
+caption can pass for two columns of text, so read its rows from the render too.
+Geometry-sensitive table and figure operations sort locally for their own
+purpose without changing reading order.
 
 ## Tables
 

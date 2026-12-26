@@ -1015,31 +1015,43 @@ def read_by_column(
 
     Lines across both columns, such as a title, divide the page. Between two of
     them the blocks move only if Poppler jumps between the columns and full
-    lines of prose stand in both. What follows the caption of a table across
-    both columns stays as it is, because the rows of a table belong together.
+    lines of prose stand in both. What stands above or below the caption of a
+    table across both columns stays as it is, because the rows of a table
+    belong together.
     """
     prose = [box for block in blocks for line in lines[id(block)] for box in prose_boxes(line)]
-    width = gutter - min(box[0] for box in prose)
+    margin = min(box[0] for box in prose)
+    width = gutter - margin
+    printed = [line for block in blocks for line in lines[id(block)]]
+    boxes = [word_box(line) for line in printed]
     wide: list[tuple[float, float, bool]] = []
-    for line in (line for block in blocks for line in lines[id(block)] if halves(line, gutter) is None):
-        x0, y0, x1, y1 = word_box(line)
+    for line, (x0, y0, x1, y1) in zip(printed, boxes):
         table = caption_candidate_kind(normalize_line(joined_pieces(line))) == "caption_table"
-        if table or (x0 < gutter - 30 and x1 > gutter + 30):
+        across = halves(line, gutter) is None
+        if table and not across:
+            # A caption at the left margin belongs to a wide table when nothing stands to its right.
+            across = x0 < margin + 5 and x1 < gutter and not any(
+                box[2] > gutter + 5 and box[1] < 2 * y1 - y0 and box[3] > 2 * y0 - y1 for box in boxes
+            )
+        if across and (table or (x0 < gutter - 30 and x1 > gutter + 30)):
             wide.append((y0, y1, table))
     wide.sort()
     unclear = False
     ordered = list(blocks)
-    for (_, top, table), (bottom, _, _) in zip([(0.0, 0.0, False), *wide], [*wide, (math.inf, 0.0, False)]):
+    for (_, top, above), (bottom, _, below) in zip([(0.0, 0.0, False), *wide], [*wide, (math.inf, 0.0, False)]):
         def between(box: list[float], top: float = top, bottom: float = bottom) -> bool:
             return top <= (box[1] + box[3]) / 2 <= bottom
 
         # For each line of prose in Poppler's order: its column, and whether it fills it.
         text = [(box[0] >= gutter - 5, box[2] - box[0] >= 0.8 * width) for box in prose if between(box)]
         jumps = sum(1 for before, after in zip(text, text[1:]) if before[0] != after[0])
-        if jumps < max(6, 0.3 * len(text)):
+        if jumps < max(6, 0.2 * len(text)):
             continue
         filled = [[full for right, full in text if right == side] for side in (False, True)]
-        if table or any(sum(column) < max(4, 0.6 * len(column)) for column in filled):
+        if (
+            above or below or jumps < 0.3 * len(text)
+            or any(sum(column) < max(4, 0.6 * len(column)) for column in filled)
+        ):
             unclear = True
             continue
         columns: tuple[list[dict[str, Any]], list[dict[str, Any]]] = ([], [])

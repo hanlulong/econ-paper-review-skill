@@ -708,6 +708,12 @@ class ColumnOrderTests(unittest.TestCase):
         self.assertEqual(order, [["The", "Anna", "Berta", *self.LEFT[:28], *self.RIGHT[:28]], self.LEFT + self.RIGHT])
         self.assertEqual([page["layout_warnings"] for page in records], [[], []])
 
+    def test_a_heading_at_the_top_of_each_column_stays_with_its_column(self) -> None:
+        title = (120, 750, "The minimum wage and the size of firms in commuting zones", 14)
+        first = [title, (60, 682, "Introduction", 12), (316, 682, "Data", 12), *self.two_columns(top=660, count=28)]
+        order, _ = self.read([first, self.two_columns()])
+        self.assertEqual(order[0], ["The", "Introduction", *self.LEFT[:28], "Data", *self.RIGHT[:28]])
+
     def test_columns_in_the_right_order_stay_as_they_are(self) -> None:
         pages = [self.two_columns(count=50, leading=12)] * 2
         self.assertEqual(self.read(pages)[0], self.as_poppler_reads(pages))
@@ -723,15 +729,38 @@ class ColumnOrderTests(unittest.TestCase):
         self.assertEqual(first[-50:], self.LEFT[:25] + self.RIGHT[:25])
         self.assertEqual(sorted(first[1:-51]), sorted(f"{name}{row}" for row in range(6) for name in ("row", "a", "b")))
 
-    def test_full_cells_under_a_wide_table_caption_are_not_moved(self) -> None:
-        for x, caption in ((150, "Table 2: Definitions of the variables in the sample"), (288, "Table 2")):
+    def test_full_cells_beside_a_wide_table_caption_are_not_moved(self) -> None:
+        long = "Table 2: Definitions of the variables in the sample"
+        # The third caption stands at the left margin, and the last one below the table.
+        for x, y, caption in ((150, 750, long), (288, 750, "Table 2"), (60, 750, "Table 2"), (150, 280, long)):
             pages = [
-                [(x, 750, caption), *self.two_columns(top=720, count=20)], self.two_columns(), self.two_columns(),
+                [(x, y, caption), *self.two_columns(top=720, count=20)], self.two_columns(), self.two_columns(),
             ]
-            with self.subTest(caption=caption):
+            with self.subTest(x=x, y=y, caption=caption):
                 order, records = self.read(pages)
                 self.assertEqual(order[0], self.as_poppler_reads(pages)[0])
                 self.assertTrue(any("out of order" in warning for warning in records[0]["layout_warnings"]))
+
+    def test_a_caption_beside_the_other_column_belongs_to_a_narrow_table(self) -> None:
+        left = [(60, 740, "Table 2: Sample", 9.5), *self.column(60, "left", 718, 29)]
+        pages = [left + self.column(316, "right", 740, 30), self.two_columns()]
+        self.assertEqual(self.read(pages)[0][0], ["Table", *self.LEFT[:29], *self.RIGHT])
+        # On the last page the right column can end above a table in the left one.
+        last = self.column(60, "left", 740, 20) + self.column(316, "right", 740, 20) + [(120, 280, "Table 2: Sample", 9.5)]
+        self.assertEqual(self.read([self.two_columns(), last])[0][1], [*self.LEFT[:20], "Table", *self.RIGHT[:20]])
+
+    def test_mixed_lines_below_a_table_with_long_cells_are_reported(self) -> None:
+        cells = self.two_columns(top=720, count=40, leading=10)
+        text = self.two_columns(top=300, count=13)
+        pages = [[(150, 750, "Table 2: Definitions of the variables"), *cells, *text], self.two_columns()]
+        order, records = self.read(pages)
+        self.assertEqual(order[0], self.as_poppler_reads(pages)[0])
+        self.assertTrue(any("out of order" in warning for warning in records[0]["layout_warnings"]))
+        # Without a caption too, a page with only a few mixed lines is reported and not changed.
+        pages = [[*self.two_columns(top=740, count=40, leading=10), *text], self.two_columns()]
+        order, records = self.read(pages)
+        self.assertEqual(order[0], self.as_poppler_reads(pages)[0])
+        self.assertTrue(any("out of order" in warning for warning in records[0]["layout_warnings"]))
 
     def test_a_table_of_definitions_in_a_paper_with_one_column_is_not_moved(self) -> None:
         line = "sentence{:02d} compares zones on the two sides of a state border, where the wage floors differ and trends agree"
