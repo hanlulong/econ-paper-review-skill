@@ -103,7 +103,7 @@ For “the paper does not…” or “the authors fail to…” claims:
 3. Inspect supplied code or documentation when the claim concerns implementation and permission allows.
 4. Record what you read in the `scope_checked` field of an `absence_scope` evidence item: sections, notes, exhibits, and appendix parts. In its `content`, say in one plain sentence what the paper leaves out: the report prints that sentence.
 5. Run `scripts/query_source.py REVIEW_DIR absence TERM TERM ...` with at least two terms, including a synonym or a notation variant. It searches every supplied source, and for a PDF also the stored text of each page, and lists the pages or sections that mention a term.
-6. Read each place listed. If one answers the point, drop or narrow the finding. If not, record the search on the finding itself, beside `evidence`. Give whole words, not stems: a term of more than three characters also matches inside a longer word, as `ratio` does in `calibration`, and each such place needs a reason. One reason may cover several places:
+6. Read each place listed. If one answers the point, drop or narrow the finding. If not, record the search on the finding itself, beside `evidence`. Give the terms in the paper's language, with any English abbreviation it uses. Give whole words, not stems: a term of more than three characters also matches inside a longer word, as `ratio` does in `calibration`, and each such place needs a reason. One reason may cover several places:
 
 ```json
 "absence_probe": {

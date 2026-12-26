@@ -26,6 +26,7 @@ EXAMPLES = ASSETS / "examples"
 CONTRACTS = SKILL / "references" / "output-contracts.md"
 sys.path.insert(0, str(SCRIPTS))
 
+from east_asian import place_in_english  # noqa: E402
 from generate_fix_plan import bucket  # noqa: E402
 from generate_reports import technical_verdict  # noqa: E402
 
@@ -361,6 +362,54 @@ class QualityRuleTests(unittest.TestCase):
             code, output = run_script("validate_review.py", "--strict-complete", package)
             self.assertNotEqual(0, code)
             self.assertIn("missing audit artifact: evidence/sources.md", output)
+
+
+class OtherLanguageTests(unittest.TestCase):
+    """The rules for papers in Chinese, Japanese, and Korean."""
+
+    def setUp(self) -> None:
+        self.guide = reference("other-languages.md")
+
+    def test_the_guide_is_named_where_the_reviewer_needs_it(self) -> None:
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        boundary = next(row for row in skill.splitlines() if row.startswith("| 0. "))
+        self.assertIn("Non-English paper: [other-languages.md](references/other-languages.md)", boundary)
+        headings = re.findall(r"^## (.+)$", self.guide, re.MULTILINE)
+        anchors = {re.sub(r"[^\w -]", "", heading).lower().replace(" ", "-") for heading in headings}
+        for name in ("literature-frontier.md", "writing-reference-venue-audit.md"):
+            with self.subTest(name):
+                self.assertIn(re.search(r"\(other-languages\.md#([^)]+)\)", reference(name))[1], anchors)
+        self.assertIn("Give the terms in the paper's language", reference("verification-protocol.md"))
+        self.assertIn("A translation of the title or phrase counts as the original", reference("red-lines.md"))
+        self.assertIn("quote it in its own language", reference("comment-style.md"))
+
+    def test_the_report_is_in_english_and_quotes_the_paper_in_its_language(self) -> None:
+        self.assertIn(
+            "Write the report in English. Quote the paper in its own language. In the Issue or Concern say in "
+            "English what each quotation states. Give replacement wording, search terms and section names in the "
+            "paper's language. Talk with the user in the user's language.",
+            self.guide,
+        )
+
+    def test_the_method_table_names_gates_that_exist(self) -> None:
+        named = set(re.findall(r"^\|[^|]*\(`([a-z-]+)`\) \|", self.guide, re.MULTILINE))
+        self.assertEqual({path.stem for path in (SKILL / "references" / "gates").glob("*.md")}, named)
+
+    def test_the_fields_that_keep_the_language_of_the_paper_exist(self) -> None:
+        known = set().union(*(property_names(schema(path.name.split(".")[0])) for path in ASSETS.glob("*.schema.json")))
+        for start in ("- Copy these from the paper", "- Write these in the paper's language"):
+            line = next(row for row in self.guide.splitlines() if row.startswith(start))
+            for span in backticked(line):
+                with self.subTest(span):
+                    self.assertEqual(set(), set(span.split(".")) - known)
+
+    def test_the_scripts_understand_the_place_names_of_the_guide(self) -> None:
+        line = next(row for row in self.guide.splitlines() if row.startswith("- Name places as the paper does"))
+        places = backticked(line.split(". ", 1)[0])
+        self.assertGreater(len(places), 5)
+        for place in places:
+            with self.subTest(place):
+                self.assertRegex(place_in_english(place), r"^(?:section|(?:appendix )?table|figure) [A-Z]?\d+$")
 
 
 class ExamplePackageTests(unittest.TestCase):

@@ -95,7 +95,7 @@ No particular database or API is mandatory. Route searches according to access a
 - [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) for DOI metadata, bibliographic matching, relations, and update records; and
 - [Semantic Scholar APIs](https://api.semanticscholar.org/api-docs/) as an optional discovery and citation-chaining route, subject to its current access terms and licence.
 
-Journal pages, DOI landing pages, established working-paper repositories, and author-hosted manuscripts may be the best primary records. Search indexes and metadata services are discovery aids; they do not by themselves support a substantive characterization.
+Journal pages, DOI landing pages, established working-paper repositories, and author-hosted manuscripts may be the best primary records. Search indexes and metadata services are discovery aids; they do not by themselves support a substantive characterization. They cover English best: for a paper in another language, follow [other-languages.md](other-languages.md#6-the-literature-search) before you judge a claim to be first.
 
 ## 3. Screen candidates and resolve versions
 
