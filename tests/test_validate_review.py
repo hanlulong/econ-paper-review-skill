@@ -3855,6 +3855,10 @@ class ValidateReviewTests(unittest.TestCase):
         self.assertEqual(MODULE.explicit_figure_identifier("第2図 推定結果"), "2")
         self.assertEqual(MODULE.normalized_exhibit_label("table", "表１"), "1")
 
+    def test_ordinary_east_asian_writing_is_no_symbol(self) -> None:
+        for character, expected in (("ー", True), ("々", True), ("率", True), ("＋", True), ("∆", False), ("θ", False), ("β", False)):
+            self.assertEqual(MODULE.needs_no_terminology_row(character), expected, character)
+
     def test_headings_without_a_space_are_in_the_outline(self) -> None:
         text = "#标题\n\n正文。\n\n##二、数据\n\n#1 is not a heading\n"
         rows = MODULE.discover_source_outline("SRC-01", text, "text/markdown", "paper.md")

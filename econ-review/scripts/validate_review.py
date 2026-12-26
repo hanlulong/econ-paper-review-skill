@@ -3020,13 +3020,15 @@ def validate_source_evidence_refs(
 
 
 def needs_no_terminology_row(symbol: str) -> bool:
-    """Whether a PDF symbol is an operator, accent or digit, which no paper defines.
+    """Whether a PDF symbol is an operator, accent, digit or ordinary writing, which no paper defines.
 
     U+2206 stays in the inventory although Unicode calls it an operator: papers
     use it for a first difference, a change or a set, and say which.
     """
     if len(symbol) != 1 or symbol == "\u2206":
         return False
+    if is_east_asian(symbol):  # Such as the long-vowel mark of "データ".
+        return True
     return unicodedata.category(symbol) in {"Sm", "Sk", "Nd", "No"} or symbol in "\u02c6\u02c7"
 
 
