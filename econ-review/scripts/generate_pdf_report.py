@@ -85,6 +85,10 @@ rl_config.invariant = 1
 GROUP_ORDER = {"overview": 0, "reports": 1, "plan": 2, "audit": 3}
 PORTABLE_OUTPUT_NAME = "paper-review.pdf"
 RENDER_PROFILE_PATH = "evidence/pdf-render-profile.json"
+MAKE_AGAIN = (
+    "The review, the report template, or the TeX installation changed after the PDF was made. Run finalize_review.py "
+    "on this folder again, without --check, to make a new PDF"
+)
 SUPPORTED_RENDERERS = ("auto", "reportlab", *LATEX_RENDERERS[1:])
 NAVIGATION_BLOCK = re.compile(
     r"<!-- review-navigation:start -->.*?<!-- review-navigation:end -->",
@@ -1300,10 +1304,10 @@ def main() -> int:
         )
         if args.check:
             if not output.is_file() or output.is_symlink() or output.read_bytes() != data:
-                raise ValueError(f"{output} is not synchronized with the review package")
+                raise ValueError(f"{output} is not synchronized with the review package. {MAKE_AGAIN}")
             if profile_path.exists():
                 if profile is None or profile_path.read_bytes() != _profile_bytes(profile):
-                    raise ValueError(f"{profile_path} is not synchronized with the PDF renderer")
+                    raise ValueError(f"{profile_path} is not synchronized with the PDF renderer. {MAKE_AGAIN}")
         else:
             if output.parent.resolve() == review_dir.resolve():
                 atomic_write_bytes(review_dir, output.name, data)

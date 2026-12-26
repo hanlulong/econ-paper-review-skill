@@ -579,6 +579,17 @@ class PreflightCommandTests(PreflightTestCase):
         self.assertEqual(self.run_command(target, "--preflight")[2], first)
         self.assertIn("absence_probe", self.run_command(target)[2])
 
+    def test_the_check_of_an_older_pdf_says_how_to_make_a_new_one(self) -> None:
+        target = self.draft()
+        FINALIZER.finalize(target, renderer="reportlab")
+        with (target / "paper-review.pdf").open("ab") as handle:
+            handle.write(b"% made with an older report template\n")
+        code, _output, errors = self.run_command(target, "--check")
+        self.assertEqual(code, 1)
+        self.assertIn("Run finalize_review.py on this folder again, without --check, to make a new PDF", errors)
+        self.assertEqual(self.run_command(target)[0], 0)
+        self.assertEqual(self.run_command(target, "--check")[0], 0)
+
 
 class FailingStateTests(PreflightTestCase):
     """Each state passed the 0.3.3 preflight and then failed, or hid its finding."""
