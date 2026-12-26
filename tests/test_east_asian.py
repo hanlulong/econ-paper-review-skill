@@ -165,7 +165,9 @@ class PlaceTests(unittest.TestCase):
             "參、實證結果": "section 3, 實證結果", "第伍章": "section 5", "圖參照": "圖參照",
             "要約": "abstract", "補論1": "appendix 1",
             "第2页至第4页": "page 2-4", "第2節から第4節": "section 2-4", "제2절부터 제4절까지": "section 2-4",
-            "式（1）～（3）": "equation (1)-(3)", "第2页，第4页": "page 2, page 4",
+            "式（1）～（3）": "equation (1)-(3)", "第2章第2节至第4节": "section 2.2-2.4, section 2-4",
+            "第2章第2～4节": "section 2.2-2.4, section 2-4", "제2장 제2절부터 제4절까지": "section 2.2-2.4, section 2-4",
+            "第2页，第4页": "page 2, page 4",
         }.items():
             self.assertEqual(place_in_english(written), english)
 

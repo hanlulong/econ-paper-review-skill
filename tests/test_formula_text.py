@@ -27,7 +27,7 @@ class FormulaTests(unittest.TestCase):
         sub, sup = '<sub rise="18%" size="72%">', '<super rise="36%" size="72%">'
         for formula, markup in {
             r"x_i^2": f"<i>x</i>{sub}<i>i</i></sub>{sup}2</super>", r"10^{-6}": f"10{sup}−6</super>",
-            r"\mathbf{X}\boldsymbol{\beta}": "<b>Xβ</b>", r"\Delta y": "Δ<i>y</i>", r"a<b": "<i>a</i> &lt; <i>b</i>",
+            r"\mathbf{X}\boldsymbol{\beta}": "<b>X<i>β</i></b>", r"\Delta y": "Δ<i>y</i>", r"a<b": "<i>a</i> &lt; <i>b</i>",
         }.items():
             with self.subTest(formula=formula):
                 self.assertEqual(formula_markup(formula), markup)
@@ -36,8 +36,9 @@ class FormulaTests(unittest.TestCase):
         for formula in (
             r"\frac{a}{b}", r"\sum_i x_i", r"x_{i_t}", r"\sqrt{2}", r"\begin{matrix}a\end{matrix}", r"a \\ b", r"\mathcal{X}",
             r"\unknown", r"^2", r"x_", r"x_{i", r"a}", r"a & b", r"\widehat{\text{ATT}}", r"\text{$x$}", r"x % note", "", " ", r"\left.x\right|_0^{1",
+            r"\left.5x\right|_0^1", r"\left(5x\right.", r"\mathsf{E}", "{" * 1000 + "x" + "}" * 1000,
         ):
-            with self.subTest(formula=formula):
+            with self.subTest(formula=formula[:40]):
                 self.assertIsNone(formula_markup(formula))
 
 

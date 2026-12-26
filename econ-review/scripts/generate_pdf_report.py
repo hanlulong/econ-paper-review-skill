@@ -15,7 +15,7 @@ import tempfile
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
-from itertools import groupby
+from itertools import combinations, groupby
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -593,7 +593,7 @@ def _letters_in_style(markup: str) -> str:
     A plain letter would pass for another symbol: "𝒳" is not "X".
     """
     def styled(letter: re.Match[str]) -> str:
-        name = unicodedata.name(letter[0])
+        name = unicodedata.name(letter[0], "")
         plain = html.escape(ordinary_letters(letter[0]))
         if re.search("ITALIC|SCRIPT|FRAKTUR", name):
             plain = f"<i>{plain}</i>"
@@ -602,28 +602,47 @@ def _letters_in_style(markup: str) -> str:
     return MATH_LETTER.sub(styled, markup)
 
 
-def _formula(formula: str) -> str | None:
-    """Return the markup of a simple formula whose signs all can be printed."""
+def _looks_the_same(markup: str, *, bold: bool) -> bool:
+    """Whether a letter stands in a formula in two styles that the fonts do not tell apart.
+
+    The bold font has no slanted letters, so in bold text all styles look the same.
+    """
+    letters: dict[str, set[str]] = {"": set(), "i": set(), "b": set(), "bi": set()}
+    style: set[str] = set()
+    for closing, tag, text in re.findall(r"<(/?)(\w+)[^<>]*>|([^<>]+)", markup):
+        if tag in {"b", "i"}:
+            style = style - {tag} if closing else style | {tag}
+        letters["".join(sorted(style))].update(filter(str.isalpha, html.unescape(text)))
+    alike = letters.values() if bold else (letters["b"], letters["bi"])
+    return any(one & other for one, other in combinations(alike, 2))
+
+
+def _formula(formula: str, *, bold: bool = False) -> str | None:
+    """Return the markup of a simple formula whose signs all can be printed, and told apart."""
     markup = formula_markup(formula)
-    if markup is None or not all(_font_of(character, FONT_STATE.body) for character in plain_text(markup)):
+    if (
+        markup is None or _looks_the_same(markup, bold=bold)
+        or not all(_font_of(character, FONT_STATE.body) for character in plain_text(markup))
+    ):
         return None
     return markup
 
 
 def inline_markup(
-    value: str, fonts: FontSet, *, quoted: bool = False, linked: bool = False
+    value: str, fonts: FontSet, *, quoted: bool = False, linked: bool = False, bold: bool = False
 ) -> str:
     """Convert a deliberately small, safe Markdown inline subset."""
     output: list[str] = []
     for token in inline_tokens(_with_font_characters(value).strip(), quoted=quoted):
         if token.kind in {"strong", "emphasis", "link"}:
             content = inline_markup(
-                token.text, fonts, quoted=token.quoted, linked=linked or token.kind == "link"
+                token.text, fonts, quoted=token.quoted, linked=linked or token.kind == "link",
+                bold=bold or token.kind == "strong",
             )
         elif token.kind == "code":
             content = html.escape(ordinary_letters(token.text), quote=True)
         else:
-            content = _formula(token.text) if token.kind == "math" else None
+            content = _formula(token.text, bold=bold) if token.kind == "math" else None
             if content is None:
                 content = html.escape(token.source if token.kind == "math" else token.text, quote=True)
             content = _letters_in_style(content)
@@ -714,11 +733,16 @@ def heading_paragraph(
 ) -> Paragraph:
     global HEADING_SERIAL
     key = "doc_title" if level == 0 else "h1" if level == 1 else "h2" if level == 2 else "h3"
-    markup = inline_markup(text, FONT_STATE)
+    markup = inline_markup(text, FONT_STATE, bold=True)
     paragraph = Paragraph(markup, style_map[key])
-    # Bookmarks have no raised or lowered letters, and "10^6" must not become "106".
+
+    # Bookmarks have no raised or lowered letters: "10^6" must not become "106", nor "x_{t+1}" "x_t+1".
+    def script(match: re.Match[str]) -> str:
+        content = re.sub("<[^<>]*>", "", match[2])
+        return ("_" if match[1] == "sub" else "^") + (content if len(html.unescape(content)) == 1 else f"{{{content}}}")
+
     paragraph._outline_text = html.unescape(  # type: ignore[attr-defined]
-        re.sub("<[^<>]*>", "", re.sub("<(su[bp])[^<>]*>", lambda tag: "_" if tag[1] == "sub" else "^", markup))
+        re.sub("<[^<>]*>", "", re.sub(r"<(sub|super)\b[^<>]*>(.*?)</\1>", script, markup))
     )
     paragraph._toc_level = min(level, 3)  # type: ignore[attr-defined]
     paragraph._include_in_toc = include_in_toc  # type: ignore[attr-defined]
@@ -752,7 +776,7 @@ def markdown_table(
         textColor=colors.white,
     )
     data = [
-        [Paragraph(inline_markup(cell, FONT_STATE), head_style if row_index == 0 else cell_style)
+        [Paragraph(inline_markup(cell, FONT_STATE, bold=row_index == 0), head_style if row_index == 0 else cell_style)
          for cell in row]
         for row_index, row in enumerate(rows)
     ]
@@ -969,8 +993,10 @@ def markdown_flowables(
             if not closed and index < len(lines):
                 math_lines.append(_clean_text(lines[index]))
                 index += 1
+                closed = True
             typed = "\n".join(math_lines)
-            markup = _formula(re.sub(r"^\s*(?:\$\$|\\\[)|(?:\$\$|\\\])\s*$", "", typed))
+            # Without its end, the formula would take in the text that follows.
+            markup = _formula(re.sub(r"^\s*(?:\$\$|\\\[)|(?:\$\$|\\\])\s*$", "", typed)) if closed else None
             flowables.append(Paragraph(markup, style_map["formula"]) if markup else code_block(typed, style_map["code"]))
             continue
         paragraph_lines = [line]
@@ -1067,7 +1093,7 @@ def cover_flowables(
         Spacer(1, 1.0 * inch),
         SectionBreak(width * 0.16, colors.HexColor("#2457A6")),
         Spacer(1, 0.42 * inch),
-        Paragraph(inline_markup(paper_title, FONT_STATE), style_map["cover_title"]),
+        Paragraph(inline_markup(paper_title, FONT_STATE, bold=True), style_map["cover_title"]),
         Spacer(1, 0.22 * inch),
         Paragraph("Referee Report", style_map["cover_subtitle"]),
         *(

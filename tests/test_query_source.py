@@ -296,6 +296,10 @@ class QuerySourceTests(unittest.TestCase):
         for term, text, expected in (
             ("2019年", "２０１０年から２０\n１９年まで", True), ("2019年", f"２０１０年から２０{marker}１９年まで", True),
             ("ＤＩＤモデル", f"推定はＤＩ{marker}Ｄモデル", True), ("employment", "employ-\nment", True),
+            ("Granger causality", "检验方法（Ｇｒａｎｇｅｒ\nＣａｕｓａｌｉｔｙ）。", True),
+            ("Granger causality", f"检验方法（Ｇｒａｎｇｅｒ{marker}Ｃａｕｓａｌｉｔｙ）。", True),
+            # Two rows of a column, and two years, are not one number.
+            ("1920", "年份\n２０１９\n２０２０", False), ("1920", "从２０１９\n２０２０年", False), ("2019", "２０\n１９", False),
             # Two ordinary numbers in a column are two numbers.
             ("2019", "20\n19", False), ("2019", f"20{marker}19", False), ("GMM", "GM\nM", False),
         ):

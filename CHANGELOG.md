@@ -26,6 +26,10 @@ All notable changes to Econ Review are recorded here. Versions follow
 - Papers in Chinese, Japanese and Korean: titles that stand apart from the
   number of their table or section are found, section numbers such as ３－２
   are recognized, and a caption printed in two languages counts once.
+- A caption between two plots of the same size takes the plot that it belongs
+  to. Before, the crop often showed the other plot.
+- Crops of tables and figures stand in the right place in PDF files whose page
+  coordinates do not start at zero.
 - An invisible mark of InDesign no longer counts as a lost symbol.
 
 ### Checks
@@ -35,7 +39,8 @@ All notable changes to Econ Review are recorded here. Versions follow
 - A search finds a full-width number or word that is divided at a line end. A
   search in English only is refused for a Chinese, Japanese or Korean paper,
   also when the paper has a long list of English references.
-- "Figure 1" no longer passes as the label of Table 1.
+- "Figure 1" no longer passes as the label of Table 1, and "Equations
+  (3.1)-(3.4)" no longer includes equation 2.
 
 ## 0.5.1 — 2026-12-26
 

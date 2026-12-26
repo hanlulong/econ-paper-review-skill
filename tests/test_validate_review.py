@@ -3854,6 +3854,8 @@ class ValidateReviewTests(unittest.TestCase):
             ("表1", "图1", False), ("Table 1", "Figure 1", False), ("表1", "表2 第1列", False), ("Table 1", "Table 2, column 1", False),
             # A text that names several exhibits, and an appendix table that calls itself Table 1.
             ("Table 2", "Table 1 and 2", True), ("Table 2", "Tables 1 and 2", True), ("表2", "表1、表2", True),
+            ("Table 2", "表1、2", True), ("Table 2", "表1和2", True), ("Table 2", "表1と2", True), ("Table 2", "표 1 및 2", True),
+            ("Table 2", "Table 1 or 2", True), ("Table 1", "Table 2 with 1 lag", False),
             ("Table 1", "Figure 1 and Table 1", True), ("Table 1", "Table 1. See Figure 2", True), ("附表1", "表1", True),
         ):
             self.assertEqual(MODULE.table_identity_key_matches(key, text), expected, (key, text))

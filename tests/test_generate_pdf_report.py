@@ -1092,9 +1092,23 @@ class OtherScriptTests(unittest.TestCase):
         # "10^6" must not become "106" where nothing can be raised.
         self.assertEqual(reader.outline[1][-1].title if isinstance(reader.outline[1], list) else "", "The bound 10^6 is wrong")
         self.assertIn("$$\\sum_i x_i$$", reader.pages[2].extract_text())
+        heading = MODULE.heading_paragraph("Dynamics $x_{t+1} \\ne x_t+1$", 2, self.styles, include_in_toc=True)
+        self.assertEqual(heading._outline_text, "Dynamics x_{t+1} ≠ x_t + 1")
+        # Without its end, a formula does not take in the text that follows.
+        text = "".join(page.extract_text() for page in self.build("## A\n\n$$x=2\n\nThe sign is wrong.\n", "Trade").pages)
+        self.assertIn("The sign is wrong.", text)
+
+    def test_letters_that_would_look_the_same_stay_as_typed(self) -> None:
+        for formula, alone, in_bold in (
+            ("\\mathbf{x} \\ne x", True, False), ("\\mathbf{X} \\ne \\boldsymbol{X}", False, False), ("\\mathbf{X}\\beta", True, True),
+            ("\\text{E} \\ne E", True, False), ("Y_t = C_t", True, True),
+        ):
+            for text, shown in ((f"${formula}$", alone), (f"**${formula}$**", in_bold)):
+                with self.subTest(text=text):
+                    self.assertEqual("$" not in MODULE.inline_markup(text, MODULE.FONT_STATE), shown)
 
     def test_two_letters_that_a_formula_tells_apart_stay_apart(self) -> None:
-        for text, markup in (("𝒳 ≠ X", "<i>X</i> ≠ X"), ("𝐱 and 𝑥", "<b>x</b> and <i>x</i>"), ("`𝑥`", '<font name="ERMono">x</font>')):
+        for text, markup in (("𝒳 ≠ X", "<i>X</i> ≠ X"), ("𝐱 and 𝑥", "<b>x</b> and <i>x</i>"), ("a \U0001d455", "a \U0001d455"), ("`𝑥`", '<font name="ERMono">x</font>')):
             self.assertEqual(MODULE.inline_markup(text, MODULE.FONT_STATE).replace(MODULE.FONT_STATE.mono, "ERMono"), markup)
 
     def test_a_quotation_is_upright(self) -> None:

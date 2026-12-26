@@ -297,8 +297,8 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         )
         # A lone sign set as math before a number is not a price.
         self.assertEqual(MODULE.render_inline("$-$0.8 and $<$0.05"), "$-$0.8 and $<$0.05")
-        text = "净收入分别为$1万和$−1万。"
-        self.assertEqual([(token.kind, token.text) for token in MODULE.inline_tokens(text)], [("text", text)])
+        for text in ("净收入分别为$1万和$−1万。", "净收入为$−10万元至$−1万元", "Costs $.25–$.50."):
+            self.assertEqual([(token.kind, token.text) for token in MODULE.inline_tokens(text)], [("text", text)])
 
     def test_links_keep_their_address_and_other_brackets_stay_text(self) -> None:
         doi = "https://doi.org/10.1016/S0304-3932(02)00116-7"

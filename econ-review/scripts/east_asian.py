@@ -265,6 +265,8 @@ _EXHIBIT = rf"(?:[表图圖図]|표|그림)\s*{EXHIBIT_NUMBER}"
 # What a reader writes for a place in the paper, and the English that the rest
 # of the program compares. A chapter and its section are one number, "3.2".
 _PLACES = [(re.compile(pattern), english) for pattern, english in (
+    (rf"[第제]?\s*({_PLACE_NUMBER})\s*[章장][\s,]*[第제]?\s*({_PLACE_NUMBER})\s*(?:[-~〜]|(?:至|到|から)第?)\s*({_PLACE_NUMBER})\s*[节節절]",
+     r" section \1.\2-\1.\3, section \2-\3, "),
     (rf"第?\s*({_PLACE_NUMBER})\s*章[\s,]*第?\s*({_PLACE_NUMBER})\s*[节節]", r" section \1.\2, section \2, "),
     (rf"제?\s*({_PLACE_NUMBER})\s*장[\s,]*제?\s*({_PLACE_NUMBER})\s*절", r" section \1.\2, section \2, "),
     (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:页|頁|ページ|쪽|페이지)", r" page \1, "),

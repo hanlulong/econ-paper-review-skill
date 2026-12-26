@@ -69,6 +69,8 @@ _KOREAN = re.compile(f"[{HANGUL}]")
 _KOREAN_DIVISION = rf"(?:[ \t]*(?=\r?\n){_GAP})?"
 # The end of a line inside a full-width number or word, as in "２０" and "１６年".
 _WIDE_LINE_END = re.compile(rf"(?<=[０-９Ａ-Ｚａ-ｚ])\n(?=(?:{_GAP})?[０-９Ａ-Ｚａ-ｚ])")
+# The same between two words, as in "Ｇｒａｎｇｅｒ" and "Ｃａｕｓａｌｉｔｙ".
+_WORD_GAP = rf"(?:\u00ad(?:{_GAP})?|{_GAP})"
 _WIDE_DIVISION = rf"(?:\u00ad(?:[ \t]*(?=\r?\n){_GAP})?)?"
 _LIGATURES = {"ffi": "\ufb03", "ffl": "\ufb04", "ff": "\ufb00", "fi": "\ufb01", "fl": "\ufb02"}
 
@@ -127,9 +129,17 @@ def _word_pattern(word: str) -> str:
 def searchable(text: str) -> str:
     """Write a text in the form that the patterns search. Every character keeps its position.
 
-    A soft hyphen marks each place where a line ends inside a full-width number or word.
+    A soft hyphen marks each place where a line can end inside a full-width number or word.
     """
-    return one_width(_WIDE_LINE_END.sub("\u00ad", text))
+    def mark(end: re.Match[str]) -> str:
+        above = text[text.rfind("\n", 0, end.start()) + 1:end.start()].strip()
+        below = re.match(rf"(?:{_GAP})?(.*)", text[end.end():end.end() + 400])[1].strip()
+        digits = re.search("[０-９]*$", above)[0] + re.match("[０-９]*", below)[0]
+        # Two rows of a column, or two years, are not one number.
+        divided = re.search("[０-９]$", above) and re.match("[０-９]", below)
+        return "\n" if divided and (digits == above + below or len(digits) > 4) else "\u00ad"
+
+    return one_width(_WIDE_LINE_END.sub(mark, text))
 
 
 def phrase_pattern(phrase: str, *, ignore_case: bool = True) -> re.Pattern[str]:
@@ -143,7 +153,7 @@ def phrase_pattern(phrase: str, *, ignore_case: bool = True) -> re.Pattern[str]:
         sides = before[-1] + word[0]
         # "표 1", "구조 VAR" and a Korean compound may be written with or without the space.
         optional = _UNSPACED.search(sides) or _KOREAN.search(sides)
-        pattern += (f"(?:{_GAP})?" if optional else _GAP) + _word_pattern(word)
+        pattern += (f"(?:{_WORD_GAP})?" if optional else _WORD_GAP) + _word_pattern(word)
     return re.compile(pattern, re.IGNORECASE if ignore_case else 0)
 
 

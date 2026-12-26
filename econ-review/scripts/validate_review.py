@@ -390,7 +390,7 @@ def names_another_exhibit(key: Any, text: Any) -> bool:
     kind, number = wanted[2][:3], wanted[3].rstrip(".")
     if shown[2][:3] == kind and shown[3].rstrip(".") == number:
         return False
-    listed = rf"(?:\b(?:{'fig(?:ure)?' if kind == 'fig' else 'table'})s?\.?|\band|\bto|[,&/–-])\s*{re.escape(number)}(?![\w.]*\w)"
+    listed = rf"(?:\b(?:{'fig(?:ure)?' if kind == 'fig' else 'table'})s?\.?|\b(?:and|or|to|through|vs\.?|versus)|[,&/;+–~〜、和与與及と및-])\s*{re.escape(number)}(?![\w.]*\w)"
     return (shown[2][:3] != kind and kind not in named[1]) or not re.search(listed, named[1])
 
 
@@ -2787,9 +2787,11 @@ def _locator_numbers(field: str, text: str) -> set[str]:
     ):
         run = match.group(1)
         numbers.update(_plain_number(value) for value in re.findall(_LOCATOR_NUMBER, run))
-        for first, last in re.findall(r"(\d+)\)?\s*(?:[-–]|to)\s*\(?(\d+)", run):
-            if int(first) < int(last) <= int(first) + 200:
-                numbers.update(str(value) for value in range(int(first), int(last) + 1))
+        for first, last in re.findall(rf"({_LOCATOR_NUMBER})\)?\s*(?:[-–]|to)\s*\(?({_LOCATOR_NUMBER})", run):
+            stem, low = re.fullmatch(r"(.*?)(\d*)", first).groups()
+            high = last[len(stem):]  # "3.1" to "3.4" are four equations, and none of them is 2.
+            if last.startswith(stem) and low and high.isdigit() and int(low) < int(high) <= int(low) + 200:
+                numbers.update(_plain_number(f"{stem}{value}") for value in range(int(low), int(high) + 1))
     return numbers
 
 

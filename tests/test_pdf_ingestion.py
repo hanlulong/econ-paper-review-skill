@@ -18,7 +18,9 @@ from typing import Any
 from unittest import mock
 
 from pypdf import PdfWriter
-from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, TextStringObject
+from pypdf.generic import (
+    ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, RectangleObject, TextStringObject,
+)
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
@@ -538,7 +540,7 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             for row in rows:
                 row["kind"] = self.classify(row["raw_text"])[0]
                 self.assertTrue(row["kind"].startswith("caption"))
-            return [row["raw_text"] for row in MODULE.translated_captions(rows)]
+            return [row["raw_text"] for row, _ in MODULE.translated_captions(rows)]
 
         japanese, english = "表１ 賃金の記述統計", "Table 1 Descriptive statistics of wages"
         self.assertEqual(found((japanese, 80, 90), (english, 70, 102)), [english])
@@ -550,6 +552,12 @@ class PdfCandidateClassificationTests(unittest.TestCase):
         ):
             with self.subTest(text=text, x=x, y=y):
                 self.assertEqual(found((japanese, 80, 90), (text, x, y)), [])
+        for above, below, same in (
+            ("図1a 賃金の推移", "Figure 1b Employment", False), ("図A1 賃金の推移", "Figure B1 Employment", False),
+            ("図1a 賃金の推移", "Figure 1a Wages", True), ("附表1 变量定义", "Table A1 Definitions", True), ("図3-2 賃金の推移", "Figure 3-2 Wages", True),
+        ):
+            with self.subTest(above=above, below=below):
+                self.assertEqual(found((above, 80, 90), (below, 80, 102)), [below] if same else [])
 
     def test_east_asian_sentences_about_an_exhibit_are_not_captions(self) -> None:
         for text in (
@@ -943,6 +951,17 @@ class ColumnOrderTests(unittest.TestCase):
                 self.assertEqual(order[0], self.as_poppler_reads(pages)[0])
                 self.assertTrue(any("out of order" in warning for warning in records[0]["layout_warnings"]))
 
+    def test_the_caption_of_a_wide_figure_or_table_divides_a_page(self) -> None:
+        # Two lines of each column above a wide figure, and two below it.
+        parts = [*self.two_columns(top=740, count=2), (60, 500, "Figure 1: Wage growth"), *self.two_columns(top=460, count=2)]
+        # The rows of a table with long cells, below a caption that is neither centered nor at the margin.
+        table = [(100, 740, "Table 1: Variable definitions"), (60, 718, "Variable"), (316, 718, "Definition"), *self.two_columns(top=690, count=2)]
+        pages = [self.two_columns(), self.two_columns(), parts, self.two_columns(), table]
+        order, _ = self.read(pages)
+        columns = [*self.LEFT[:2], *self.RIGHT[:2]]
+        self.assertEqual(order[2], [*columns, "Figure", *columns])
+        self.assertEqual(order[4], self.as_poppler_reads(pages)[4])
+
     def test_a_short_note_ends_a_wide_table(self) -> None:
         cells = [(x, 730 - 14 * row, f"{name}{row}") for row in range(6) for x, name in ((80, "row"), (250, "a"), (400, "b"))]
         for note in ("* p < .1, ** p < .05, *** p < .01", "Source: Census of firms."):
@@ -1165,6 +1184,23 @@ class PdfObjectRegionTests(unittest.TestCase):
         self.assertGreater(bbox[1], 155)
         self.assertLessEqual(bbox[1], 190)
         self.assertGreaterEqual(bbox[3], 490)
+
+    def test_a_caption_in_two_languages_between_two_plots_belongs_to_the_nearer_one(self) -> None:
+        def row(name: str, kind: str, top: float, text: str) -> dict[str, Any]:
+            return self.block(name, kind, [150, top, 450, top + 10], text)
+
+        rows = [
+            row("ja-1", "caption_figure", 384, "図1 賃金の推移"), row("en-1", "caption_figure", 396, "Figure 1 Wages over time"),
+            row("note", "paragraph", 408, "Note: All values in thousands."),
+            row("ja-2", "caption_figure", 724, "図2 雇用の推移"), row("en-2", "caption_figure", 736, "Figure 2 Employment"),
+        ]
+        graphics = [{"kind": "image", "bbox": [100, top, 500, top + 290]} for top in (90, 430)]
+        for below, above in MODULE.translated_captions(rows):
+            below["kind"], below["translates"] = "paragraph", above["id"]
+        first, second = (MODULE.region_from_caption(rows[index], "figure", rows, graphics) for index in (0, 3))
+        self.assertEqual((first[1], first[3]), (86, 422))  # The plot, both captions, and the note.
+        self.assertEqual(second[3], 750)
+        self.assertGreaterEqual(second[1], 404)  # Not the first plot, nor its captions.
 
     def test_adjacent_captioned_tables_expand_to_cells_without_overlapping(self) -> None:
         first = self.block("caption-1", "caption_table", [180, 90, 430, 104], "Table 1: First")
@@ -1878,17 +1914,35 @@ class PdfIngestionTests(unittest.TestCase):
             rules += [f"{x} {top - y} m {x} {top - y - length} l" for x in (180, 300, 420) for y, length in ((0, 20), (40, 40))]
             return [*cells, (80, top - 34, "Panel A")], " ".join(rules) + " S"
 
+        for left in (80, 50):  # The caption can start to the left of its table.
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(left=left):
+                pdf = Path(tmp) / "open.pdf"
+                (first, rules), (second, more) = table(700), table(600)
+                make_text_pdf(pdf, [([*first, (left, 606, "Table 2: Firms"), *second], f"{rules} {more}")])
+                candidates, warnings = MODULE.table_candidates(pdf)
+                self.assertEqual(warnings, [])
+                self.assertEqual([[round(x) for x in row["bbox"][::2]] for row in candidates[1]], [[72, 520]] * 2)
+                for row in candidates[1]:
+                    self.assertEqual(row["grid"], [
+                        ["name", "(1)", "(2)", "(3)"], ["Panel A", None, None, None],
+                        ["wage", "0.1", "0.2", "0.3"], ["size", "0.4", "0.5", "0.6"],
+                    ])
+
+    def test_a_page_whose_corner_is_not_at_zero_has_its_crops_in_place(self) -> None:
+        rules = "\n".join([f"100 {y} m 400 {y} l S" for y in (600, 620, 640)] + [f"{x} 600 m {x} 640 l S" for x in (100, 250, 400)])
+        cells = [(x, y, "0.12") for x in (110, 260) for y in (606, 626)]
         with tempfile.TemporaryDirectory() as tmp:
-            pdf = Path(tmp) / "open.pdf"
-            (first, rules), (second, more) = table(700), table(600)
-            make_text_pdf(pdf, [([*first, (80, 606, "Table 2: Firms"), *second], f"{rules} {more}")])
-            candidates, warnings = MODULE.table_candidates(pdf)
-        self.assertEqual(warnings, [])
-        self.assertEqual([[round(x) for x in row["bbox"][::2]] for row in candidates[1]], [[72, 520]] * 2)
-        for row in candidates[1]:
-            self.assertEqual(row["grid"], [
-                ["name", "(1)", "(2)", "(3)"], ["Panel A", None, None, None], ["wage", "0.1", "0.2", "0.3"], ["size", "0.4", "0.5", "0.6"],
-            ])
+            boxes = []
+            for corner in ((0, 0), (26, -30)):
+                pdf = Path(tmp) / "page.pdf"
+                make_text_pdf(pdf, [(cells, f"{rules} 100 300 200 100 re S")])
+                writer = PdfWriter(clone_from=pdf)
+                writer.pages[0].mediabox = RectangleObject((*corner, 612, 792))
+                writer.write(pdf)
+                table, graphic = (found(pdf)[0][1] for found in (MODULE.table_candidates, MODULE.page_graphic_candidates))
+                boxes.append((table[0]["bbox"], next(row["bbox"] for row in graphic if row["bbox"][3] - row["bbox"][1] > 90)))
+        for at_zero, moved in zip(*boxes):
+            self.assertEqual([round(a - b) for a, b in zip(at_zero, moved)], [26, 0, 26, 0])
 
     def test_plot_grid_is_not_listed_as_a_table(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

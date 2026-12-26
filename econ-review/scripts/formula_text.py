@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
+from itertools import accumulate
 
 
 class _NotSimple(Exception):
@@ -48,8 +49,8 @@ _ACCENTS = {
     "hat": "\u0302", "widehat": "\u0302", "bar": "\u0304", "overline": "\u0304", "tilde": "\u0303",
     "widetilde": "\u0303", "dot": "\u0307", "ddot": "\u0308",
 }
-_UPRIGHT = {"text", "textrm", "textnormal", "mathrm", "operatorname", "mathsf"}
-_BOLD = {"mathbf", "boldsymbol", "bm", "textbf"}
+_UPRIGHT = {"text", "textrm", "textnormal", "mathrm", "operatorname"}
+_BOLD, _BOLD_ITALIC = {"mathbf", "textbf"}, {"boldsymbol", "bm"}
 _OPENING, _CLOSING = "([{⟨", ")]}⟩"
 _TOKEN = re.compile(r"\\(?:[A-Za-z]+|.)|\s+|.", re.DOTALL)
 
@@ -105,6 +106,8 @@ def _parts(tokens: list[str], *, inside: bool) -> str:
         index += 1
         name = token[1:] if token[0] == "\\" else ""
         if token.isspace() or name in _IGNORED:
+            if name in {"left", "right"} and tokens[index:index + 1] == ["."]:
+                raise _NotSimple  # The full stop stands for a bracket that is not printed.
             continue
         if token in "_^":
             if not before or before == "sign" or inside:
@@ -120,12 +123,14 @@ def _parts(tokens: list[str], *, inside: bool) -> str:
                 written.append(",")
             elif content:
                 add(_parts(content, inside=inside), "value")
-        elif name in _UPRIGHT | _BOLD:
+        elif name in _UPRIGHT | _BOLD | _BOLD_ITALIC:
             content, index = _group(tokens, index)
-            if name in _BOLD and len(content) == 1 and content[0][1:] in _GREEK:
+            if name not in _UPRIGHT and len(content) == 1 and content[0][1:] in _GREEK:
                 content = [_GREEK[content[0][1:]]]
             words = _words(content)
-            add(f"<b>{words}</b>" if name in _BOLD else words, "value")
+            if name in _BOLD_ITALIC:
+                words = f"<i>{words}</i>"
+            add(words if name in _UPRIGHT else f"<b>{words}</b>", "value")
         elif name in _ACCENTS:
             content, index = _group(tokens, index)
             letter = "".join(_GREEK.get(part[1:], part) for part in content if not part.isspace())
@@ -168,8 +173,11 @@ def _parts(tokens: list[str], *, inside: bool) -> str:
 
 def formula_markup(formula: str) -> str | None:
     """Return a formula as the markup of a ReportLab paragraph, or None when it is not simple."""
+    tokens = _tokens(formula.strip())
+    if max(accumulate(({"{": 1, "}": -1}.get(token, 0) for token in tokens), initial=0)) > 6:
+        return None
     try:
-        markup = _parts(_tokens(formula.strip()), inside=False)
+        markup = _parts(tokens, inside=False)
     except _NotSimple:
         return None
     markup = re.sub(r"</i><i>|</b><b>", "", markup)
