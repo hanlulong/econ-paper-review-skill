@@ -133,6 +133,11 @@ template directly; Pandoc is not bundled or required. The template must
 compile with LuaTeX and with XeTeX, which Tectonic uses. After a change to it,
 finalize the fixture and the demo package again, because they record its hash.
 
+A report with Chinese, Japanese, or Korean text, or with a sign that the Latin
+fonts lack, also loads `econ-review/assets/review-report-east-asian.tex`. It
+uses the fonts of TeX Live, and the fonts in `econ-review/assets/fonts` where
+those are absent or lack a character. Other reports get none of this.
+
 Renderer selection is explicit and reproducible. `auto` prefers, in order, a
 compatible `latexmk` + LuaLaTeX toolchain, direct LuaLaTeX, and an explicitly
 installed Tectonic executable. The supported explicit selections are

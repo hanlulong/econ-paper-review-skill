@@ -17,16 +17,25 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time as datetime_time, timezone
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 from urllib.parse import quote as percent_encode, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from east_asian import (  # noqa: E402
+    EAST_ASIAN, RIGHT_TO_LEFT, UNSPACED, WORD_CHARACTER, columns as printed_width, has_east_asian, is_east_asian,
+    join_lines, main_script, may_break, missing_characters, printable_form, script_of, space_between,
+)
 
 
 DEFAULT_TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "review-report-template.tex"
+EAST_ASIAN_SETUP = DEFAULT_TEMPLATE.with_name("review-report-east-asian.tex")
+BUNDLED_FONTS = DEFAULT_TEMPLATE.with_name("fonts")
 SUPPORTED_RENDERERS = ("auto", "latexmk-lualatex", "lualatex", "tectonic")
 
 NAVIGATION_BLOCK = re.compile(
@@ -178,7 +187,7 @@ MATH_ENVIRONMENT_ARGUMENT = re.compile(r"\s*\{([^{}]+)\}")
 SAFE_MATH_ENVIRONMENTS = frozenset(
     {"aligned", "alignedat", "cases", "matrix", "pmatrix", "bmatrix", "smallmatrix", "split", "gathered"}
 )
-MISSING_CHARACTER = re.compile(r"Missing character: There is no (\S+)(?: \(U\+[0-9A-F]+\))? in font")
+MISSING_CHARACTER = re.compile(r"Missing character: There is no ([^\s\x00-\x7f]+)(?: \(U\+[0-9A-F]+\))? in font")
 TEX_ERROR = re.compile(r"^(?:\./)?review\.tex:(?P<line>\d+): (?P<message>.+)$", re.MULTILINE)
 MISSING_FROM_TEX = re.compile(r"File `(?P<file>[^'\n]+)' not found|The font \"(?P<font>[^\"\n]+)\" cannot")
 MISSING_GLYPH_PATTERNS = (
@@ -208,11 +217,11 @@ OVERFULL = re.compile(
 _MATH_BASE = r"(?:[A-Z][A-Z0-9]*|[A-Za-z]|[\u0370-\u03ff])"
 _MATH_SUBSCRIPT = r"_(?:\{[A-Za-z0-9, +*/\-\u0370-\u03ff]+\}|[A-Za-z0-9\u0370-\u03ff]+)"
 BARE_MATH_TOKEN = re.compile(
-    rf"(?<![\w\\$])(?P<math>"
+    rf"(?<![\\$])(?<!{WORD_CHARACTER})(?P<math>"
     rf"(?:Var|Cov|Corr)\([A-Za-z0-9_,.+\-*/^'|\u0370-\u03ff]{{1,80}}\)"
     rf"|d{_MATH_BASE}/d{_MATH_BASE}(?:{_MATH_SUBSCRIPT})?"
     rf"|(?:\d+/)?{_MATH_BASE}{_MATH_SUBSCRIPT}"
-    rf")(?![\w])"
+    rf")(?!{WORD_CHARACTER})"
 )
 
 
@@ -316,12 +325,55 @@ def _tex_breakable(word: str) -> str:
     return SOFT_BREAK.join(_tex_text(piece, literal=True) for piece in BREAK_POINT.split(word))
 
 
+EAST_ASIAN_RUN = re.compile(f"([{EAST_ASIAN}]+)")
+
+
+def _tex_joint(before: str, after: str) -> str:
+    """The TeX between two characters: a space, a place where the line may end, both, or nothing."""
+    if before.isspace() or after.isspace():
+        return ""
+    space = space_between(before, after)
+    if may_break(before, after):
+        return rf"\Rspace{{{space:g}}}"
+    return rf"\nobreak\Rspace{{{space:g}}}" if space else ""
+
+
+def _tex_run(run: str) -> str:
+    """Typeset Chinese, Japanese, or Korean text.
+
+    A run that several languages could have written names none.  It gets the
+    main language of the report when the source is complete.
+    """
+    characters = "".join(
+        rf"{_tex_joint(before, character)}\Rchar{{{character}}}" for before, character in zip(" " + run, run)
+    )
+    return rf"\ReviewText{{{script_of(run)}}}{{{characters}}}"
+
+
+def _by_script(text: str, latin: Callable[[str], str]) -> str:
+    """Typeset each run of East Asian text in its fonts; *latin* escapes the text between."""
+    if not has_east_asian(text):
+        return latin(text)
+    output: list[str] = []
+    before = " "
+    for piece in filter(None, EAST_ASIAN_RUN.split(text)):
+        output.append(_tex_joint(before, piece[0]))
+        output.append(_tex_run(piece) if is_east_asian(piece[0]) else latin(piece))
+        before = piece[-1]
+    return "".join(output)
+
+
 def _tex_code(code: str) -> str:
     """Escape code, which may continue on the next line at a space or an operator."""
-    return SOFT_BREAK.join(_tex_escape(piece) for piece in CODE_BREAK_POINT.split(code))
+    return _by_script(code, lambda text: SOFT_BREAK.join(map(_tex_escape, CODE_BREAK_POINT.split(text))))
 
 
 def _tex_words(text: str, *, literal: bool = False) -> str:
+    """Escape text and let it break across lines."""
+    return _by_script(text, lambda latin: _tex_latin(latin, literal=literal))
+
+
+def _tex_latin(text: str, *, literal: bool = False) -> str:
     """Escape text and let its long names and formulas break across lines."""
     output: list[str] = []
     position = 0
@@ -434,7 +486,7 @@ def _strip_html_tags(text: str) -> str:
 def _is_word(character: str) -> bool:
     # Chinese and Japanese put no spaces around emphasis, so their characters
     # do not count as the inside of a word.
-    return character.isalnum() and ord(character) < 0x2E80
+    return character.isalnum() and not is_east_asian(character)
 
 
 def _after_number(text: str, index: int) -> bool:
@@ -475,7 +527,7 @@ def _quotation_opens(text: str, index: int, straight: bool) -> bool:
         return text[index] == "“"
     return (
         not straight and '"' in text[index + 1:] and text[index + 1] != " "
-        and (index == 0 or text[index - 1] in " ([—–-/")
+        and (index == 0 or text[index - 1] in " ([—–-/" or is_east_asian(text[index - 1]))
     )
 
 
@@ -576,7 +628,7 @@ def _link_target(text: str, start: int) -> tuple[str, int] | None:
 
 def _bare_url(text: str, index: int) -> str:
     match = BARE_URL.match(text, index)
-    if not match or text[index - 1:index].isalnum():
+    if not match or _is_word(text[index - 1:index]):
         return ""
     url = match.group(0)
     while url[-1] in ".,;:!?'\"*])}" and not (url[-1] == ")" and url.count("(") >= url.count(")")):
@@ -700,7 +752,7 @@ def _plain_markdown(text: str) -> str:
 
 
 def _safe_math(content: str) -> str:
-    """Return an explicit math span unchanged, or reject it before compilation.
+    """Return an explicit math span, or reject it before compilation.
 
     Only allowlisted math control words, a few spacing/delimiter control
     symbols, and the ``SAFE_MATH_ENVIRONMENTS`` may appear.  Rejection names
@@ -752,7 +804,8 @@ def _safe_math(content: str) -> str:
                 break
     if depth != 0:
         raise LatexRenderError("unbalanced braces in an explicit math span")
-    return content
+    # The math font has no Chinese, Japanese, or Korean letters.
+    return EAST_ASIAN_RUN.sub(lambda run: rf"{{\text{{{_tex_run(run.group(0))}}}}}", content)
 
 
 def _can_typeset(content: str) -> bool:
@@ -804,7 +857,12 @@ def render_inline(text: str, *, quoted: bool = False, linked: bool = False) -> s
     correction such as ``B_t`` to ``$B_t$`` shows what the manuscript says.
     """
     output: list[str] = []
+    before = " "
     for token in inline_tokens(text, quoted=quoted):
+        # A line may also end where a formula, code, or bold text meets Chinese text.
+        shown = "x" if token.kind == "math" else token.text
+        output.append(_tex_joint(before, shown[0]))
+        before = shown[-1]
         if token.kind == "text":
             output.append(
                 _tex_words(token.text, literal=True) if token.quoted else _render_plain_text(token.text)
@@ -824,9 +882,9 @@ def render_inline(text: str, *, quoted: bool = False, linked: bool = False) -> s
         elif token.kind == "code":
             output.append(r"\texttt{" + _tex_code(token.text) + "}")
         elif token.kind == "image":
-            output.append(r"\emph{" + _tex_text(token.text) + "}")
+            output.append(r"\emph{" + _by_script(token.text, _tex_text) + "}")
         elif token.kind == "url":
-            visible = _tex_breakable(token.text)
+            visible = _by_script(token.text, _tex_breakable)
             output.append(visible if linked else r"\href{" + _tex_url(token.url) + "}{" + visible + "}")
         else:
             content = render_inline(
@@ -1040,6 +1098,12 @@ COMMENT_FIELD = re.compile(
 KEEP_CHARACTERS = 1500
 
 
+def _joined(lines: Sequence[str]) -> str:
+    """Join the lines of a paragraph.  Chinese and Japanese lines meet without a space."""
+    text = "\n".join(lines)
+    return (join_lines(text) if has_east_asian(text) else text).replace("\n", " ")
+
+
 def comment_opening(lines: Sequence[str], start: int) -> int:
     """Return the line of the Concern that ends a comment's opening, or -1.
 
@@ -1058,12 +1122,13 @@ def comment_opening(lines: Sequence[str], start: int) -> int:
             or _is_table_start(lines, index)
         ):
             return -1
-        size += len(line)
+        size += printed_width(line)
     return -1
 
 
 def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
     """Convert the report's controlled Markdown grammar into safe LaTeX."""
+    markdown = printable_form(markdown)
     places = {
         section.partition("\n")[0].lstrip("# ").strip(): place
         for place, section in document_sections(markdown)
@@ -1140,7 +1205,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                 if group_heading and (end := comment_opening(lines, following + 1)) >= 0:
                     # Two headings, the frame, and three lines of the Concern
                     # take 16 lines, and a printed line holds 80 characters.
-                    reserve = 16 + sum(map(len, lines[following:end])) // 80
+                    reserve = 16 + sum(map(printed_width, lines[following:end])) // 80
                 output.append(PLACE_MARK + places.get(title, title) + "\n" + _heading_tex(
                     level, title, role, reserve_space=not in_group, reserve_lines=reserve,
                 ))
@@ -1194,7 +1259,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                 content = re.sub(r"^\s*>\s?", "", lines[index])
                 quote_lines.append(PREFIX.sub("", content))
                 index += 1
-            quotation = " ".join(quote_lines).strip()
+            quotation = _joined(quote_lines).strip()
             if (
                 quotation.startswith(r"\[")
                 and quotation.endswith(r"\]")
@@ -1246,7 +1311,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
                     continuation.append(lines[index].strip())
                     index += 1
                 if continuation:
-                    output.append(" " + render_inline(" ".join(continuation)))
+                    output.append(" " + render_inline(_joined(continuation)))
             output.append(r"\end{" + environment + "}")
             continue
 
@@ -1261,7 +1326,7 @@ def markdown_to_latex(markdown: str, *, role: str = "report") -> str:
         while index < len(lines) and not block_start(index):
             paragraph.append(lines[index].strip())
             index += 1
-        paragraph_text = " ".join(paragraph)
+        paragraph_text = _joined(paragraph)
         if kept:
             output.append(render_inline(paragraph_text) + r"\par\nobreak")
             continue
@@ -1312,20 +1377,28 @@ def _normalized_document_title(document: ReviewDocument) -> str:
 
 def running_header_title(title: str, limit: int = 55) -> str:
     """Return a compact title without cutting a word in half."""
-    normalized = " ".join(title.split()).strip()
-    if len(normalized) <= limit:
+    normalized = " ".join(title.split())
+    if printed_width(normalized) <= limit:
         return normalized
-    available = max(1, limit - 1)
-    words: list[str] = []
-    for word in normalized.split():
-        candidate = " ".join((*words, word))
-        if len(candidate) > available:
-            break
-        words.append(word)
-    shortened = " ".join(words).rstrip(" ,:;-")
-    if not shortened:
-        shortened = normalized[:available].rstrip(" ,:;-")
-    return shortened + "…"
+    start = normalized
+    while printed_width(start) >= limit:
+        start = start[:-1]
+    # Chinese and Japanese text may be cut after any character.
+    inside = rf"[^\s{UNSPACED}]"
+    whole = re.sub(inside + "+$", "", start) if re.match(inside, normalized[len(start)]) else start
+    marks = " ,:;-，：；、"
+    return (whole.rstrip(marks) or start.rstrip(marks)) + "…"
+
+
+def _add_fonts(source: str, texts: Iterable[str]) -> str:
+    """Load the fonts for the text that the Latin fonts lack; other reports stay as they are."""
+    if r"\Rchar{" not in source:
+        return source
+    source = source.replace(r"\ReviewText{}", rf"\ReviewText{{{main_script(texts)}}}")
+    languages = sorted(set(re.findall(r"\\ReviewText\{(\w+)\}", source)))
+    setup = EAST_ASIAN_SETUP.read_text(encoding="utf-8")
+    setup += "".join(rf"\ReviewFonts{{{language}}}" + "\n" for language in languages)
+    return source.replace(r"\begin{document}", setup + r"\begin{document}", 1)
 
 
 def build_latex_source(
@@ -1335,14 +1408,19 @@ def build_latex_source(
     documents: Sequence[ReviewDocument],
     template_path: Path = DEFAULT_TEMPLATE,
     page_size: str = "letter",
+    lacking: str = "",
 ) -> str:
-    """Build a complete standalone TeX source without executing user TeX."""
+    """Build a complete standalone TeX source without executing user TeX.
+
+    *lacking* lists the characters that the Latin fonts of this computer lack.
+    """
     if not paper_title.strip():
         raise ValueError("paper_title must be the manuscript's actual non-empty title")
     if not documents:
         raise ValueError("at least one author-facing document is required")
     if page_size not in {"letter", "a4"}:
         raise ValueError("page_size must be 'letter' or 'a4'")
+    paper_title = printable_form(paper_title)
     template = template_path.read_text(encoding="utf-8")
     body: list[str] = []
     for position, document in enumerate(documents):
@@ -1354,7 +1432,7 @@ def build_latex_source(
         body.append(markdown_to_latex(document.markdown, role=document.role))
     display_date = f"{assessment_date.strftime('%B')} {assessment_date.day}, {assessment_date.year}"
     header_title = running_header_title(paper_title)
-    title_length = len(paper_title.strip())
+    title_length = printed_width(paper_title.strip())
     if title_length <= 55:
         title_size, title_leading = "26", "32"
     elif title_length <= 100:
@@ -1364,13 +1442,20 @@ def build_latex_source(
     values = {
         "%%PAPER_TITLE%%": render_inline(paper_title.strip()),
         "%%PDF_TITLE%%": _tex_escape(paper_title.strip()),
-        "%%HEADER_TITLE%%": _tex_escape(header_title),
+        "%%HEADER_TITLE%%": _by_script(header_title, _tex_escape),
         "%%ASSESSMENT_DATE%%": _tex_escape(display_date),
         "%%TITLE_FONT_SIZE%%": title_size,
         "%%TITLE_LEADING%%": title_leading,
         "%%PAGE_SIZE_OPTION%%": "letterpaper" if page_size == "letter" else "a4paper",
         "%%BODY%%": "\n\n".join(body),
     }
+    if lacking:
+        # The lines that begin with % name a place in the messages.
+        sign = re.compile(rf"^%.*|[{re.escape(lacking)}]", re.MULTILINE)
+        for name in ("%%PAPER_TITLE%%", "%%HEADER_TITLE%%", "%%BODY%%"):
+            values[name] = sign.sub(
+                lambda found: found[0] if found[0].startswith("%") else rf"\Rchar{{{found[0]}}}", values[name],
+            )
     source = template
     for placeholder, value in values.items():
         if placeholder not in source:
@@ -1380,7 +1465,7 @@ def build_latex_source(
     if unresolved:
         names = ", ".join(sorted(set(unresolved)))
         raise LatexRenderError(f"template contains unresolved placeholders: {names}")
-    return source
+    return _add_fonts(source, [paper_title, *(document.markdown for document in documents)])
 
 
 def _source_date_epoch(assessment_date: date) -> int:
@@ -1594,6 +1679,26 @@ def _run_toolchain(
     return return_code, "\n".join(combined), elapsed_ms
 
 
+def _compile(
+    toolchain: _Toolchain, source: str, *, root: Path, build_dir: Path, environment: Mapping[str, str], timeout: int,
+) -> tuple[int, str]:
+    """Compile the source in a new build folder; return the exit code and the TeX log."""
+    shutil.rmtree(build_dir, ignore_errors=True)
+    build_dir.mkdir(exist_ok=True)
+    (root / "review.tex").write_text(source, encoding="utf-8", newline="\n")
+    if r"\Rchar{" in source:
+        for font in BUNDLED_FONTS.glob("*.ttf"):
+            # With its date, or LuaLaTeX would read the font anew for each report.
+            shutil.copy2(font, root)
+    return_code, command_log, _elapsed_ms = _run_toolchain(
+        toolchain, root=root, build_dir=build_dir, environment=environment, timeout=timeout,
+    )
+    log_path = build_dir / "review.log"
+    if log_path.exists():
+        return return_code, log_path.read_text(encoding="utf-8", errors="replace")
+    return return_code, command_log
+
+
 def _place(source_lines: Sequence[str], number: int | str | None) -> str:
     """Name the document and the comment that a line of the TeX source belongs to."""
     place = ""
@@ -1605,28 +1710,31 @@ def _place(source_lines: Sequence[str], number: int | str | None) -> str:
     return ""
 
 
+def _missing_text(log_text: str, source: str) -> tuple[list[str], list[str]]:
+    """Name what the PDF lacks, with the place: errors for letters, and notes for other signs."""
+    lines = source.split("\n")
+    places: dict[str, list[str]] = {}
+    # The Latin fonts have Hebrew letters, but TeX would print them in reversed order.
+    absent = "".join([*MISSING_CHARACTER.findall(log_text), *re.findall(f"[{RIGHT_TO_LEFT}]", source)])
+    for character in dict.fromkeys(absent):
+        found = dict.fromkeys(
+            _place(lines, number).removesuffix(": ") or "cover page (run.json.paper_title)"
+            for number, line in enumerate(lines, start=1) if character in line and not line.startswith("%")
+        )
+        for place in found or ["the report"]:
+            places.setdefault(place, []).append(character)
+    messages = [missing_characters(place, characters) for place, characters in places.items()]
+    return [error for error, _note in messages if error], [note for _error, note in messages if note]
+
+
 def _log_diagnostics(
     log_text: str, *, material_overfull_pt: float, source: str = "",
 ) -> tuple[str, ...]:
     """List what makes the PDF unacceptable, with the place and what to change."""
-    diagnostics: list[str] = []
+    diagnostics, _notes = _missing_text(log_text, source)
     lines = source.split("\n")
-    absent = list(dict.fromkeys(MISSING_CHARACTER.findall(log_text)))
-    places: dict[str, list[str]] = {}
-    for character in absent:
-        found = {
-            _place(lines, number) or "cover page (run.json.paper_title): ": None for number, line in enumerate(lines, start=1)
-            if character in line and not line.startswith("%")
-        }
-        shown = f"{character} ({', '.join(f'U+{ord(item):04X}' for item in character)})"
-        for place in found or {"": None}:
-            places.setdefault(place, []).append(shown)
-    diagnostics.extend(
-        f"{place}missing glyph: the report fonts have no {', '.join(shown)}; write it in Latin "
-        "letters, or quote a passage without it" for place, shown in places.items()
-    )
     for name, patterns in (
-        ("missing glyph", () if absent else MISSING_GLYPH_PATTERNS),
+        ("missing glyph", () if MISSING_CHARACTER.search(log_text) else MISSING_GLYPH_PATTERNS),
         ("undefined TeX object", UNDEFINED_PATTERNS),
     ):
         match = next(filter(None, (pattern.search(log_text) for pattern in patterns)), None)
@@ -1647,6 +1755,12 @@ def _log_diagnostics(
         text.replace("{:.2f}", f"{points:.2f}") for text, points in widest.items()
     )
     return tuple(diagnostics)
+
+
+def _lacking(log_text: str) -> str:
+    """The characters that the Latin fonts lack and that a bundled font may have."""
+    missing = dict.fromkeys("".join(MISSING_CHARACTER.findall(log_text)))
+    return "".join(character for character in missing if not is_east_asian(character))
 
 
 def _page_count(pdf_bytes: bytes) -> int | None:
@@ -1671,21 +1785,23 @@ def render_review_pdf(
     material_overfull_pt: float = 3.0,
 ) -> RenderResult:
     """Return PDF bytes and strict render provenance; write no persistent files."""
-    source = build_latex_source(
-        paper_title=paper_title,
-        assessment_date=assessment_date,
-        documents=documents,
-        template_path=template_path,
-        page_size=page_size,
-    )
+    def build_source(lacking: str = "") -> str:
+        return build_latex_source(
+            paper_title=paper_title,
+            assessment_date=assessment_date,
+            documents=documents,
+            template_path=template_path,
+            page_size=page_size,
+            lacking=lacking,
+        )
+
+    source = build_source()
     template_hash = hashlib.sha256(template_path.read_bytes()).hexdigest()
-    source_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
     epoch = _source_date_epoch(assessment_date)
     attempts: list[RenderAttempt] = []
     failure_notes: list[str] = []
     with tempfile.TemporaryDirectory(prefix="econ-review-latex-") as temporary:
         root = Path(temporary)
-        (root / "review.tex").write_text(source, encoding="utf-8", newline="\n")
         environment = os.environ.copy()
         environment.update(
             {
@@ -1699,20 +1815,14 @@ def render_review_pdf(
         )
         for toolchain in _toolchains(renderer):
             build_dir = root / ("build-" + toolchain.name)
-            build_dir.mkdir()
-            return_code, command_log, _elapsed_ms = _run_toolchain(
-                toolchain,
-                root=root,
-                build_dir=build_dir,
-                environment=environment,
-                timeout=timeout,
+            return_code, final_log = _compile(
+                toolchain, source, root=root, build_dir=build_dir, environment=environment, timeout=timeout,
             )
-            log_path = build_dir / "review.log"
-            final_log = (
-                log_path.read_text(encoding="utf-8", errors="replace")
-                if log_path.exists()
-                else command_log
-            )
+            if lacking := _lacking(final_log):
+                source = build_source(lacking)
+                return_code, final_log = _compile(
+                    toolchain, source, root=root, build_dir=build_dir, environment=environment, timeout=timeout,
+                )
             diagnostics = _log_diagnostics(
                 final_log, material_overfull_pt=material_overfull_pt, source=source,
             )
@@ -1737,7 +1847,9 @@ def render_review_pdf(
                     outcome = "compiler output is not a PDF"
                 else:
                     attempts.append(RenderAttempt(toolchain.name, 0, "accepted"))
+                    source_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
                     pdf_hash = hashlib.sha256(pdf_bytes).hexdigest()
+                    _errors, notes = _missing_text(final_log, source)
                     profile = RenderProfile(
                         renderer=toolchain.name,
                         engine=toolchain.engine,
@@ -1749,12 +1861,12 @@ def render_review_pdf(
                         template_sha256=template_hash,
                         latex_sha256=source_hash,
                         pdf_sha256=pdf_hash,
-                        diagnostics=(),
+                        diagnostics=tuple(notes),
                         attempts=tuple(attempts),
                     )
                     summary = (
                         f"{toolchain.name} produced {profile.page_count or 'an unknown number of'} pages; "
-                        "no missing glyphs, undefined controls/references, or material overfull boxes."
+                        + ("; ".join(notes) or "no missing glyphs, undefined controls/references, or material overfull boxes.")
                     )
                     return RenderResult(pdf_bytes, profile, summary)
             attempts.append(RenderAttempt(toolchain.name, return_code, outcome))

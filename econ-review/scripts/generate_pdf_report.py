@@ -1170,6 +1170,9 @@ def main() -> int:
     if profile is None:
         for note in missing_glyph_notes(review_dir):
             print(f"note: {note}")
+    else:
+        for note in profile.diagnostics:
+            print(f"note: {note}")
     print(f"PDF report ready: {output}")
     return 0
 
