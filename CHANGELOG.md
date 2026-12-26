@@ -5,6 +5,39 @@ All notable changes to Econ Review are recorded here. Versions follow
 `econ-review--vX.Y.Z`. The version is declared in both
 `econ-review/.claude-plugin/plugin.json` and `econ-review/.codex-plugin/plugin.json`.
 
+## Unreleased
+
+### Papers in Chinese, Japanese, and Korean
+
+- Econ Review now reviews papers in Chinese (simplified or traditional),
+  Japanese, and Korean. The report is in English and quotes the paper in its own
+  language. Suggested wording for the paper is in the paper's language.
+- The PDF report shows these languages with or without LaTeX. You do not need to
+  install a font.
+- Headings, captions, and references such as 第三节 and 表1 are recognized. A
+  comment that says the paper leaves something out needs a search in the paper's
+  own words; a search with English words alone is not accepted.
+- A scanned paper needs the Tesseract data for its language. If the data are
+  missing, the reading step says which.
+- The reviewer has a new guide to these papers: the names of research designs in
+  each language, what to check in the writing, and where to search the
+  literature. An empty search in an English index says nothing about work in
+  these languages, and the guide tells the agent not to rely on it.
+- Papers in Arabic or Hebrew are not supported, and the agent says so at the
+  start.
+
+### The report
+
+- The PDF report made without LaTeX now shows Greek letters and mathematical
+  signs in every paper, English ones included.
+
+### Upgrade notes
+
+- The package is about 3 MB larger to download, because it includes the fonts.
+- A review that is already finished may have to be finalized again before the new
+  version accepts it.
+- These changes were tested only on macOS.
+
 ## 0.4.0 — not yet released
 
 This release fixes the problems that stopped or distorted finished reviews,
