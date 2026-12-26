@@ -195,8 +195,8 @@ def with_full_stop(text: str) -> str:
     """End a sentence with the full stop of its script, unless it has one."""
     if not text or ends_sentence(text):
         return text
-    # An English sentence may end with a long Chinese quotation.
-    own_words = re.sub("“[^”]*”|「[^」]*」", "", text) or text
+    # An English sentence may end with a long Chinese quotation or title.
+    own_words = re.sub("“[^”]*”|\"[^\"]*\"|「[^」]*」|『[^』]*』|《[^》]*》", "", text) or text
     return text + ("。" if mostly_unspaced(own_words) else ".")
 
 

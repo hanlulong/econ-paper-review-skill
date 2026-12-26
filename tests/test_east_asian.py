@@ -118,7 +118,8 @@ class SentenceTests(unittest.TestCase):
     def test_a_full_stop_follows_the_script(self) -> None:
         self.assertEqual(with_full_stop("结果见表1"), "结果见表1。")
         self.assertEqual(with_full_stop("The paper says “影响”"), "The paper says “影响”.")
-        self.assertEqual(with_full_stop("Write “边界处的均衡行动不唯一”"), "Write “边界处的均衡行动不唯一”.")
+        for quotation in ("“边界处的均衡行动不唯一”", '"边界处的均衡行动不唯一"', "《数字普惠金融与企业创新》", "『資本と労働の代替』"):
+            self.assertEqual(with_full_stop(f"Explain {quotation}"), f"Explain {quotation}.")
         for text in ("结果稳健。", "结果稳健吗？", "他说：“稳健。”", "Robust.", ""):
             self.assertEqual(with_full_stop(text), text)
 
