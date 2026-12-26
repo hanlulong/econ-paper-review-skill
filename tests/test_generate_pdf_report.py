@@ -1060,9 +1060,11 @@ class OtherScriptTests(unittest.TestCase):
     def test_code_in_another_script_keeps_its_spaces_and_stays_on_the_page(self) -> None:
         block = MODULE.code_block("if x:\n    企业" + "数字金融" * 30, self.styles["code"])
         lines = self.lines(block, 500)
-        self.assertEqual(lines[0], "if\u00a0x:")
+        self.assertEqual(lines[0], "if x:")
         self.assertTrue(lines[1].startswith("\u00a0" * 4 + "企业"))
         self.assertGreater(len(lines), 2)
+        for line in self.lines(MODULE.code_block("β = coefficient * " * 12, self.styles["code"]), 500):
+            self.assertRegex(line, r"^\S.*(=|coefficient|\*) ?$")
         self.assertIsInstance(MODULE.code_block("if x:", self.styles["code"]), MODULE.Preformatted)
 
     def test_only_bold_text_is_outlined(self) -> None:

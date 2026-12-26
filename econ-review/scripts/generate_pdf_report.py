@@ -738,8 +738,9 @@ def markdown_table(
 def code_block(text: str, style: ParagraphStyle) -> Flowable:
     if font_runs(text, style.fontName) == [(style.fontName, text)]:
         return Preformatted(text, style, maxLineLength=100)
-    # Preformatted has one font for all its text.
-    return Paragraph(html.escape(text).replace(" ", "\u00a0").replace("\n", "<br/>"), style)
+    # Preformatted has one font for all its text. Here a line may end at a single space.
+    kept = re.sub(r"(?m)^ | (?= )|(?<= ) ", "\u00a0", html.escape(text))
+    return Paragraph(kept.replace("\n", "<br/>"), style)
 
 
 def quote_block(text: str, style_map: dict[str, ParagraphStyle], width: float) -> Table:
