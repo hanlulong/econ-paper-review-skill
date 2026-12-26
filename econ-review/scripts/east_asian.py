@@ -258,7 +258,7 @@ _PLACES = [(re.compile(pattern), english) for pattern, english in (
     (rf"第\s*({EXHIBIT_NUMBER})\s*表", r" table \1 "),
     (rf"第\s*({EXHIBIT_NUMBER})\s*[图圖図]", r" figure \1 "),
     (rf"(?:公式|方程式?|等式|[数數]式|방정식|수식|(?<![{EAST_ASIAN}])[式식])\s*(\(?{_PLACE_NUMBER}\)?)", r" equation \1, "),
-    (rf"(\({_PLACE_NUMBER}\))\s*[式식]", r" equation \1, "),
+    (rf"[第제]?\s*(\({_PLACE_NUMBER}\))\s*[式식]", r" equation \1, "),
     (rf"(?:[附付][录錄録]|補論|부록)(?:\s*({NUMBER_WORD})(?!\w))?", r" appendix \1 "),
     (r"摘要|要旨|要約|요약|초록", " abstract "),
     (r"引言|[导導]论|導論|[绪緒]论|緒論|序論|はじめに|서론", " introduction "),
@@ -281,6 +281,7 @@ def place_in_english(value: str) -> str:
     """
     if not has_east_asian(value):
         return value
+    value = re.sub(r"(?<=\d)[‐-―−ー](?=\d)", "-", value)  # "第5—6页", "表3—1"
     value = re.sub(
         rf"{FORMAL_NUMBER_WORD}(?=、|\s*[章节節])", lambda match: match[0].translate(_FORMAL_NUMERALS),
         " ".join(one_width(value).translate(_ROMAN_NUMERALS).split()),

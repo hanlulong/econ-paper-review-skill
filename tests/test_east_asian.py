@@ -156,6 +156,7 @@ class PlaceTests(unittest.TestCase):
             "p. 4, 第3节": "p. 4, section 3", "付録": "appendix", "附录二": "appendix 2", "附录一般说明": "appendix 一般说明",
             "<부표 1>": "appendix table 1", "〈표 Ⅳ-1〉": "table IV-1", "그림 Ⅱ": "figure II", "제Ⅲ장": "section III",
             "Ⅲ. 실증분석": "section III, 실증분석", "(4)式": "equation (4)",
+            "第5—6页": "page 5-6", "表3—1": "table 3-1", "第(6)式": "equation (6)",
             "參、實證結果": "section 3, 實證結果", "第伍章": "section 5", "圖參照": "圖參照",
             "要約": "abstract", "補論1": "appendix 1",
         }.items():

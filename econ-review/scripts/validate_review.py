@@ -2831,7 +2831,9 @@ def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool
             )
             for number in given for found in numbers
         )
-    if re.search(rf"[A-Za-z]{{3}}|[{EAST_ASIAN}]{{2}}", stated) and stated.casefold() in anchor.casefold():
+    if re.search(rf"[A-Za-z]{{3}}|[{EAST_ASIAN}]{{2}}", stated) and re.search(
+        re.escape(stated.casefold()) + r"(?!\d)", anchor.casefold(),  # "Section 1" is not in "Section 11".
+    ):
         return False
     found = _locator_sections(anchor)
     given = _locator_sections(stated) or _locator_sections(f"Section {stated}")
