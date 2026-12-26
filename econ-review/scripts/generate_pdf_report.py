@@ -1326,6 +1326,9 @@ def main() -> int:
     if profile is None:
         for note in unprintable_text(review_dir)[1]:
             print(f"note: {note}")
+    else:
+        for note in profile.diagnostics:
+            print(f"note: {note}")
     print(f"PDF report ready: {output}")
     return 0
 

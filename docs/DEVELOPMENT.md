@@ -129,7 +129,14 @@ If only a PDF is available, the skill creates a local render-backed ingestion pa
 `econ-review/scripts/latex_pdf_renderer.py` and
 `econ-review/assets/review-report-template.tex` implement the preferred
 professional renderer. The controlled built-in Markdown emitter supplies the
-template directly; Pandoc is not bundled or required.
+template directly; Pandoc is not bundled or required. The template must
+compile with LuaTeX and with XeTeX, which Tectonic uses. After a change to it,
+finalize the fixture and the demo package again, because they record its hash.
+
+A report with Chinese, Japanese, or Korean text, or with a sign that the Latin
+fonts lack, also loads `econ-review/assets/review-report-east-asian.tex`. It
+uses the fonts of TeX Live, and the fonts in `econ-review/assets/fonts` where
+those are absent or lack a character. Other reports get none of this.
 
 Renderer selection is explicit and reproducible. `auto` prefers, in order, a
 compatible `latexmk` + LuaLaTeX toolchain, direct LuaLaTeX, and an explicitly

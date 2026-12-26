@@ -184,6 +184,14 @@ class TypesettingTests(unittest.TestCase):
         self.assertEqual(main_script(["人口"]), "hans")
         self.assertEqual(main_script(["企業"]), "hant")
 
+    def test_space_between_two_characters(self) -> None:
+        for space, pairs in {
+            0.16: ("用D", "3年", "系x", "デA"), -0.35: ("》（", "，《", "）。", "』」", "（《"),
+            0.0: ("创新", "ab", "한D", "用，", "（企", "企）", "。“", "——"),
+        }.items():
+            for before, after in pairs:
+                self.assertEqual(east_asian.space_between(before, after), space, before + after)
+
     def test_rare_characters(self) -> None:
         self.assertTrue(rare("镕", "hans"))
         self.assertFalse(rare("企", "hans"))

@@ -62,6 +62,17 @@ class GeneratePdfReportTests(unittest.TestCase):
         self.assertNotIn("Package verification", text)
         self.assertNotIn("Assessment Boundary", text)
 
+    def test_the_notes_of_the_tex_renderer_are_printed(self) -> None:
+        profile = mock.Mock(diagnostics=("report.md, EMP-01: the PDF cannot show ㊙",))
+        with tempfile.TemporaryDirectory() as temporary:
+            (Path(temporary) / "review").mkdir()
+            command = ["generate_pdf_report.py", f"{temporary}/review", "--output", f"{temporary}/out.pdf"]
+            with mock.patch.object(MODULE.sys, "argv", command), \
+                    mock.patch.object(MODULE, "build_professional_pdf", return_value=(b"%PDF-1.4\n", profile)), \
+                    mock.patch("builtins.print") as printed:
+                self.assertEqual(MODULE.main(), 0)
+        self.assertEqual(printed.call_args_list[0], mock.call("note: report.md, EMP-01: the PDF cannot show ㊙"))
+
     def test_auto_renderer_uses_reportlab_when_tex_health_checks_fail(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             target = self.copy_fixture(temporary)

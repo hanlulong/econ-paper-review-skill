@@ -335,6 +335,26 @@ def may_break(before: str, after: str) -> bool:
     return before not in NOT_LAST and after not in NOT_FIRST
 
 
+_OPENING = frozenset("（《〈「『【〔〖〘〚［｛")
+_CLOSING = frozenset("）》〉」』】〕〗〙〛］｝")
+_STOPS = frozenset("，。、．；：")
+
+
+def space_between(before: str, after: str) -> float:
+    """The space, in ems, that a printed line adds between two characters.
+
+    A Chinese character or kana stands a little apart from a Latin letter or a
+    digit. Two full-width marks that meet lose most of the blank half between
+    them. Half an em would be too much for the bundled font, which centres them.
+    """
+    for one, other in ((before, after), (after, before)):
+        if _UNSPACED_LETTER.match(one) and re.match(WORD_CHARACTER, other):
+            return 0.16
+    if (after in _OPENING and before in _OPENING | _CLOSING | _STOPS) or (before in _CLOSING and after in _CLOSING | _STOPS):
+        return -0.35
+    return 0.0
+
+
 @lru_cache(maxsize=None)
 def _in_standard(character: str, codec: str) -> bool:
     try:
