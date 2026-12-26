@@ -39,8 +39,8 @@ All notable changes to Econ Review are recorded here. Versions follow
 ### Reading PDFs
 
 - Two-column papers with widely spaced lines, in any language, are read one
-  column after the other. Before, the lines of both columns could be mixed. A
-  page whose order is still uncertain has a warning.
+  column after the other. Before, the lines of both columns could be mixed. Most
+  pages whose order is still uncertain have a warning.
 
 ### Upgrade notes
 
