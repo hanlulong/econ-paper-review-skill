@@ -71,6 +71,19 @@ from pdf_reconciliation import (  # noqa: E402
     load_proposal_page_index,
     packet_errors,
 )
+from east_asian import (  # noqa: E402
+    EXHIBIT_NUMBER,
+    FORMAL_NUMBER_WORD,
+    HAN,
+    NUMBER_WORD,
+    columns,
+    east_asian_letters,
+    is_unspaced,
+    is_unspaced_letter,
+    join_lines,
+    one_width,
+    place_in_english,
+)
 from safe_io import canonical_portable_path, strict_json_load  # noqa: E402
 
 SKILL_ROOT = SCRIPT_DIR.parent
@@ -566,6 +579,29 @@ def sanitize_poppler_xhtml(raw: bytes) -> tuple[str, dict[str, Any]]:
     }
 
 
+def joined_pieces(words: list[dict[str, Any]]) -> list[str]:
+    """The words of a line, with the pieces of a stretched Chinese or Japanese line put together.
+
+    Poppler splits such a line where its characters stand a little apart. A
+    wider gap separates the cells of a table or two names, and stays.
+    """
+    pieces: list[str] = []
+    end: float | None = None
+    for word in words:
+        text, bbox = word["text"], word["bbox"]
+        if not text:
+            continue
+        if (
+            pieces and bbox and end is not None and is_unspaced(pieces[-1][-1]) and is_unspaced(text[0])
+            and bbox[0] - end < 0.5 * (bbox[3] - bbox[1])
+        ):
+            pieces[-1] += text
+        else:
+            pieces.append(text)
+        end = bbox[2] if bbox else None
+    return pieces
+
+
 def normalize_line(words: list[str]) -> str:
     text = " ".join(word for word in words if word)
     text = re.sub(r"\s+([,.;:!?%)\]])", r"\1", text)
@@ -824,7 +860,10 @@ def margin_line_numbers(layout: list[list[dict[str, Any]]]) -> list[list[dict[st
         extents = []
         for line in lines:
             words = [word for word in line if not re.fullmatch(r"\d{1,5}", word["text"].strip())]
-            if sum(1 for word in words if re.search(r"[A-Za-z]{2,}", word["text"])) >= 4:
+            if (
+                sum(1 for word in words if re.search(r"[A-Za-z]{2,}", word["text"])) >= 4
+                or sum(east_asian_letters(word["text"]) for word in words) >= 10
+            ):
                 extents.append((
                     words[0]["bbox"][0], words[-1]["bbox"][2],
                     min(word["bbox"][1] for word in words), max(word["bbox"][3] for word in words),
@@ -896,6 +935,54 @@ def margin_line_numbers(layout: list[list[dict[str, Any]]]) -> list[list[dict[st
     return found
 
 
+# "2", "2.1", "II.", "第1章" or "表 1", printed apart from the title that follows.
+DETACHED_LABEL = re.compile(
+    rf"(?:[1-9]\d?(?:\.\d{{1,2}})*|[IVX]{{1,4}}|[Ⅰ-Ⅻ]|{NUMBER_WORD}|[第제]\s*\d+\s*[章节節장절])[.、]?"
+    rf"|[<\[]?\s*(?:[表图圖図]|표|그림)\s*{EXHIBIT_NUMBER}\s*[>\]]?[.:]?"
+)
+
+
+def join_labels(blocks: list[dict[str, Any]], skip: set[int]) -> list[dict[str, Any]]:
+    """Put the number of a heading or caption back before its Chinese, Japanese, or Korean title.
+
+    Poppler returns the two as separate blocks when the gap between them is
+    wide. The first cells of a table row, which has more cells, are left alone.
+    """
+    def text(block: dict[str, Any]) -> str:
+        return one_width("".join(
+            normalize_line(joined_pieces([word for word in line if id(word) not in skip])) for line in block["lines"]
+        ))
+
+    def right_of(label: dict[str, Any]) -> list[dict[str, Any]]:
+        x1, y0, y1 = label["bbox"][2], label["bbox"][1], label["bbox"][3]
+        row = [
+            block for block in blocks if block["bbox"][0] >= x1
+            and min(y1, block["bbox"][3]) - max(y0, block["bbox"][1]) >= 0.5 * (y1 - y0)
+        ]
+        return sorted(row, key=lambda block: block["bbox"][0])
+
+    titles: dict[int, dict[str, Any]] = {}
+    for label in blocks:
+        if len(label["lines"]) != 1 or not DETACHED_LABEL.fullmatch(text(label)):
+            continue
+        title, *others = right_of(label) or [label]
+        words, (_, y0, x1, y1) = text(title), label["bbox"]
+        if (
+            east_asian_letters(words) >= 2 and columns(words) <= 80 and "。" not in words
+            and title["bbox"][0] - x1 <= 3 * (y1 - y0) and all(columns(text(other)) >= 20 for other in others)
+        ):
+            titles[id(label)] = title
+    taken = {id(title) for title in titles.values()}
+    return [
+        block if id(block) not in titles else {
+            "bbox": [*map(min, block["bbox"][:2], titles[id(block)]["bbox"][:2]),
+                     *map(max, block["bbox"][2:], titles[id(block)]["bbox"][2:])],
+            "lines": [[*block["lines"][0], *titles[id(block)]["lines"][0]], *titles[id(block)]["lines"][1:]],
+        }
+        for block in blocks if id(block) not in taken
+    ]
+
+
 def marked_line(words: list[dict[str, Any]]) -> str:
     """The line as printed, with a visible box where a glyph is unreadable."""
     return normalize_line([
@@ -959,14 +1046,14 @@ def parse_bbox_layout(
                 {"number": int(word["text"]), "y0": word["bbox"][1], "y1": word["bbox"][3]} for word in numbers
             ],
         })
-        for element in layout[page_number - 1]:
+        for element in join_labels(layout[page_number - 1], number_ids):
             lines: list[str] = []
             kept: list[dict[str, Any]] = []
             damaged_rows: list[dict[str, Any]] = []
             for line in element["lines"]:
                 words = [word for word in line if id(word) not in number_ids]
                 kept.extend(words)
-                value = normalize_line([word["text"] for word in words])
+                value = normalize_line(joined_pieces(words))
                 if value:
                     lines.append(value)
                 found = [
@@ -1110,7 +1197,7 @@ def caption_candidate_kind(text: str) -> str | None:
         re.IGNORECASE | re.VERBOSE,
     )
     if not match:
-        return None
+        return east_asian_caption_kind(first)
     tail = match.group("tail") or ""
     if tail and tail[0].isspace():
         payload = tail.strip()
@@ -1123,6 +1210,53 @@ def caption_candidate_kind(text: str) -> str | None:
     ):
         return None
     return "caption_table" if match.group("kind").casefold().startswith("tab") else "caption_figure"
+
+
+# These patterns read lines whose full-width digits and signs are ordinary ones.
+EAST_ASIAN_CAPTION = re.compile(
+    r"(?P<open>[<〈《\[【〔(])?\s*(?:续|續|附录?|附錄|付録?|부록?)?\s*"
+    rf"(?P<kind>[图圖図]表|[表图圖図]|도표|표|그림)\s*(?:[IVXⅠ-Ⅻ]+[.-])?(?P<number>{EXHIBIT_NUMBER})"
+    r"(?:\s*(?P<close>[>〉》\]】〕)]))?(?P<tail>.*)"
+)
+# What follows the number when a sentence starts with it. The exceptions are
+# words that start a title: 的士, 了解, がん, のれん and とうもろこし.
+EAST_ASIAN_SENTENCE = re.compile(
+    r"\s*(?:[,。;)」』]|所[示列]|可[以知见見]|中[的,可第列报報给給显顯各]|的(?!士)"
+    r"|(?:[和与與及或至到、~と]|および|및)\s*[<〈\[(]?\s*(?:附?[表图圖図표]|그림|第|\d)"
+    rf"|(?:第|(?=\())(?:[\s\d()、~和与至到-]|{NUMBER_WORD})+[列行栏欄]"
+    rf"|[{HAN}]{{1,5}}了(?!解)"
+    r"|は|を|が(?!ん)|に|の(?!れん)|で|と(?!うも)|も|から|より)"
+    r"|(?:\s*(?:은|는|을|를|에서|에서는)|이|가|에|에는|의|과|와|로|으로|부터|까지|도)(?=[\s,.)]|$)"
+    r"|.*[다요]\.(?:\s|$)"
+)
+# These also start or end a title: 图6 展示效应, 表5 是否上市, 图5 为什么数字金融重要, 图7 传导机制。
+EAST_ASIAN_VERB = re.compile(
+    r"\s*(?:(?:显示|顯示|说明|說明)(?!性)|表明|报告|報告|汇报|匯報|给出|給出|列示|列出|展示|呈现|呈現|反映|绘制|繪製"
+    r"|分别|分別|是(?!否)|[为為](?!什么|什麼|何)|.*。$)"
+)
+
+
+def east_asian_caption_kind(line: str) -> str | None:
+    """Recognize a caption in Chinese, Japanese, or Korean.
+
+    A sentence taken for a caption costs one row that the reviewer marks as a
+    false positive, and a missed caption hides an exhibit, so doubt keeps the
+    caption.
+    """
+    line = re.sub(rf"^第\s*({EXHIBIT_NUMBER})\s*([表图圖図])", r"\2\1", one_width(line))
+    match = EAST_ASIAN_CAPTION.match(line)
+    if not match or (match["close"] and not match["open"]):
+        return None
+    tail = match["tail"]
+    if re.fullmatch(NUMBER_WORD, match["number"]) and tail[:1] not in {"", " ", ":", ".", "、"}:
+        return None
+    tail = re.sub(r"^\s*\([a-z]\)", "", tail)
+    if not tail.lstrip().startswith(":"):
+        if EAST_ASIAN_SENTENCE.match(tail):
+            return None
+        if EAST_ASIAN_VERB.match(tail) and (not tail[0].isspace() or re.search("[,。].", tail)):
+            return None
+    return "caption_table" if match["kind"] in {"表", "표"} else "caption_figure"
 
 
 def narrative_exhibit_reference(text: str) -> bool:
@@ -1180,15 +1314,30 @@ def categorical_legend_with_assignments(text: str) -> bool:
     return len(assignments) >= 2 and len(title_words) >= 2 and display_operators is None
 
 
+def without_east_asian_prose(text: str) -> str:
+    """Drop the lines of Chinese, Japanese, or Korean prose, which may hold inline mathematics.
+
+    The name of a variable, as in "创新 = α + β 数字金融 + ε", is not prose.
+    """
+    def prose(line: str) -> bool:
+        letters = east_asian_letters(line)
+        return letters > 0 and bool(
+            re.search(r"[，、。；：！？︐︑︒]|[다요]\.", line) or (letters >= 6 and not EQUATION_OPERATOR.search(line))
+        )
+
+    return "\n".join(line for line in text.split("\n") if not prose(line))
+
+
 def equation_candidate(text: str) -> bool:
     """Detect display-math candidates while excluding clear prose footnotes."""
+    text = without_east_asian_prose(text)
     if categorical_legend_with_assignments(text):
         return False
     equation_signals = len(re.findall(
         r"[=∑∏∫√≤≥≈≡∂∆∇∞±×÷]|(?:\b(?:argmax|argmin|max|min)\b)", text,
     ))
-    equation_label = bool(re.search(r"\([A-Za-z]?\d+(?:\.\d+)*\)\s*$", text))
-    alpha_words = len(re.findall(r"\b[A-Za-z]{3,}\b", text))
+    equation_label = bool(re.search(r"[(（][A-Za-z]?\d+(?:\.\d+)*[)）]\s*$", text))
+    alpha_words = len(re.findall(r"\b[A-Za-z]{3,}\b", text)) + east_asian_letters(text)
     if equation_signals == 0:
         return False
     if clear_prose_with_incidental_math(text, equation_signals, alpha_words):
@@ -1240,6 +1389,29 @@ def math_dominated_heading_text(text: str) -> bool:
     return malformed_fragment or math_dominated or indexed_notation
 
 
+# "10 年间" and "二、三线城市" start a line of a sentence, and ".." is in a table of contents.
+EAST_ASIAN_HEADING = re.compile(
+    rf"(?!.*\.\.)(?:(?:{NUMBER_WORD}|{FORMAL_NUMBER_WORD})[、.](?![二三四五六七八九][线線季产產])|\({NUMBER_WORD}\)"
+    rf"|第\s*(?:\d+|{NUMBER_WORD})\s*[章节節]\s|제\s*\d+\s*[장절]\s"
+    r"|(?:[1-9]\d?(?:\.\d{1,2})*(?:[.、](?!\d)|\s)|[1-9]\d?(?:\.\d{1,2})+|(?:[IVX]{1,4}|[Ⅰ-Ⅻ])[.、\s])"
+    r"(?!\s*(?:年(?!龄|齢|金)|[个個家](?!体|體|人|庭|别|別)|[万萬亿億倍%])))"
+    r"[^。,;!?=]{1,40}[^。,;!?=.]"
+)
+EAST_ASIAN_HEADING_NAME = re.compile(
+    r"(?:abstract|introduction|conclusion|appendix)(?: ?[A-Z\d]| ?[与與及和と][^。]{2,10})?"
+    r"|参考文献|參考文獻|참고문헌|致谢|致謝|謝辞|内容提要|국문 ?abstract"
+)
+
+
+def east_asian_heading(text: str) -> bool:
+    """Whether a short block is a numbered or an ordinary section title in Chinese, Japanese, or Korean."""
+    if east_asian_letters(text) < 2:
+        return False
+    title = join_lines(one_width(text))
+    name = place_in_english(re.sub(r"[\s:]", "", title))
+    return bool(EAST_ASIAN_HEADING.fullmatch(title) or EAST_ASIAN_HEADING_NAME.fullmatch(name))
+
+
 def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tuple[str, str]:
     text = block["raw_text"].strip()
     first = text.splitlines()[0]
@@ -1254,10 +1426,10 @@ def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tup
         return "header_footer", "high"
     if equation_candidate(text):
         return "equation_candidate", "medium"
-    if y0 > page_height * 0.82 and len(text) < 700:
+    if y0 > page_height * 0.82 and columns(text) < 700:
         return "footnote", "medium"
     heading_patterns = (
-        r"^(?:\d+(?:\.\d+)*|[A-Z])\s+[A-Z][^.!?]{1,100}$",
+        r"^(?:\d+(?:\.\d+)*|[A-Z])\s+[A-Z][^.!?。]{1,100}$",
         r"(?i)^(?:abstract|introduction|conclusion|references|bibliography|appendix)(?:\b|$)",
     )
     appendix_sentence = first.casefold().startswith("appendix ") and bool(re.search(r"[.!?]\s*$", text))
@@ -1265,13 +1437,13 @@ def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tup
         len(text.splitlines()) <= 2
         and not appendix_sentence
         and not math_dominated_heading_text(first)
-        and any(re.match(pattern, first) for pattern in heading_patterns)
+        and (any(re.match(pattern, first) for pattern in heading_patterns) or east_asian_heading(text))
     ):
         return "heading", "high"
     return "paragraph", "high"
 
 
-EQUATION_NUMBER = re.compile(r"\(\s*(?!0)(?:[A-Z]{1,3}[.-]?)?\d{1,3}(?:[.-]\d{1,3}){0,2}\s*[a-z]?['′]{0,2}\s*\)")
+EQUATION_NUMBER = re.compile(r"[(（]\s*(?!0)(?:[A-Z]{1,3}[.-]?)?\d{1,3}(?:[.-]\d{1,3}){0,2}\s*[a-z]?['′]{0,2}\s*[)）]")
 
 
 EQUATION_OPERATOR = re.compile(r"[=<>≤≥≈≡∼∈+−∑∫]|\b(?:max|min)\b")
@@ -1283,6 +1455,10 @@ def equation_part(text: str) -> bool:
     A block that mixes text with a line of mathematics counts, because Poppler
     often merges a displayed equation with the sentence above it.
     """
+    text = without_east_asian_prose(text)
+    if not text:
+        return False
+
     def long_words(value: str) -> int:
         return len(re.findall(r"\b[A-Za-z]{4,}\b", value))
 
@@ -1317,7 +1493,7 @@ def numbered_equations(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]]
             continue
         x0, x1 = number["bbox"][0], number["bbox"][2]
         # An equation number is flush with the right edge of its text column.
-        column = [row for row in rows if len(row["raw_text"]) >= 40 and abs(row["bbox"][2] - x1) <= 10]
+        column = [row for row in rows if columns(row["raw_text"]) >= 40 and abs(row["bbox"][2] - x1) <= 10]
         if not column and x1 < max(row["bbox"][2] for row in rows) - 3:
             continue
         column_left = min((row["bbox"][0] for row in column), default=0.0) - 20
@@ -1347,11 +1523,15 @@ def object_detector_contract() -> dict[str, str]:
     """
     functions = (
         caption_candidate_kind,
+        east_asian_caption_kind,
         narrative_exhibit_reference,
         clear_prose_with_incidental_math,
         categorical_legend_with_assignments,
+        without_east_asian_prose,
         equation_candidate,
         math_dominated_heading_text,
+        east_asian_heading,
+        join_labels,
         classify_block,
         equation_part,
         numbered_equations,
@@ -1483,6 +1663,11 @@ def overlaps(a: list[float], b: list[float], threshold: float = 0.4) -> bool:
     return bool(area and intersection / area >= threshold)
 
 
+EAST_ASIAN_NOTE = re.compile(
+    r"\(?(?:注释?|註|주|说明|說明|(?:资料|資料|数据|數據)?(?:来源|來源)|出所|出典|備考|자료|출처)\s*\d?\s*[:.)]"
+)
+
+
 def object_note(block: dict[str, Any]) -> bool:
     """Return whether a block is a note/source line that belongs with an exhibit."""
     lines = [re.sub(r"\s+", " ", line).strip().casefold() for line in block.get("raw_text", "").splitlines()]
@@ -1490,15 +1675,15 @@ def object_note(block: dict[str, Any]) -> bool:
         r"^(?:notes?|sources?|data\s+sources?|source\s+notes?|reading\s+note|"
         r"robust\s+standard\s+errors?|standard\s+errors?)\s*[:.]?",
         line,
-    ) for line in lines if line)
+    ) or EAST_ASIAN_NOTE.match(one_width(line)) for line in lines if line)
 
 
 def prose_block(block: dict[str, Any], page_width: float) -> bool:
     """Identify body prose without treating dense table cells or chart labels as prose."""
     text = block.get("raw_text", "")
-    alpha_words = len(re.findall(r"\b[A-Za-z]{3,}\b", text))
+    alpha_words = len(re.findall(r"\b[A-Za-z]{3,}\b", text)) + east_asian_letters(text) // 2
     x0, _, x1, _ = block["bbox"]
-    return len(text) >= 90 and alpha_words >= 15 and x1 - x0 >= page_width * 0.45
+    return columns(text) >= 90 and alpha_words >= 15 and x1 - x0 >= page_width * 0.45
 
 
 def visual_bbox(record: dict[str, Any]) -> list[float] | None:
@@ -1912,7 +2097,10 @@ def symbol_inventory(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for char in text:
             category = unicodedata.category(char)
             name = unicodedata.name(char, "")
-            if category in {"Sm", "Sk"} or "GREEK" in name or category in {"Lm"} or char in "₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹":
+            if (
+                category in {"Sm", "Sk"} or "GREEK" in name or char in "₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹"
+                or (category == "Lm" and not is_unspaced_letter(char))
+            ):
                 symbols.add(char)
         if block["id"] in math_blocks:
             symbols.update(re.findall(r"(?<![A-Za-z])[A-Za-z](?![A-Za-z])", text))

@@ -21,6 +21,7 @@ from typing import Any, NamedTuple
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
+from east_asian import running_text  # noqa: E402
 from safe_io import canonical_portable_path, strict_json_load  # noqa: E402
 
 
@@ -108,7 +109,7 @@ def load_proposal_page_index(
 
 
 def _text_key(value: str) -> str:
-    return re.sub(r"\s+", " ", value).strip()
+    return running_text(value)
 
 
 def _critical_tokens(value: str) -> list[str]:

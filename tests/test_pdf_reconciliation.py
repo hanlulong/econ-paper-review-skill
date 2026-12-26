@@ -304,6 +304,10 @@ class BlockCandidateEquivalenceTests(unittest.TestCase):
         self.assertTrue(normalized["exact_text"])
         self.assertEqual(normalized["text_similarity"], 1.0)
 
+        line_break_in_chinese = self.candidate("数字金融缓解\n融资约束", "数字金融缓解 融资约束")
+        self.assertTrue(line_break_in_chinese["exact_text"])
+        self.assertTrue(self.candidate("数字金融缓解\n融资约束", "数字金融缓解融资约束")["exact_text"])
+
         empty = self.candidate("", "")
         self.assertIsNotNone(empty)
         self.assertTrue(empty["exact_text"])

@@ -17,6 +17,9 @@ from unittest import mock
 
 from pypdf import PdfWriter
 from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, TextStringObject
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -221,6 +224,23 @@ def make_text_pdf(
         page[NameObject("/Contents")] = writer._add_object(stream)
     with path.open("wb") as handle:
         writer.write(handle)
+
+
+def make_unicode_pdf(
+    path: Path, pages: list[list[tuple[Any, ...]]], rules: list[tuple[float, ...]] = (),
+    font: str = "DroidSansFallback",
+) -> None:
+    """Pages of (x, y, text) or (x, y, text, size) in a font that the skill bundles, with lines on the first page."""
+    pdfmetrics.registerFont(TTFont(font, ROOT / "econ-review" / "assets" / "fonts" / f"{font}.ttf"))
+    drawing = canvas.Canvas(str(path), pagesize=(612, 792))
+    for index, items in enumerate(pages):
+        for rule in rules if index == 0 else ():
+            drawing.line(*rule)
+        for x, y, text, *size in items:
+            drawing.setFont(font, size[0] if size else 11)
+            drawing.drawString(x, y, text)
+        drawing.showPage()
+    drawing.save()
 
 
 def package(review: Path, source_id: str = "SRC-01") -> Path:
@@ -480,6 +500,79 @@ class PdfCandidateClassificationTests(unittest.TestCase):
         self.assertEqual(self.classify(legend)[0], "paragraph")
         self.assertEqual(self.classify("N = 3\nM = 1")[0], "equation_candidate")
 
+    def test_east_asian_captions(self) -> None:
+        tables = (
+            "表1 描述性统计", "表 2：基准回归", "表１　変数の定義", "第1表 記述統計", "表A1 稳健性检验", "附表1 变量定义", "续表2",
+            "表5 是否上市", "表 6 汇报质量与融资约束", "表7 机制检验。", "<표 1> 기초통계량", "표 3. 회귀분석 결과", "表二 描述統計",
+        )
+        figures = (
+            "图1 平行趋势检验", "圖 2：動態效果", "図3 推定結果", "第2図 雇用の推移", "[그림 1] 동태적 효과", "图5 为什么数字金融重要",
+            "图 6 展示效应", "图 3.1: 并排放置图片的示意。",
+        )
+        for kind, texts in (("caption_table", tables), ("caption_figure", figures)):
+            for text in texts:
+                with self.subTest(text=text):
+                    self.assertEqual(self.classify(text)[0], kind)
+
+    def test_east_asian_sentences_about_an_exhibit_are_not_captions(self) -> None:
+        for text in (
+            "表1报告了主要变量的描述性统计。", "表 2 汇报了基准回归，被解释变量为投资。", "表3中第（1）列加入了控制变量", "图1和图2显示",
+            "表4的结果表明", "表1は記述統計を示している。", "第2図は雇用の推移である", "표 1은 기초통계량을 보여준다.", "그림 2에서 보듯이",
+            "代表3个地区的企业", "表面2层结构",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.classify(text)[0], "paragraph")
+
+    def test_east_asian_headings(self) -> None:
+        for text in (
+            "一、引言", "（二）数据来源", "第三章 研究设计", "3 实证结果", "3.2 变量定义", "3．稳健性检验", "2 データと推定方法", "Ⅳ. 분석결과",
+            "제2절 선행연구", "壹、緒論", "參︑實證結果", "摘要", "摘　要", "参考文献", "はじめに", "おわりに", "결론", "结论与政策建议",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.classify(text)[0], "heading")
+        for text in (
+            "10 年间企业数量增长了一倍", "二、三线城市的房价", "3 个地区的企业", "结论与政策建议。", "本文的结论", "10 년간의 자료를 이용하여.",
+            "2.4 断行和断页............ 15", "2015 年", "数字金融 0.052",
+        ):
+            with self.subTest(text=text):
+                self.assertNotEqual(self.classify(text)[0], "heading")
+
+    def test_east_asian_sentences_with_incidental_mathematics_are_not_equations(self) -> None:
+        for text in (
+            "本文假定折现因子 β = 0.96，劳动供给弹性 σ = 0.5。", "若 β > 0，则表明数字金融缓解了融资约束\n并且 γ < 0。",
+            "其中 β = 0.96，σ = 0.5。", "割引因子は β = 0.96 とし、弾力性は σ = 0.5 と置く。", "할인인자는 β = 0.96으로 설정하였다.",
+        ):
+            with self.subTest(text=text):
+                self.assertNotEqual(self.classify(text)[0], "equation_candidate")
+                self.assertFalse(MODULE.equation_part(text))
+        for text in ("创新 = α + β 数字金融 + ε （1）", "Y = α + βX + ε （3）", "计量模型设定如下：\nY = α + βX + ε (3)"):
+            with self.subTest(text=text):
+                self.assertEqual(self.classify(text)[0], "equation_candidate")
+
+    def test_an_east_asian_character_counts_with_its_width_and_its_meaning(self) -> None:
+        text = "数字金融显著缓解了中小企业的融资约束" * 20
+        self.assertEqual(self.classify(text[:300], y0=700, y1=740)[0], "footnote")
+        self.assertEqual(self.classify(text, y0=700, y1=740)[0], "paragraph")
+        self.assertTrue(MODULE.prose_block({"raw_text": text[:50], "bbox": [72, 100, 540, 130]}, 612))
+        self.assertFalse(MODULE.prose_block({"raw_text": text[:20], "bbox": [72, 100, 540, 130]}, 612))
+        blocks = [{"id": "B1", "kind": "paragraph", "raw_text": "データの々とβ", "page": 1, "bbox": [72, 100, 540, 130]}]
+        self.assertEqual([row["symbol"] for row in MODULE.symbol_inventory(blocks)], ["β"])
+        # The number stands at the right edge of the left column of two.
+        rows = [{"raw_text": text, "bbox": bbox, "kind": "paragraph"} for text, bbox in (
+            ("本文的计量模型如下，其中下标分别表示企业与年份", [72, 100, 300, 112]), ("Y = α + βX + ε", [130, 120, 200, 132]),
+            ("（1）", [275, 120, 297, 132]), ("控制变量", [320, 100, 540, 112]),
+        )]
+        joined, _ = MODULE.numbered_equations(rows)
+        self.assertEqual([group["number"]["raw_text"] for group in joined], ["（1）"])
+
+    def test_east_asian_notes_belong_to_their_exhibit(self) -> None:
+        for text in (
+            "注：括号内为标准误。", "资料来源：作者整理。", "（注）標準誤差は括弧内。", "出所：労働力調査", "주: 괄호 안은 표준오차", "자료: 통계청",
+        ):
+            self.assertTrue(MODULE.object_note({"raw_text": text}), text)
+        for text in ("注意到这一结果", "数据来源于国家统计局", "주요 변수"):
+            self.assertFalse(MODULE.object_note({"raw_text": text}), text)
+
     def test_detector_contract_changes_current_but_not_legacy_fingerprints(self) -> None:
         configuration = {"source_id": "SRC-01", "source_role": "manuscript"}
         toolchain = {"primary": {"name": "pdftotext", "version": "synthetic"}}
@@ -501,6 +594,48 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             detector_contract={"version": "1", "source_sha256": "b" * 64},
         )
         self.assertEqual(legacy_a, legacy_b)
+
+
+class EastAsianLineTests(unittest.TestCase):
+    @staticmethod
+    def words(*items: tuple[float, float, str]) -> list[dict[str, Any]]:
+        return [{"text": text, "bbox": [x0, 100.0, x1, 112.0]} for x0, x1, text in items]
+
+    def test_pieces_of_a_stretched_line_are_joined(self) -> None:
+        self.assertEqual(
+            MODULE.joined_pieces(self.words((72, 120, "数字金融"), (123, 170, "缓解了"), (174, 190, "DID"), (194, 240, "约束"))),
+            ["数字金融缓解了", "DID", "约束"],
+        )
+        # The cells of a table, two names, and Korean words stay apart.
+        self.assertEqual(
+            MODULE.joined_pieces(self.words((72, 110, "变量"), (140, 180, "均值"), (184, 220, "한국"), (223, 250, "경제"))),
+            ["变量", "均值", "한국", "경제"],
+        )
+
+    def joined(self, *items: tuple[float, float, float, str]) -> list[str]:
+        """The text of each block after its label was put back; an item is (left, right, top, text)."""
+        blocks = [
+            {"bbox": [x0, y0, x1, y0 + 12], "lines": [[{"text": text, "bbox": [x0, y0, x1, y0 + 12]}]]}
+            for x0, x1, y0, text in items
+        ]
+        return ["|".join(" ".join(word["text"] for word in line) for line in block["lines"])
+                for block in MODULE.join_labels(blocks, set())]
+
+    def test_a_detached_number_goes_back_to_its_title(self) -> None:
+        self.assertEqual(self.joined((72, 80, 100, "2"), (98, 200, 100, "データと推定方法")), ["2 データと推定方法"])
+        self.assertEqual(self.joined((72, 90, 100, "II."), (105, 200, 100, "선행연구")), ["II. 선행연구"])
+        self.assertEqual(
+            self.joined((200, 225, 100, "表 1"), (72, 80, 300, "0.5"), (240, 330, 100, "描述性统计")),
+            ["表 1 描述性统计", "0.5"],
+        )
+
+    def test_other_text_beside_a_number_stays_where_it_is(self) -> None:
+        for row in (
+            [(72, 80, 100, "2"), (98, 200, 100, "Data")],
+            [(72, 80, 100, "2"), (98, 140, 100, "东部地区"), (200, 230, 100, "0.52")],
+            [(72, 80, 100, "2"), (200, 300, 100, "推定方法")],
+        ):
+            self.assertEqual(self.joined(*row), [text for *_, text in row])
 
 
 class PdfPageGeometryTests(unittest.TestCase):
@@ -1275,6 +1410,48 @@ class PdfIngestionTests(unittest.TestCase):
             self.assertEqual([row["caption"] for row in manifest["tables"]], ["Table 2: Main estimates"])
             self.assertEqual(manifest["tables"][0]["status"], "bounded")
             self.assertLess(manifest["tables"][0]["bbox"][1], 60)
+
+    CHINESE = (
+        "本文利用中国地级市数字普惠金融指数与上市中小企业的匹配数据，考察数字金融",
+        "对融资约束的影响。我们假定折现因子 β = 0.96，并在此基础上校准其余参数。结果",
+        "表明，数字金融显著缓解了中小企业的融资约束，这一结论在一系列检验后依然稳健。",
+    )
+
+    def test_a_chinese_paper_is_read_like_an_english_one(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "chinese.pdf"
+            page = [(110, 740 - 20 * index, text, 10) for index, text in enumerate(self.CHINESE)]
+            # Poppler returns the number apart from the title, and the title in two pieces.
+            page += [(110, 680, "3", 14), (140, 680, "研究", 14), (172, 680, "设计", 14)]
+            page += [(110, 650, "本文的计量模型如下，其中下标分别表示企业与年份，并控制两类固定效应。", 10)]
+            page += [(230, 620, "Y = α + βX + ε", 10), (440, 620, "（1）", 10)]
+            page += [(210, 590, "表 1 主要变量的描述性统计", 10)]
+            page += [
+                item for row, name in enumerate(("变量", "投资", "现金流"))
+                for item in ((160, 565 - 20 * row, name, 10), (300, 565 - 20 * row, f"0.1{row}", 10))
+            ]
+            page += [(150, 500, "注：连续变量在前后百分之一处缩尾。", 8), (210, 330, "图 1 动态效应", 10)]
+            rules = [(150, 580, 450, 580), (150, 560, 450, 560), (150, 515, 450, 515),
+                     (200, 350, 420, 350), (200, 350, 200, 470), (200, 370, 420, 460)]
+            make_unicode_pdf(pdf, [page], rules)
+            manifest = self.manifest(self.ingest(pdf, root / "review"))
+            self.assertEqual([row["caption"] for row in manifest["tables"]], ["表 1 主要变量的描述性统计"])
+            self.assertEqual([row["caption"] for row in manifest["figures"]], ["图 1 动态效应"])
+            self.assertEqual([row["transcription"]["equation_number"] for row in manifest["equations"]], ["（1）"])
+            self.assertEqual([row["raw_text"] for row in manifest["blocks"] if row["kind"] == "heading"], ["3 研究设计"])
+            self.assertGreater(manifest["tables"][0]["bbox"][3], 290, "the note belongs to the table")
+            self.assertEqual(manifest["quality"]["status"], "ready_for_review")
+
+    def test_line_numbers_beside_chinese_text_are_left_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "numbered.pdf"
+            page = [(110, 740 - 24 * index, text, 10) for index, text in enumerate(self.CHINESE * 4)]
+            make_unicode_pdf(pdf, [[*page, *((84, 740 - 24 * index, str(index + 1), 8) for index in range(12))]])
+            manifest = self.manifest(self.ingest(pdf, root / "review"))
+            self.assertEqual(len(manifest["pages"][0]["margin_line_numbers"]), 12)
+            self.assertTrue(manifest["blocks"][0]["raw_text"].startswith("本文"))
 
 
 if __name__ == "__main__":
