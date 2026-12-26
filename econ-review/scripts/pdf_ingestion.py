@@ -1681,13 +1681,15 @@ def math_dominated_heading_text(text: str) -> bool:
     return malformed_fragment or math_dominated or indexed_notation
 
 
-# "10 年间" and "二、三线城市" start a line of a sentence, and ".." is in a table of contents.
+# "10 年间", "3 년 이내에" and "二、三线城市" start a line of a sentence, "0.052" and "67.74***" are cells of a
+# table, and ".." is in a table of contents.
 EAST_ASIAN_HEADING = re.compile(
     rf"(?!.*\.\.)(?:(?:{NUMBER_WORD}|{FORMAL_NUMBER_WORD})(?:[、.](?![二三四五六七八九][线線季产產])|\s)"
     rf"|\({NUMBER_WORD}\)|(?:附[录錄]|付録|부록)\s*(?:[A-Z]|\d+|{NUMBER_WORD})\s*[:、.\s]"
     rf"|第\s*(?:\d+|{NUMBER_WORD})\s*[章节節]\s|제\s*\d+\s*[장절]\s"
-    r"|(?:[1-9]\d?(?:\.\d{1,2})*(?:[.、](?!\d)|\s)|[1-9]\d?(?:\.\d{1,2})+|(?:[IVX]{1,4}|[Ⅰ-Ⅻ])[.、\s])"
-    r"(?!\s*(?:年(?!龄|齢|金)|[个個家](?!体|體|人|庭|别|別|案|族)|[万萬亿億%]|倍(?!差))))"
+    r"|(?:[1-9]\d?(?:\.\d{1,2})*(?:[.、](?!\d)|\s)|[1-9]\d?(?:\.\d{1,2})+(?![\d(*])|(?:[IVX]{1,4}|[Ⅰ-Ⅻ])[.、\s])"
+    r"(?!\s*(?:年(?!龄|齢|金)|[个個家](?!体|體|人|庭|别|別|案|族)|[万萬亿億%]|倍(?!差)"
+    r"|(?:년|월|일|시|분|개|명|회|배|건|개월|등급|단계|[조억만]\s?원?)(?=[은는이가을를의에로과와:\s]|$))))"
     r"[^。,;!?=]{1,40}[^。,;!?=.]"
 )
 EAST_ASIAN_HEADING_NAME = re.compile(
