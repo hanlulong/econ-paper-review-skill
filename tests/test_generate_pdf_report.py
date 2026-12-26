@@ -136,7 +136,7 @@ class GeneratePdfReportTests(unittest.TestCase):
                 build("lualatex")
         self.assertTrue(data.startswith(b"%PDF-"))
         self.assertIsNone(profile)
-        self.assertRegex(printed.getvalue(), r"^note: .*no Japanese font; - install one\n$")
+        self.assertRegex(printed.getvalue(), r"^note: this PDF is made without LaTeX\. lualatex: no Japanese font; - install one\n$")
 
     def test_pdf_is_deterministic_and_contains_every_reader_output(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

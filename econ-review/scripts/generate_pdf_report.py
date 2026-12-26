@@ -1242,7 +1242,7 @@ def build_professional_pdf(
         if not automatic:
             raise
         reason = " ".join(str(problem).split())
-        print(f"note: the portable PDF renderer is used, because TeX cannot set this report: {reason}")
+        print(f"note: this PDF is made without LaTeX. {reason}")
         return build_pdf(review_dir, output, page_size=page_size, font_dir=font_dir), None
     return result.pdf_bytes, result.profile
 
