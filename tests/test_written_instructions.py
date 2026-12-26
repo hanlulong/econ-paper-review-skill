@@ -26,8 +26,10 @@ EXAMPLES = ASSETS / "examples"
 CONTRACTS = SKILL / "references" / "output-contracts.md"
 sys.path.insert(0, str(SCRIPTS))
 
+from east_asian import HANGUL, place_in_english  # noqa: E402
 from generate_fix_plan import bucket  # noqa: E402
 from generate_reports import technical_verdict  # noqa: E402
+from stat_recompute import recompute  # noqa: E402
 
 GENERATED = {
     "README.md", "report.md", "editing-comments.md", "fix-plan.md", "paper-review.pdf",
@@ -361,6 +363,77 @@ class QualityRuleTests(unittest.TestCase):
             code, output = run_script("validate_review.py", "--strict-complete", package)
             self.assertNotEqual(0, code)
             self.assertIn("missing audit artifact: evidence/sources.md", output)
+
+
+class OtherLanguageTests(unittest.TestCase):
+    """The rules for papers in Chinese, Japanese, and Korean."""
+
+    def setUp(self) -> None:
+        self.guide = reference("other-languages.md")
+
+    def test_the_guide_is_named_where_the_reviewer_needs_it(self) -> None:
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        boundary = next(row for row in skill.splitlines() if row.startswith("| 0. "))
+        self.assertIn("Non-English paper: [other-languages.md](references/other-languages.md)", boundary)
+        headings = re.findall(r"^## (.+)$", self.guide, re.MULTILINE)
+        anchors = {re.sub(r"[^\w -]", "", heading).lower().replace(" ", "-") for heading in headings}
+        for name in ("literature-frontier.md", "writing-reference-venue-audit.md"):
+            with self.subTest(name):
+                self.assertIn(re.search(r"\(other-languages\.md#([^)]+)\)", reference(name))[1], anchors)
+        self.assertIn("Give the terms in the paper's language", reference("verification-protocol.md"))
+        self.assertIn("A translation of the title or phrase counts as the original", reference("red-lines.md"))
+        self.assertIn("quote it in its own language", reference("comment-style.md"))
+
+    def test_the_report_is_in_english_and_quotes_the_paper_in_its_language(self) -> None:
+        self.assertIn(
+            "Write the report in English. Quote the paper in its own language. In the Issue or Concern say in "
+            "English what each quotation states. Give replacement wording, search terms and section names in the "
+            "paper's language. Talk with the user in the user's language.",
+            self.guide,
+        )
+
+    def test_the_guide_and_both_readmes_name_the_same_languages(self) -> None:
+        self.assertIn("Papers in Arabic or Hebrew are not supported", self.guide)
+        english, chinese = (
+            " ".join((ROOT / name).read_text(encoding="utf-8").split()) for name in ("README.md", "README.zh-CN.md")
+        )
+        self.assertIn("Papers in Chinese, Japanese, or Korean work too", english)
+        self.assertIn("Papers in Arabic or Hebrew are not supported", english)
+        self.assertIn("中文、日文和韩文论文同样可以评审", chinese)
+        self.assertIn("不支持阿拉伯文和希伯来文论文", chinese)
+
+    def test_the_method_table_names_gates_that_exist(self) -> None:
+        named = set(re.findall(r"^\|[^|]*\(`([a-z-]+)`\) \|", self.guide, re.MULTILINE))
+        self.assertEqual({path.stem for path in (SKILL / "references" / "gates").glob("*.md")}, named)
+
+    def test_korean_names_have_their_spaces_so_that_a_search_finds_both_spellings(self) -> None:
+        self.assertIn("평행 추세 also finds 평행추세, but not the reverse", self.guide)
+        names = [row.split("|")[4] for row in self.guide.splitlines() if row.count("|") == 5]
+        # Two loanwords; any other word this long is two words written together.
+        self.assertEqual({"클러스터", "플라시보"}, set(re.findall(f"[{HANGUL}]{{4,}}", " ".join(names))))
+
+    def test_the_unit_that_the_guide_asks_for_keeps_a_correct_sum(self) -> None:
+        self.assertIn('in the largest unit among them: 3400万 beside 1.2亿 is `"0.3400"`', self.guide)
+        for values, reported, status in ((["1.2", "0.3400"], "1.5", "match"), (["12000", "3400"], "15000", "mismatch")):
+            with self.subTest(values):
+                check = {"id": "a", "source_locator": "p. 1", "type": "sum", "values": values, "reported": reported}
+                self.assertEqual(status, recompute(check)["status"])
+
+    def test_the_fields_that_keep_the_language_of_the_paper_exist(self) -> None:
+        known = set().union(*(property_names(schema(path.name.split(".")[0])) for path in ASSETS.glob("*.schema.json")))
+        for start in ("- Copy these from the paper", "- Write these in the paper's language"):
+            line = next(row for row in self.guide.splitlines() if row.startswith(start))
+            for span in backticked(line):
+                with self.subTest(span):
+                    self.assertEqual(set(), set(span.split(".")) - known)
+
+    def test_the_scripts_understand_the_place_names_of_the_guide(self) -> None:
+        line = next(row for row in self.guide.splitlines() if row.startswith("- Name places as the paper does"))
+        places = backticked(line.split(". ", 1)[0])
+        self.assertGreater(len(places), 5)
+        for place in places:
+            with self.subTest(place):
+                self.assertRegex(place_in_english(place), r"^(?:section|(?:appendix )?table|figure) [A-Z]?\d+$")
 
 
 class ExamplePackageTests(unittest.TestCase):

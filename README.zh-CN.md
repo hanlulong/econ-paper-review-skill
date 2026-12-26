@@ -66,7 +66,7 @@ commands. Report completion or the one genuine blocker.
 
 安装需要 `git`（Mac 上如果没有，先运行 `xcode-select --install`）、约 90 MB 磁盘空间、网络连接，以及本机已有的 Python 3.10+（`venv` 与 pip 引导可用）。安装过程会写入项目以外的目录，因此在沙箱中运行的智能体（例如 Codex）会先请你批准；请予以批准，否则安装无法完成。macOS 自带的 `python3` 是 3.9；请先从 [python.org](https://www.python.org/downloads/macos/) 安装 Python 3.13 或 3.14（3.15 也可以），或运行 `brew install python@3.12` 或 `uv python install 3.12`，再粘贴上面的提示词。
 
-评审 PDF 稿件还需要 `PATH` 中有 [Poppler](https://poppler.freedesktop.org/)，上面的提示词不会安装它。请运行 `brew install poppler`（Homebrew）或 `conda install -c conda-forge poppler`（Conda，适用于各系统），也可以让智能体代为安装。不需要 TeX、Pandoc、Node.js，也不需要管理员权限。
+评审 PDF 稿件还需要 `PATH` 中有 [Poppler](https://poppler.freedesktop.org/)，上面的提示词不会安装它。请运行 `brew install poppler`（Homebrew）或 `conda install -c conda-forge poppler`（Conda，适用于各系统），也可以让智能体代为安装。如果论文是扫描件，还需要 [Tesseract](https://tesseract-ocr.github.io/) 以及与论文语言对应的语言包。不需要 TeX、Pandoc、Node.js，也不需要管理员权限。
 
 <details>
 <summary>从代码检出直接安装独立技能</summary>
@@ -125,7 +125,9 @@ Review this paper in quick mode and identify the three largest submission risks.
 Reconstruct the theory and empirical design before giving detailed comments.
 ```
 
-要显式调用独立技能，在 Claude Code 中使用 `/econ-review`，在 Codex 中使用 `$econ-review`。暂不支持中文、日文、韩文或阿拉伯文稿件，因为 PDF 报告无法显示这些文字。
+要显式调用独立技能，在 Claude Code 中使用 `/econ-review`，在 Codex 中使用 `$econ-review`。
+
+中文、日文和韩文论文同样可以评审：报告用英文撰写，引用论文时保留原文。不支持阿拉伯文和希伯来文论文。
 
 `quick` 模式快速给出最大的风险点；`full` 模式（默认）逐一检查每个章节、表格、图形、公式、脚注和附录。如果希望得到"拒稿"或"修改后重投"之类的处理建议，请在请求中写明目标期刊或期刊层次。完成后打开 `review/paper-review.pdf`；`review/README.md` 提供文件导览、在 Review Desk 中打开评审的方法，以及下一轮评审的步骤。
 
@@ -162,7 +164,7 @@ AI 同行评审通常败在两点之一：要么凭空捏造，要么给你一�
 
 七类研究设计有专门的核查清单，仅当论文确实依赖该设计时才启用：双重差分、工具变量、断点回归、随机实验与调查实验、shift-share 与审查员（法官）工具变量、合成控制，以及局部投影与 VAR。每份清单也写明审稿人不应提出哪些要求。
 
-**不止经济学。** 这些核查针对的是"证据如何支撑论断"——研究设计、因果推断、估计与推断、形式化模型与证明、表格与图形、可复现性——因此金融、会计、管理学、政治学、公共政策及其他实证社会科学的论文也能获得同样深度的评审。期刊规范与文献检索目前以经济学为先；无法评估的领域特有问题会明确说明，而不是妄加猜测。
+**不止经济学。** 这些核查针对的是"证据如何支撑论断"——研究设计、因果推断、估计与推断、形式化模型与证明、表格与图形、可复现性——因此金融、会计、管理学、政治学、公共政策及其他实证社会科学的论文也能获得同样深度的评审。期刊规范与文献检索目前以经济学为先，检索对英文文献的覆盖也最为全面；无法评估的领域特有问题会明确说明，而不是妄加猜测。
 
 ## 它不做什么
 

@@ -48,7 +48,7 @@ Prefer `inconclusive_from_text` to a manufactured pass or failure. A finding in 
 
 - Exclude author identity, institution, acknowledgments, prestige, and fame from the evaluation.
 - Do not reproduce confidential manuscript details outside the review artifacts requested by the user.
-- Do not send an exact unpublished title, distinctive manuscript phrase, author identity, manuscript ID, or confidential numerical fingerprint to an external search service without explicit permission. Use deidentified economic-object queries by default.
+- Do not send an exact unpublished title, distinctive manuscript phrase, author identity, manuscript ID, or confidential numerical fingerprint to an external search service without explicit permission. A translation of the title or phrase counts as the original. Use deidentified economic-object queries by default.
 - Do not use private editorial examples, author names, manuscript IDs, or decision text as public templates.
 - Report conflicts, plagiarism, or duplicate-publication concerns privately and cautiously, supported by verified evidence.
 

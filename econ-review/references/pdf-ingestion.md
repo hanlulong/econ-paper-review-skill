@@ -48,9 +48,9 @@ ingesting again:
 
 Local OCR defaults to Tesseract's `eng` language data. For another installed
 language or a multilingual manuscript, pass a safe plus-separated list such as
-`--ocr-language eng+fra`; the exact value becomes part of the pipeline
-fingerprint. This option changes prose OCR only and never promotes mathematical
-or exhibit transcription.
+`--ocr-language eng+fra`, or `chi_sim+eng` for a scan in Chinese; the exact value
+becomes part of the pipeline fingerprint. This option changes prose OCR only and
+never promotes mathematical or exhibit transcription.
 
 This writes `review/supporting/evidence/pdf-ingestion/SRC-01/` atomically. Each PDF source receives a separate default directory and source-qualified block, object, and anchor IDs. Use `--role appendix` or `--role supplement` for additional sources; the default role is `manuscript`. Rerunning is idempotent only when the source hash, review/source identity, role, extraction configuration, requested proposal state, complete toolchain fingerprint, and object-detector source contract match. Thus a classifier implementation change cannot silently reuse stale candidate crops. A changed or invalid existing package requires `--force`. Ingestion packages of v0.1 to v0.3 remain independently verifiable under their recorded fingerprint rules. Validate a package with:
 
