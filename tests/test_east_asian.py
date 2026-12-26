@@ -11,8 +11,8 @@ sys.path.insert(0, str(REPO_ROOT / "econ-review" / "scripts"))
 
 import east_asian  # noqa: E402
 from east_asian import (  # noqa: E402
-    columns, join_lines, join_sentences, main_script, may_break, one_width, place_in_english, rare, running_text,
-    script_of, title_problem, with_full_stop, word_count,
+    columns, join_lines, join_sentences, main_script, may_break, one_width, place_in_english, printable_form,
+    rare, running_text, script_of, title_problem, with_full_stop, word_count,
 )
 
 
@@ -110,6 +110,13 @@ class TypesettingTests(unittest.TestCase):
             self.assertTrue(may_break(before, after), before + after)
         for before, after in ("业。", "（企", "ータ"[::-1], "——", "ab", "。”"):
             self.assertFalse(may_break(before, after), before + after)
+
+    def test_characters_of_a_pdf_text_layer_become_printable(self) -> None:
+        for text, printed in {
+            unicodedata.normalize("NFD", "한국 경제"): "한국 경제", "か\u3099": "が", "⼯資": "工資", "葛\U000e0100城": "葛城",
+            "Cle\u0301ment": "Cle\u0301ment", "Trade": "Trade",
+        }.items():
+            self.assertEqual(printable_form(text), printed)
 
     def test_language_of_a_run(self) -> None:
         for run, language in {

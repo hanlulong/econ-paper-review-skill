@@ -140,6 +140,9 @@ has been selected, any conversion or compilation failure stops finalization and
 preserves the prior verified PDF; it must never trigger a silent ReportLab
 fallback.
 
+ReportLab's own fonts have the letters of Western Europe. Other characters take
+the fonts in `econ-review/assets/fonts`.
+
 Every current finalization requires a clean, nonempty `run.json.paper_title`
 verified against the manuscript. The cover contains only that title, “Referee
 Report,” and the assessment date. It contains no execution-mode, audience,

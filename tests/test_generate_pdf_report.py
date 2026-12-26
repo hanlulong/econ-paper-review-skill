@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import hashlib
+import io
 import json
 import os
 import re
@@ -17,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from pypdf import PdfReader
+from reportlab.pdfgen.canvas import Canvas
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -495,7 +497,7 @@ class GeneratePdfReportTests(unittest.TestCase):
             report = target / "report.md"
             finding = re.search(r"finding_id: (\S+)", report.read_text(encoding="utf-8")).group(1)
             report.write_text(
-                report.read_text(encoding="utf-8").replace("**Issue**: ", "**Issue**: 户 ", 1),
+                report.read_text(encoding="utf-8").replace("**Issue**: ", "**Issue**: ㊙ ", 1),
                 encoding="utf-8",
             )
             command = [
@@ -503,7 +505,7 @@ class GeneratePdfReportTests(unittest.TestCase):
                 "--renderer", "reportlab", "--output", str(Path(temporary) / "out.pdf"),
             ]
             result = subprocess.run(command, capture_output=True, encoding="utf-8", check=True)
-        self.assertRegex(result.stdout, rf"note: report\.md: .*户 \(U\+6237, first in {finding}\)")
+        self.assertRegex(result.stdout, rf"note: report\.md: .*㊙ \(U\+3299, first in {finding}\)")
 
     def test_text_after_a_one_line_equation_keeps_its_format_in_the_reportlab_pdf(self) -> None:
         for equation in ("$$Y_t = C_t$$", "\\[Y_t = C_t\\]", "$$\nY_t = C_t\n$$"):
@@ -924,6 +926,117 @@ class GeneratePdfReportTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(unknown.name, result.stderr)
                     self.assertEqual(hashes(Path(temporary)), before)
+
+
+class OtherScriptTests(unittest.TestCase):
+    """Text that ReportLab's own fonts and line breaks do not serve."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        MODULE.FONT_STATE = MODULE.register_fonts()
+        cls.styles = MODULE.styles(MODULE.FONT_STATE)
+
+    def paragraph(self, markdown: str, style: str = "body"):
+        return MODULE.Paragraph(MODULE.inline_markup(markdown, MODULE.FONT_STATE), self.styles[style])
+
+    def lines(self, paragraph, width: float) -> list[str]:
+        paragraph.wrap(width, 10**6)
+        return ["".join(word.text for word in line.words) for line in paragraph.blPara.lines]
+
+    def build(self, report: str, title: str) -> PdfReader:
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "review"
+            shutil.copytree(FIXTURE, target)
+            (target / "report.md").write_text(f"# Referee report\n\n{report}", encoding="utf-8")
+            run = json.loads((target / "run.json").read_text(encoding="utf-8"))
+            run["paper_title"] = title
+            (target / "run.json").write_text(json.dumps(run), encoding="utf-8")
+            data = MODULE.build_pdf(target, Path(temporary) / "out.pdf", page_size="letter", font_dir=None)
+        return PdfReader(io.BytesIO(data))
+
+    def test_every_supported_script_prints_in_every_part_of_the_pdf(self) -> None:
+        for text in (
+            "数字金融促进企业创新", "數位金融與企業創新", "金融政策ショックの分析", "디지털금융과기업혁신", "Επιτόκια",
+            "Инвестиции", "Đầutư", "x≡y∝z∅‖∑≠≥→①β",
+        ):
+            with self.subTest(text=text):
+                reader = self.build(
+                    f"## {text}\n\n{text} and **{text}** and *{text}* and `{text}`.\n\n> {text}\n\n"
+                    f"| **{text}** | A |\n|---|---|\n| {text} | B |\n\n```\n{text}\n```\n\n$$\n{text}\n$$\n", text,
+                )
+                pages = ["".join((page.extract_text() or "").split()) for page in reader.pages]
+                self.assertIn(text, pages[0])
+                self.assertIn(text, pages[1])
+                self.assertEqual(pages[2].count(text), 10)
+                self.assertEqual(reader.metadata.title, text)
+                self.assertEqual(reader.outline[1][0].title, text)
+
+    def test_text_that_vera_prints_is_left_to_reportlab(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            build = lambda: MODULE.build_pdf(  # noqa: E731
+                FIXTURE, Path(temporary) / "out.pdf", page_size="letter", font_dir=None,
+            )
+            data = build()
+            with mock.patch.object(MODULE, "Paragraph", MODULE.BaseParagraph), \
+                    mock.patch.object(MODULE.tableofcontents, "Paragraph", MODULE.BaseParagraph):
+                self.assertEqual(data, build())
+
+    def test_a_character_that_vera_lists_without_a_glyph_takes_another_font(self) -> None:
+        self.assertEqual(MODULE.font_runs("a≡b", "ERBody"), [("ERBody", "a"), ("ERDejaVu", "≡"), ("ERBody", "b")])
+        self.assertEqual(MODULE.font_runs("企β", "ERBold"), [("ERDroidBold", "企"), ("ERDejaVuBold", "β")])
+
+    def test_odd_characters_of_a_pdf_text_layer_become_ordinary_ones(self) -> None:
+        self.assertEqual(MODULE._clean_text("𝛽 𝑌 𝟙 ⼯資"), "β Y 𝟙 工資")
+
+    def test_lines_break_where_the_script_allows(self) -> None:
+        text = (
+            "本文发现，数字金融指数每提高一个标准差，**企业专利申请**增加12.5%（见表2）。The paper cites “数字金融”——"
+            "and difference-in-differences……シャッター、ローカル・プロジェクション。디지털 금융의 계수는 0.052로 유의하다."
+        )
+        space = MODULE.pdfmetrics.stringWidth(" ", "ERBody", 9.4)
+        for width in range(150, 500, 10):
+            paragraph = self.paragraph(text)
+            lines = self.lines(paragraph, width)
+            with self.subTest(width=width):
+                self.assertEqual("".join(lines), text.replace("*", ""))
+                for before, after in zip(lines, lines[1:]):
+                    self.assertTrue(before[-1] == " " or MODULE.may_break(before[-1], after[0]), before + "|" + after)
+                for line, written in zip(paragraph.blPara.lines, lines):
+                    self.assertLessEqual(line.currentWidth - space * written.endswith(" "), width)
+
+    def test_a_divided_paragraph_keeps_its_text_and_its_lines(self) -> None:
+        text = "The first lines of this paragraph are in English only. " * 3 + "数字金融指数每提高一个标准差，企业专利申请增加。" * 4
+        whole = self.lines(self.paragraph(text), 200)
+        for count in range(2, len(whole) - 1):
+            paragraph = self.paragraph(text)
+            paragraph.wrap(200, 10**6)
+            parts = paragraph.split(200, count * self.styles["body"].leading)
+            with self.subTest(lines=count):
+                self.assertEqual("".join(part.getPlainText() for part in parts), text)
+                self.assertEqual([line for part in parts for line in self.lines(part, 200)], whole)
+
+    def test_lines_of_a_passage_join_as_their_script_wants(self) -> None:
+        reader = self.build(
+            "## Check\n\n数字金融对企业\n创新的影响\n\n> 每提高一个\n> 标准差\n\n> labor\n> market\n", "Trade and Growth",
+        )
+        text = reader.pages[2].extract_text()
+        for joined in ("数字金融对企业创新的影响", "每提高一个标准差", "labor market"):
+            self.assertIn(joined, text)
+
+    def test_code_in_another_script_keeps_its_spaces_and_stays_on_the_page(self) -> None:
+        block = MODULE.code_block("if x:\n    企业" + "数字金融" * 30, self.styles["code"])
+        lines = self.lines(block, 500)
+        self.assertEqual(lines[0], "if\u00a0x:")
+        self.assertTrue(lines[1].startswith("\u00a0" * 4 + "企业"))
+        self.assertGreater(len(lines), 2)
+
+    def test_only_bold_text_is_outlined(self) -> None:
+        for markdown, outlined in (("**企业** and 创新", 1), ("企业 and **bold**", 0)):
+            canvas = Canvas(io.BytesIO(), pageCompression=0)
+            paragraph = self.paragraph(markdown)
+            paragraph.wrapOn(canvas, 300, 300)
+            paragraph.drawOn(canvas, 0, 0)
+            self.assertEqual("".join(canvas._code).count(" 2 Tr"), outlined)
 
 
 if __name__ == "__main__":

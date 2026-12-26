@@ -462,21 +462,21 @@ class PreflightCommandTests(PreflightTestCase):
     def test_preflight_names_characters_that_the_pdf_cannot_print(self) -> None:
         target = self.draft()
         self.edit(target, "findings.json", lambda ledger: ledger["findings"][0].update(
-            why_it_matters="The ranking by 户 fails at equality."))
+            why_it_matters="The ranking by ㊙ fails at equality."))
         for options in (["--preflight"], []):  # Finalizing without a preflight prints them too.
             with self.subTest(options=options):
                 code, output, _problems = self.run_command(target, *options)
                 self.assertEqual(code, 0)
                 self.assertEqual(
-                    len(re.findall(r"note: report\.md: .*户 \(U\+6237, first in LOGIC-01\)", output)), 1, output,
+                    len(re.findall(r"note: report\.md: .*㊙ \(U\+3299, first in LOGIC-01\)", output)), 1, output,
                 )
 
     def test_a_character_missing_from_the_cover_is_named(self) -> None:
         target = self.draft()
-        self.edit(target, "run.json", lambda run: run.update(paper_title="Migration and the 户口 System"))
+        self.edit(target, "run.json", lambda run: run.update(paper_title="Migration and the ㊙ System"))
         code, output, _problems = self.run_command(target, "--preflight")
         self.assertEqual(code, 0)
-        self.assertRegex(output, r"note: cover page \(run\.json\.paper_title\): .*户 \(U\+6237")
+        self.assertRegex(output, r"note: cover page \(run\.json\.paper_title\): .*㊙ \(U\+3299")
 
     def test_a_file_that_is_not_printed_stops_nothing(self) -> None:
         target = self.draft()

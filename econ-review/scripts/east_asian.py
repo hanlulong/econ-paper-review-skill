@@ -45,6 +45,7 @@ _UNSPACED_LETTER = re.compile(f"[{UNSPACED_LETTERS}]")
 _HAN = re.compile(f"[{HAN}]")
 _KANA = re.compile(f"[{KANA}]")
 _HANGUL = re.compile(f"[{HANGUL}]")
+_RIGHT_TO_LEFT = re.compile(f"[{RIGHT_TO_LEFT}]")
 _LATIN_LETTER = re.compile("[A-Za-z\u00c0-\u024f\u0370-\u052f]")
 _SPACE_BESIDE_UNSPACED = re.compile(f" (?=[{UNSPACED}])|(?<=[{UNSPACED}]) ")
 _LINE_END = r"[ \t]*(?<!\n)\n(?!\n)[ \t]*"
@@ -78,6 +79,10 @@ def is_unspaced_letter(character: str) -> bool:
 
 def is_hangul(character: str) -> bool:
     return _HANGUL.match(character) is not None
+
+
+def is_right_to_left(character: str) -> bool:
+    return _RIGHT_TO_LEFT.match(character) is not None
 
 
 def mostly_unspaced(value: str) -> bool:
@@ -226,6 +231,21 @@ def place_in_english(value: str) -> str:
 
 
 # --- Setting type ------------------------------------------------------------
+
+_LETTER_IN_PARTS = re.compile(f"[{HANGUL}]+|[{KANA}][\u3099\u309a]")
+_VARIANT_MARK = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+
+
+def printable_form(value: str) -> str:
+    """Write the odd characters of some PDF text layers as the ones that fonts have.
+
+    These are Korean letters and kana in parts, radicals in place of Chinese
+    characters, and marks that only choose a variant of a character. An accent
+    after a Latin letter stays as it is, because a comment may be about it.
+    """
+    value = _LETTER_IN_PARTS.sub(lambda parts: unicodedata.normalize("NFC", parts.group(0)), value)
+    return _VARIANT_MARK.sub("", value.translate(SAME_GLYPH))
+
 
 _SMALL_KANA = "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶー"
 # Closing marks and small kana do not start a line; opening marks do not end one.
