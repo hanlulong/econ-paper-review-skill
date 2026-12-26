@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -41,6 +42,15 @@ class TrustSpineTests(unittest.TestCase):
     def test_the_page_of_an_anchor_may_be_named_in_chinese(self) -> None:
         for locator, page in (("第12页，第三节", 12), ("7쪽", 7), ("第３ページ", 3), ("PDF p. 5, 第三节", 5), ("第三节", None)):
             self.assertEqual(TRUST._anchor_page({"locator": locator}), page, locator)
+
+    def test_a_decomposed_file_name_is_reported_with_the_name_to_use(self) -> None:
+        for composed in ("논문.pdf", "データ.pdf", "café.pdf"):
+            decomposed = unicodedata.normalize("NFD", composed)
+            self.assertNotEqual(decomposed, composed)
+            with self.assertRaises(ValueError) as caught:
+                SAFE_IO.canonical_portable_path(decomposed)
+            self.assertIn(f"Rename the file to {composed!r}", str(caught.exception))
+            self.assertEqual(SAFE_IO.canonical_portable_path(composed), composed)
 
     def copy_fixture(self, temporary: str) -> Path:
         target = Path(temporary) / "review"

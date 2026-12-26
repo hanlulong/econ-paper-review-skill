@@ -111,7 +111,13 @@ def canonical_portable_path(value: str) -> str:
     """
     if not isinstance(value, str) or not value:
         raise ValueError("package path must be a nonempty string")
-    if value != value.strip() or value != unicodedata.normalize("NFC", value):
+    composed = unicodedata.normalize("NFC", value)
+    if value != composed:
+        raise ValueError(
+            f"package path is not canonical Unicode text: {value!r} stores an accent or a Korean or Japanese "
+            f"letter in separate parts. Rename the file to {composed!r}, which looks the same but is composed (NFC)"
+        )
+    if value != value.strip():
         raise ValueError(f"package path is not canonical Unicode text: {value!r}")
     if value.startswith("/") or "\\" in value or ":" in value:
         raise ValueError(f"package path is not portable: {value!r}")

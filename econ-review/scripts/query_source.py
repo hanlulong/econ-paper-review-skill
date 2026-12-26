@@ -239,7 +239,7 @@ class SourceQuery:
         try:
             safe_relative = canonical_portable_path(relative)
         except ValueError as exc:
-            raise ValueError(f"unsafe {label} path: {relative!r}") from exc
+            raise ValueError(f"unsafe {label} path: {exc}") from exc
         for part in safe_relative.split("/"):
             basename = part.split(".", 1)[0].casefold()
             if (
