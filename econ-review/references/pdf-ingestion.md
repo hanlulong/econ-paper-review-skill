@@ -137,10 +137,15 @@ Never normalize mathematical text with NFKC. It can collapse distinctions among 
 
 Poppler can emit XML 1.0-forbidden control characters in its bounding-box XHTML when a PDF font has a damaged or missing Unicode map. The ingester removes only those forbidden characters from the temporary XML parser input so that layout parsing can continue. `ingestion.json.parser_repairs` records the exact count, affected codepoints, raw XHTML hash, parser-input hash, and repair policy. A nonzero count is also disclosed in the quality warnings. This repair does not normalize, guess, or replace a mathematical symbol; the copied PDF and rendered page remain authoritative, and any affected transcription still requires visual verification. The symbols themselves are often real ones, such as a minus sign or ε in an older math font, so the sentence in `manuscript.md` reads as if they were never printed. `unreadable_glyphs` in the page record therefore keeps every affected line with a box (□) where each symbol stood, its block, and the symbol its font suggests when the font is known. That suggestion is a hint, not a reading: confirm it on the render. Read that record or the render before calling notation undefined or a formula wrong.
 
-The canonical page transcription preserves Poppler's logical block order. It
-does not impose a global top-to-bottom/left-to-right sort, because that
-interleaves lines from two-column papers. Geometry-sensitive table and figure
-operations sort locally for their own purpose without changing reading order.
+The canonical page transcription keeps Poppler's block order. It does not
+impose a global top-to-bottom/left-to-right sort, because that interleaves
+lines from two-column papers. Poppler itself interleaves them when the lines
+are widely spaced; the ingester then puts the left column before the right one.
+It moves nothing in a one-column paper or below the caption of a table that
+spans both columns, where two columns of text can be the cells of a table. When
+the order of such a page may still be wrong, the page record carries a warning:
+read that page from its render. Geometry-sensitive table and figure operations
+sort locally for their own purpose without changing reading order.
 
 ## Tables
 

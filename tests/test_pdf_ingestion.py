@@ -665,6 +665,124 @@ class EastAsianLineTests(unittest.TestCase):
         self.assertEqual([len(block["lines"]) for block in MODULE.join_labels([*numbers, titles], set())], [2, 1])
 
 
+class ColumnOrderTests(unittest.TestCase):
+    """Pages with an item (x, y, text, size) for each printed line; the text of a line says where it belongs."""
+
+    @staticmethod
+    def column(x: float, name: str, top: float, count: int, leading: float = 22) -> list[tuple[Any, ...]]:
+        return [
+            (x, top - leading * index, f"{name}{index:02d} zones with a higher wage floor lose some jobs", 9.5)
+            for index in range(count)
+        ]
+
+    def two_columns(self, top: float = 740, count: int = 30, leading: float = 22) -> list[tuple[Any, ...]]:
+        return self.column(60, "left", top, count, leading) + self.column(316, "right", top, count, leading)
+
+    @staticmethod
+    def read(pages: list[list[tuple[Any, ...]]]) -> tuple[list[list[str]], list[dict[str, Any]]]:
+        """The first word of every line, page by page, and the page records."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / "columns.pdf"
+            make_text_pdf(pdf, [(items, "") for items in pages])
+            records, blocks, _ = MODULE.parse_bbox_layout(pdf, Path(tmp), "SRC-01")
+        return [
+            [line.split()[0] for block in blocks if block["page"] == page for line in block["raw_text"].splitlines()]
+            for page in range(1, len(pages) + 1)
+        ], records
+
+    def as_poppler_reads(self, pages: list[list[tuple[Any, ...]]]) -> list[list[str]]:
+        with mock.patch.object(MODULE, "two_column_order", side_effect=lambda layout, _: (layout, [False] * len(layout))):
+            return self.read(pages)[0]
+
+    LEFT = [f"left{index:02d}" for index in range(30)]
+    RIGHT = [f"right{index:02d}" for index in range(30)]
+
+    def test_widely_spaced_columns_are_read_one_after_the_other(self) -> None:
+        first = [
+            (120, 750, "The minimum wage and the size of firms in commuting zones", 14), (150, 720, "Anna Author"),
+            (380, 720, "Berta Writer"), *self.two_columns(top=660, count=28),
+        ]
+        pages = [first, self.two_columns()]
+        self.assertNotEqual(self.as_poppler_reads(pages)[1], self.LEFT + self.RIGHT, "Poppler reads this page correctly")
+        order, records = self.read(pages)
+        self.assertEqual(order, [["The", "Anna", "Berta", *self.LEFT[:28], *self.RIGHT[:28]], self.LEFT + self.RIGHT])
+        self.assertEqual([page["layout_warnings"] for page in records], [[], []])
+
+    def test_columns_in_the_right_order_stay_as_they_are(self) -> None:
+        pages = [self.two_columns(count=50, leading=12)] * 2
+        self.assertEqual(self.read(pages)[0], self.as_poppler_reads(pages))
+
+    def test_the_rows_of_a_wide_table_stay_together(self) -> None:
+        note = "Notes: Standard errors are clustered by state and stand in parentheses below each estimate of the effect."
+        table = [
+            (120, 750, "Table 1: Effects on employment and wages in all commuting zones"),
+            *((x, 730 - 14 * row, f"{name}{row}") for row in range(6) for x, name in ((80, "row"), (250, "a"), (400, "b"))),
+            (60, 640, note),
+        ]
+        (first, _), _ = self.read([[*table, *self.two_columns(top=600, count=25)], self.two_columns()])
+        self.assertEqual(first[-50:], self.LEFT[:25] + self.RIGHT[:25])
+        self.assertEqual(sorted(first[1:-51]), sorted(f"{name}{row}" for row in range(6) for name in ("row", "a", "b")))
+
+    def test_full_cells_under_a_wide_table_caption_are_not_moved(self) -> None:
+        for x, caption in ((150, "Table 2: Definitions of the variables in the sample"), (288, "Table 2")):
+            pages = [
+                [(x, 750, caption), *self.two_columns(top=720, count=20)], self.two_columns(), self.two_columns(),
+            ]
+            with self.subTest(caption=caption):
+                order, records = self.read(pages)
+                self.assertEqual(order[0], self.as_poppler_reads(pages)[0])
+                self.assertTrue(any("out of order" in warning for warning in records[0]["layout_warnings"]))
+
+    def test_a_table_of_definitions_in_a_paper_with_one_column_is_not_moved(self) -> None:
+        line = "sentence{:02d} compares zones on the two sides of a state border, where the wage floors differ and trends agree"
+        prose = [(60, 740 - 22 * index, line.format(index), 9.5) for index in range(30)]
+        definitions = self.two_columns(count=30)
+        pages = [prose, prose, definitions]
+        order, records = self.read(pages)
+        self.assertEqual(order, self.as_poppler_reads(pages))
+        self.assertEqual(records[2]["layout_warnings"], [])
+        # Names that end early are a table also in a paper with two columns.
+        names = [(60, 740 - 22 * index, f"name{index:02d} of the matched variables") for index in range(30)]
+        pages = [self.two_columns(), self.two_columns(), names + self.column(316, "right", 740, 30)]
+        self.assertEqual(self.read(pages)[0][2], self.as_poppler_reads(pages)[2])
+
+    @staticmethod
+    def words(*items: tuple[str, float, float]) -> list[dict[str, Any]]:
+        return [{"text": text, "bbox": [x0, 100, x1, 110]} for text, x0, x1 in items]
+
+    def test_a_line_that_holds_both_columns_is_divided_at_the_gap(self) -> None:
+        divided = [
+            [("employment falls", 60, 297), ("in zones", 307, 540)],
+            [("融资约束的影响", 60, 301), ("企业投资", 306, 540)],
+            [("提高一个标准差，", 60, 308), ("企业投资", 311, 540)],  # The comma hangs into the gap.
+        ]
+        for left, right in divided:
+            with self.subTest(left=left):
+                halves = MODULE.halves(self.words(left, right), 305)
+                self.assertEqual([[word["text"] for word in half] for half in halves], [[left[0]], [right[0]]])
+        # The space beside a digit in a Chinese line, and a word space, do not separate two columns.
+        for line in ([("本文基于第", 60, 302), ("3", 305.6, 311)], [("employment", 60, 303), ("falls", 307, 540)]):
+            with self.subTest(line=line):
+                self.assertIsNone(MODULE.halves(self.words(*line), 305))
+
+    def test_an_equation_and_its_number_stay_together(self) -> None:
+        number, equation, text, note = (
+            {"bbox": box} for box in ([280, 114, 295, 126], [90, 115, 220, 135], [60, 100, 295, 112], [60, 140, 295, 152])
+        )
+        self.assertEqual(MODULE.printed_order([number, note, equation, text]), [text, equation, number, note])
+
+    def test_widely_spaced_columns_in_chinese_are_read_one_after_the_other(self) -> None:
+        text = "本文利用城市层面的指数与企业数据，考察融资约束"
+        lines = [(x, 740 - 24 * index, f"{name}{index:02d}{text}", 9) for index in range(28)
+                 for x, name in ((60, "左"), (316, "右"))]
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / "chinese.pdf"
+            make_unicode_pdf(pdf, [lines])
+            _, blocks, _ = MODULE.parse_bbox_layout(pdf, Path(tmp), "SRC-01")
+        found = re.findall(r"[左右]\d\d", "".join(block["raw_text"].replace(" ", "") for block in blocks))
+        self.assertEqual(found, [f"{name}{index:02d}" for name in "左右" for index in range(28)])
+
+
 class ManuscriptGuardTests(unittest.TestCase):
     def test_a_page_whose_fonts_name_no_characters_is_found(self) -> None:
         nonsense = ["(cid:1234)", "(cid:77)", "(cid:3100)"] * 10
@@ -1467,6 +1585,19 @@ class PdfIngestionTests(unittest.TestCase):
             self.assertEqual([row["caption"] for row in manifest["tables"]], ["Table 2: Main estimates"])
             self.assertEqual(manifest["tables"][0]["status"], "bounded")
             self.assertLess(manifest["tables"][0]["bbox"][1], 60)
+
+    def test_a_table_beside_the_grid_of_another_table_keeps_its_caption(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdf = root / "beside.pdf"
+            rules = "\n".join(
+                [f"330 {y} m 540 {y} l S" for y in (690, 670, 650)] + [f"{x} 650 m {x} 690 l S" for x in (330, 435, 540)]
+            )
+            items = [(60, 700, "Table 1: Sample"), (330, 700, "Table 2: Estimates")]
+            items += [(x, y, text) for y in (677, 657) for x, text in ((60, "Firms"), (180, "310"), (340, "Wage"), (450, "0.12"))]
+            make_text_pdf(pdf, [(items, rules)])
+            manifest = self.manifest(self.ingest(pdf, root / "review"))
+            self.assertEqual({row["caption"] for row in manifest["tables"]}, {"Table 1: Sample", "Table 2: Estimates"})
 
     # ``run_cli`` starts another process; these tests replace one tool of the ingestion.
     def ingest_here(self, pdf: Path, review: Path, *extra: str) -> dict[str, Any]:

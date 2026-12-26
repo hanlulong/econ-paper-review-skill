@@ -946,6 +946,153 @@ def margin_line_numbers(layout: list[list[dict[str, Any]]]) -> list[list[dict[st
     return found
 
 
+def word_box(words: list[dict[str, Any]]) -> list[float]:
+    x0, y0, x1, y1 = zip(*(word["bbox"] for word in words))
+    return [min(x0), min(y0), max(x1), max(y1)]
+
+
+def apart(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """Whether the gap between two words separates two columns or two cells.
+
+    Chinese characters touch, and only a full-width mark can hang into the gap between two columns.
+    """
+    ends = before["text"][-1:], after["text"][:1]
+    if any(is_unspaced(end) and not is_unspaced_letter(end) for end in ends):
+        limit = 3
+    else:
+        limit = 4 if is_unspaced(ends[0]) else 8
+    return after["bbox"][0] - before["bbox"][2] >= limit
+
+
+def prose_boxes(line: list[dict[str, Any]]) -> list[list[float]]:
+    """Where a line holds text: the whole line, a part of it in one column, or nothing in a row of numbers."""
+    pieces = [line[:1]]
+    for before, word in zip(line, line[1:]):
+        if apart(before, word):
+            pieces.append([word])
+        else:
+            pieces[-1].append(word)
+    texts = ["".join(word["text"] for word in piece) for piece in pieces]
+    return [
+        word_box(piece) for piece, text in zip(pieces, texts)
+        if sum(map(str.isalpha, text)) + east_asian_letters(text) >= 25
+    ]
+
+
+def halves(line: list[dict[str, Any]], gutter: float) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+    """The words left and right of the gutter, or None when the line crosses it."""
+    left = [word for word in line if word["bbox"][2] <= gutter + 5]
+    right = [word for word in line if word["bbox"][2] > gutter + 5]
+    if right and (right[0]["bbox"][0] < gutter - 5 or (left and not apart(left[-1], right[0]))):
+        return None
+    return left, right
+
+
+def page_gutter(prose: list[list[float]]) -> float | None:
+    """The middle between two columns of prose, or None when the page has one column."""
+    few = len(prose) // 10
+    gutter = (sorted(box[0] for box in prose)[few] + sorted(box[2] for box in prose)[-1 - few]) / 2
+    left = sum(1 for box in prose if box[2] <= gutter + 5)
+    right = sum(1 for box in prose if box[0] >= gutter - 5)
+    return gutter if min(left, right) >= 6 and left + right >= 0.7 * len(prose) else None
+
+
+def printed_order(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Top to bottom, and left to right within a printed row, such as an equation and its number."""
+    rows: list[list[dict[str, Any]]] = []
+    for block in sorted(blocks, key=lambda block: block["bbox"][1]):
+        if rows and (block["bbox"][1] + block["bbox"][3]) / 2 <= rows[-1][0]["bbox"][3]:
+            rows[-1].append(block)
+        else:
+            rows.append([block])
+    return [block for row in rows for block in sorted(row, key=lambda block: block["bbox"][0])]
+
+
+def read_by_column(
+    blocks: list[dict[str, Any]], lines: dict[int, list[list[dict[str, Any]]]], gutter: float,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Put the left column of a page before the right one, and say whether lines may still be out of order.
+
+    Lines across both columns, such as a title, divide the page. Between two of
+    them the blocks move only if Poppler jumps between the columns and full
+    lines of prose stand in both. What follows the caption of a table across
+    both columns stays as it is, because the rows of a table belong together.
+    """
+    prose = [box for block in blocks for line in lines[id(block)] for box in prose_boxes(line)]
+    width = gutter - min(box[0] for box in prose)
+    wide: list[tuple[float, float, bool]] = []
+    for line in (line for block in blocks for line in lines[id(block)] if halves(line, gutter) is None):
+        x0, y0, x1, y1 = word_box(line)
+        table = caption_candidate_kind(normalize_line(joined_pieces(line))) == "caption_table"
+        if table or (x0 < gutter - 30 and x1 > gutter + 30):
+            wide.append((y0, y1, table))
+    wide.sort()
+    unclear = False
+    ordered = list(blocks)
+    for (_, top, table), (bottom, _, _) in zip([(0.0, 0.0, False), *wide], [*wide, (math.inf, 0.0, False)]):
+        def between(box: list[float], top: float = top, bottom: float = bottom) -> bool:
+            return top <= (box[1] + box[3]) / 2 <= bottom
+
+        # For each line of prose in Poppler's order: its column, and whether it fills it.
+        text = [(box[0] >= gutter - 5, box[2] - box[0] >= 0.8 * width) for box in prose if between(box)]
+        jumps = sum(1 for before, after in zip(text, text[1:]) if before[0] != after[0])
+        if jumps < max(6, 0.3 * len(text)):
+            continue
+        filled = [[full for right, full in text if right == side] for side in (False, True)]
+        if table or any(sum(column) < max(4, 0.6 * len(column)) for column in filled):
+            unclear = True
+            continue
+        columns: tuple[list[dict[str, Any]], list[dict[str, Any]]] = ([], [])
+        others: list[dict[str, Any]] = []
+        place = -1
+        # Names side by side under a title stand well above the text and belong together.
+        start = min(box[1] for box in prose if between(box)) - 25 if top else 0.0
+        for block in ordered:
+            parts = [halves(line, gutter) for line in lines.get(id(block), [])] if between(block["bbox"], start) else []
+            if not parts or None in parts:
+                others.append(block)
+                # A block with both columns and a line across them stays in one piece.
+                unclear = unclear or any(part and all(part) for part in parts)
+                continue
+            place = len(others) if place < 0 else place
+            for side, column in enumerate(columns):
+                kept = [part[side] for part in parts if part and part[side]]
+                if kept:
+                    column.append({"bbox": word_box([word for line in kept for word in line]), "lines": kept})
+        if place >= 0:
+            ordered = [*others[:place], *printed_order(columns[0]), *printed_order(columns[1]), *others[place:]]
+    return ordered, unclear
+
+
+def two_column_order(
+    layout: list[list[dict[str, Any]]], line_numbers: list[list[dict[str, Any]]],
+) -> tuple[list[list[dict[str, Any]]], list[bool]]:
+    """Read a two-column paper one column at a time.
+
+    When its lines are widely spaced, Poppler returns each line as a block,
+    jumps between the columns, and sometimes joins the two in one line. A paper
+    in one column stays as it is, because there two columns of text are a table.
+    """
+    pages = []
+    for blocks, numbers in zip(layout, line_numbers):
+        skip = {id(word) for word in numbers}
+        pages.append({id(block): [
+            words for line in block["lines"] if (words := sorted(
+                (word for word in line if word["bbox"] and id(word) not in skip), key=lambda word: word["bbox"][0],
+            ))
+        ] for block in blocks})
+    prose = [[box for lines in page.values() for line in lines for box in prose_boxes(line)] for page in pages]
+    gutters = [page_gutter(boxes) if len(boxes) >= 12 else None for boxes in prose]
+    unclear = [False] * len(layout)
+    if 2 * sum(gutter is not None for gutter in gutters) < max(1, sum(len(boxes) >= 12 for boxes in prose)):
+        return layout, unclear
+    ordered = list(layout)
+    for page, gutter in enumerate(gutters):
+        if gutter is not None:
+            ordered[page], unclear[page] = read_by_column(layout[page], pages[page], gutter)
+    return ordered, unclear
+
+
 # "2", "2.1", "II.", "(一)", "第1章" or "表 1", printed apart from the title that follows.
 DETACHED_LABEL = re.compile(
     rf"(?:[1-9]\d?(?:\.\d{{1,2}})*|[IVX]{{1,4}}|[Ⅰ-Ⅻ]|{NUMBER_WORD}|{FORMAL_NUMBER_WORD}|\({NUMBER_WORD}\)"
@@ -1033,6 +1180,10 @@ def parse_bbox_layout(
     rotations = page_rotations(pdf, len(page_nodes))
     layout = [read_page_layout(page, ordinals, originals) for page in page_nodes]
     line_numbers = margin_line_numbers(layout)
+    layout = [
+        join_labels(blocks, {id(word) for word in numbers}) for blocks, numbers in zip(layout, line_numbers)
+    ]
+    layout, unclear_order = two_column_order(layout, line_numbers)
     for page_number, page in enumerate(page_nodes, 1):
         width = float_attr(page, "width")
         height = float_attr(page, "height")
@@ -1047,6 +1198,11 @@ def parse_bbox_layout(
             )
         elif rotation == 180:
             layout_warnings.append("page is rotated 180 degrees; coordinates and the render use the displayed orientation")
+        if unclear_order[page_number - 1]:
+            layout_warnings.append(
+                "lines of the two columns, or of a table across both, may be out of order in the text of this page; "
+                "read it from the page render"
+            )
         overflow_blocks: list[str] = []
         offpage_blocks: list[str] = []
         unreadable: list[dict[str, Any]] = []
@@ -1059,7 +1215,7 @@ def parse_bbox_layout(
                 {"number": int(word["text"]), "y0": word["bbox"][1], "y1": word["bbox"][3]} for word in numbers
             ],
         })
-        for element in join_labels(layout[page_number - 1], number_ids):
+        for element in layout[page_number - 1]:
             lines: list[str] = []
             kept: list[dict[str, Any]] = []
             damaged_rows: list[dict[str, Any]] = []
@@ -1550,6 +1706,8 @@ def object_detector_contract() -> dict[str, str]:
         math_dominated_heading_text,
         east_asian_heading,
         join_labels,
+        read_by_column,
+        two_column_order,
         classify_block,
         equation_part,
         numbered_equations,
@@ -1652,10 +1810,9 @@ def page_blocks(blocks: list[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]
     result: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for block in blocks:
         result[block["page"]].append(block)
-    # Poppler's bbox-layout XML already groups blocks in logical content-stream
-    # order. A global y/x sort interleaves same-height lines from two-column
-    # papers, so preserve that order here. Geometry-sensitive object routines
-    # perform their own explicit directional sorts.
+    # The blocks are already in reading order. A global y/x sort would interleave
+    # same-height lines from two-column papers. Geometry-sensitive object
+    # routines perform their own explicit directional sorts.
     return result
 
 
@@ -1753,6 +1910,10 @@ def overlaps(a: list[float], b: list[float], threshold: float = 0.4) -> bool:
 EAST_ASIAN_NOTE = re.compile(
     r"\(?(?:注释?|註|주|说明|說明|(?:资料|資料|数据|數據)?(?:来源|來源)|資料|出所|出典|備考|자료|출처)\s*\d?\s*[:.)]"
 )
+
+
+def side_by_side(first: list[float], second: list[float]) -> bool:
+    return first[2] <= second[0] or first[0] >= second[2]
 
 
 def object_note(block: dict[str, Any]) -> bool:
@@ -2081,6 +2242,7 @@ def create_objects(
         page_number = page["page"]
         rows = by_page.get(page_number, [])
         used_table_boxes: list[list[float]] = []
+        used_captions: set[str] = set()
         for candidate in detected_tables.get(page_number, []):
             bbox, grid = candidate["bbox"], candidate["grid"]
             nearby = [row for row in rows if row["kind"] == "caption_table" and abs(row["bbox"][1] - bbox[1]) < page["height"] * 0.25]
@@ -2096,7 +2258,12 @@ def create_objects(
                 if not nearby or closest is None or closest["kind"] == "caption_figure":
                     empty_grid_pages[page_number] += 1
                     continue
-            caption = min(nearby, key=lambda row: abs(row["bbox"][1] - bbox[1]))["raw_text"] if nearby else None
+            # The caption of a table in the other column can stand just as near.
+            own = min(nearby, default=None, key=lambda row: (
+                side_by_side(row["bbox"], bbox), abs(row["bbox"][1] - bbox[1]),
+            ))
+            caption = own["raw_text"] if own else None
+            used_captions.update({own["id"]} if own else ())
             table_number = len(tables) + 1
             table_id = source_object_id(source_id, "TBL", table_number)
             md_relative = Path("objects/tables") / f"{table_id}.md"
@@ -2125,7 +2292,10 @@ def create_objects(
             )
             used_table_boxes.append(bbox)
         for caption in [row for row in rows if row["kind"] == "caption_table"]:
-            if any(overlaps(caption["bbox"], bbox, 0.01) or abs(caption["bbox"][1] - bbox[1]) < page["height"] * 0.25 for bbox in used_table_boxes):
+            if caption["id"] in used_captions or any(
+                abs(caption["bbox"][1] - bbox[1]) < page["height"] * 0.25 or overlaps(caption["bbox"], bbox, 0.01)
+                for bbox in used_table_boxes if not side_by_side(caption["bbox"], bbox)
+            ):
                 continue
             bbox = region_from_caption(caption, "table", rows, detected_graphics.get(page_number, []))
             add_object(
