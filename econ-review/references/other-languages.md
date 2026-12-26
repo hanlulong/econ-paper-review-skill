@@ -51,7 +51,7 @@ Some names mislead:
 
 ## 4. Searching for an omission
 
-Give `absence` the paper's own word, a synonym, and the English name or abbreviation: 平行趋势, 共同趋势, `parallel trend`; 聚类, `cluster`; 安慰剂, `placebo`. A search with Latin letters only is refused for such a paper. Short terms work, but they also match inside longer words, as 聚类 does in 聚类分析 (cluster analysis), so read each place. Type a Korean name with all its spaces, as in the table: 평행 추세 also finds 평행추세, but not the reverse. The search does not match simplified with traditional characters or 二段階 with 2段階: use the form that the paper prints.
+Give `absence` the paper's own word, a synonym, and the English name or abbreviation: 平行趋势, 共同趋势, `parallel trend`; 聚类, `cluster`; 安慰剂, `placebo`. A search with Latin letters only is refused for such a paper. Short terms work, but they also match inside longer words, as 聚类 does in 聚类分析 (cluster analysis), so read each place. A Korean name of four or more syllables is found with or without its space; type a shorter one as the paper does. The search does not match simplified with traditional characters or 二段階 with 2段階: use the form that the paper prints.
 
 ## 5. The writing pass
 

@@ -119,8 +119,8 @@ def phrase_pattern(phrase: str, *, ignore_case: bool = True) -> re.Pattern[str]:
     pattern = "".join(map(_word_pattern, words[:1]))
     for before, word in zip(words, words[1:]):
         sides = before[-1] + word[0]
-        # "表 1" and a Korean compound may be written with or without the space.
-        optional = _UNSPACED.search(sides) or len(_KOREAN.findall(sides)) == 2
+        # "표 1", "구조 VAR" and a Korean compound may be written with or without the space.
+        optional = _UNSPACED.search(sides) or _KOREAN.search(sides)
         pattern += (f"(?:{_GAP})?" if optional else _GAP) + _word_pattern(word)
     return re.compile(pattern, re.IGNORECASE if ignore_case else 0)
 

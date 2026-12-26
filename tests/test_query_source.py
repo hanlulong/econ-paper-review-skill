@@ -256,7 +256,7 @@ class QuerySourceTests(unittest.TestCase):
             ("ＳＥ", "BASELINE", 0), ("SE", "括号内为ＳＥ值", 1),
             # Typesetting adds a space beside a number, and authors differ on it.
             ("表1", "如表 1 所示", 1), ("表 1", "如表1所示", 1), ("청년 고용", "청년고용은", 1),
-            ("표준오차", "강건한 표준 오차를", 1), ("고용", "비교하고 용이하게", 0),
+            ("표준오차", "강건한 표준 오차를", 1), ("구조 VAR", "구조VAR 모형", 1), ("고용", "비교하고 용이하게", 0),
             ("3215家", "包含３２１５家企业", 1), ("３２１５家", "包含3215家企业", 1), ("第(3)列", "第（3）列显示", 1), ("平行趋势", "其中标准误聚类到省份层面", 0),
         )
         for term, text, expected in cases:

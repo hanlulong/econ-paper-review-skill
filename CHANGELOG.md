@@ -29,13 +29,24 @@ All notable changes to Econ Review are recorded here. Versions follow
 ### The report
 
 - The PDF report made without LaTeX now shows Greek letters and mathematical
-  signs in every paper, English ones included.
+  signs in every paper, English ones included. They were empty boxes before.
+- If no font has a letter, the report stops and names the place instead of
+  printing an empty box.
+- If LaTeX lacks a package or font, the report is made without LaTeX, and a note
+  says what is missing. Tectonic can now make the report, and a second LaTeX job
+  on the computer no longer stops it.
+
+### Reading PDFs
+
+- Two-column papers with widely spaced lines, in any language, are read one
+  column after the other. Before, the lines of both columns could be mixed. A
+  page whose order is still uncertain has a warning.
 
 ### Upgrade notes
 
 - The package is about 3 MB larger to download, because it includes the fonts.
-- A review that is already finished may have to be finalized again before the new
-  version accepts it.
+- Finalize a finished review again before you check it with the new version. The
+  report template changed, so `--check` rejects the older PDF.
 - These changes were tested only on macOS.
 
 ## 0.4.0 — not yet released

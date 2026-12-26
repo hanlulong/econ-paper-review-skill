@@ -1397,7 +1397,7 @@ def caption_candidate_kind(text: str) -> str | None:
 EAST_ASIAN_CAPTION = re.compile(
     r"(?P<open>[<〈《\[【〔(])?\s*(?:[续續続]|附录?|附錄|付録?|부록?)?\s*"
     r"(?P<kind>[图圖図]表|[表图圖図]|도표|표|그림)\s*"
-    rf"(?:[IVXⅠ-Ⅻ]+[.-])?(?P<number>{EXHIBIT_NUMBER}|[IVX]+(?![A-Za-z])|[Ⅰ-Ⅻ])"
+    rf"(?:[IVXⅠ-Ⅻ]+[.-])?(?P<number>{EXHIBIT_NUMBER}|[Ⅰ-Ⅻ])"
     r"(?:\s*(?P<close>[>〉》\]】〕)]))?(?P<tail>.*)"
 )
 # What follows the number when a sentence starts with it. The exceptions are

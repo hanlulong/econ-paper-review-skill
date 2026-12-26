@@ -26,9 +26,10 @@ EXAMPLES = ASSETS / "examples"
 CONTRACTS = SKILL / "references" / "output-contracts.md"
 sys.path.insert(0, str(SCRIPTS))
 
-from east_asian import HANGUL, place_in_english  # noqa: E402
+from east_asian import HANGUL, one_width, place_in_english  # noqa: E402
 from generate_fix_plan import bucket  # noqa: E402
 from generate_reports import technical_verdict  # noqa: E402
+from query_source import absence_term_pattern  # noqa: E402
 from stat_recompute import recompute  # noqa: E402
 
 GENERATED = {
@@ -406,11 +407,18 @@ class OtherLanguageTests(unittest.TestCase):
         named = set(re.findall(r"^\|[^|]*\(`([a-z-]+)`\) \|", self.guide, re.MULTILINE))
         self.assertEqual({path.stem for path in (SKILL / "references" / "gates").glob("*.md")}, named)
 
-    def test_korean_names_have_their_spaces_so_that_a_search_finds_both_spellings(self) -> None:
-        self.assertIn("평행 추세 also finds 평행추세, but not the reverse", self.guide)
-        names = [row.split("|")[4] for row in self.guide.splitlines() if row.count("|") == 5]
-        # Two loanwords; any other word this long is two words written together.
-        self.assertEqual({"클러스터", "플라시보"}, set(re.findall(f"[{HANGUL}]{{4,}}", " ".join(names))))
+    def test_a_search_finds_every_name_in_the_method_table(self) -> None:
+        self.assertIn("A Korean name of four or more syllables is found with or without its space", self.guide)
+        rows = [row.split("|")[2:5] for row in self.guide.splitlines() if row.count("|") == 5][2:]
+        names = [name.strip() for row in rows for cell in row for name in cell.split(",")]
+        self.assertGreater(len(names), 80)
+        for name in names:
+            printed = {name}
+            if re.search(f"[{HANGUL}]", name):
+                printed.add(name.replace(" ", ""))
+            for text in printed:
+                with self.subTest(name=name, text=text):
+                    self.assertTrue(absence_term_pattern(name).search(one_width(text)))
 
     def test_the_unit_that_the_guide_asks_for_keeps_a_correct_sum(self) -> None:
         self.assertIn('in the largest unit among them: 3400万 beside 1.2亿 is `"0.3400"`', self.guide)

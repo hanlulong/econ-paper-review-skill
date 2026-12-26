@@ -397,8 +397,10 @@ rendering are separate capabilities.
 - PDF ingestion requires Poppler commands on `PATH`. Missing Poppler does not
   invalidate a completed skill, runtime, or Review Desk installation.
 - A compatible LuaLaTeX or Tectonic installation is used when it passes a health
-  compile. Otherwise Econ Review uses its maintained ReportLab renderer. Setup
-  never installs or alters TeX, Pandoc, Tesseract, or optional PDF backends.
+  compile. Otherwise Econ Review uses its maintained ReportLab renderer, as it
+  does when TeX lacks a package or font that the report needs; a note then says
+  what is missing. Setup never installs or alters TeX, Pandoc, Tesseract, or
+  optional PDF backends.
 
 On Windows, `review-desk.cmd` is bound to the managed Python interpreter. The
 launcher reuses a matching local server and reports port conflicts instead of

@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from east_asian import title_problem  # noqa: E402
 from safe_io import (  # noqa: E402
     atomic_write_bytes,
     canonical_portable_path,
@@ -30,6 +29,7 @@ from safe_io import (  # noqa: E402
 import generate_reports  # noqa: E402
 from east_asian import (  # noqa: E402
     has_east_asian, is_right_to_left, join_lines, may_break, missing_characters, printable_form,
+    title_problem,
 )
 from latex_pdf_renderer import (  # noqa: E402
     LatexInstallError,
