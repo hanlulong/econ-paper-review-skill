@@ -56,7 +56,7 @@ _INGESTION_MARKER = r"<!-- (?:PDF page [0-9]+|SRC-[0-9]+-PDF-B[0-9]+;[^\n]*?) --
 _LINE_NUMBER = r"(?<=\n)[0-9]{1,4}(?=[ \t]*(?:\r?\n|\Z))"
 _GAP = rf"[\s~]+(?:(?:{_INGESTION_MARKER}|{_LINE_NUMBER})[\s~]*)*"
 # A word divided at the end of a line, or carrying a soft hyphen.
-_DIVISION = rf"(?:\u00ad|[-\u2010\u00ad][ \t]*(?=\r?\n){_GAP})?"
+_DIVISION = rf"(?:\u00ad|[-\u2010\u00ad][ \t]*(?=\r?\n){_GAP}|(?=\x1f){_GAP})?"
 _EQUIVALENT_CHARACTERS = {
     "'": "['\u2018\u2019]", "\u2018": "['\u2018\u2019]", "\u2019": "['\u2018\u2019]",
     '"': '["\u201c\u201d]', "\u201c": '["\u201c\u201d]', "\u201d": '["\u201c\u201d]',
@@ -69,9 +69,8 @@ _KOREAN = re.compile(f"[{HANGUL}]")
 _KOREAN_DIVISION = rf"(?:[ \t]*(?=\r?\n){_GAP})?"
 # The end of a line inside a full-width number or word, as in "２０" and "１６年".
 _WIDE_LINE_END = re.compile(rf"(?<=[０-９Ａ-Ｚａ-ｚ])\n(?=(?:{_GAP})?[０-９Ａ-Ｚａ-ｚ])")
-# The same between two words, as in "Ｇｒａｎｇｅｒ" and "Ｃａｕｓａｌｉｔｙ".
-_WORD_GAP = rf"(?:\u00ad(?:{_GAP})?|{_GAP})"
-_WIDE_DIVISION = rf"(?:\u00ad(?:[ \t]*(?=\r?\n){_GAP})?)?"
+# ``searchable`` puts this white space in its place, so that no other text looks divided.
+_WIDE_DIVISION = rf"(?:(?=\x1f){_GAP})?"
 _LIGATURES = {"ffi": "\ufb03", "ffl": "\ufb04", "ff": "\ufb00", "fi": "\ufb01", "fl": "\ufb02"}
 
 ZERO_HIT_NOTE = (
@@ -105,6 +104,13 @@ def _word_pattern(word: str) -> str:
             parts.append(_DIVISION)
         elif pair.isalnum():
             parts.append(_WIDE_DIVISION)
+        number = re.match("[0-9]{2,}", word[index:])
+        if number:
+            # The end of one number and the start of the next are not a number.
+            divided = _WIDE_DIVISION.join(number[0])
+            parts.append(f"(?:{number[0]}|(?<![0-9]){divided}(?![0-9]))")
+            index += len(number[0])
+            continue
         ligature = next((key for key in _LIGATURES if word[index:].casefold().startswith(key)), None)
         if ligature:
             letters = word[index:index + len(ligature)]
@@ -129,15 +135,13 @@ def _word_pattern(word: str) -> str:
 def searchable(text: str) -> str:
     """Write a text in the form that the patterns search. Every character keeps its position.
 
-    A soft hyphen marks each place where a line can end inside a full-width number or word.
+    A mark replaces each line end that can stand inside a full-width number or word.
     """
     def mark(end: re.Match[str]) -> str:
         above = text[text.rfind("\n", 0, end.start()) + 1:end.start()].strip()
         below = re.match(rf"(?:{_GAP})?(.*)", text[end.end():end.end() + 400])[1].strip()
-        digits = re.search("[０-９]*$", above)[0] + re.match("[０-９]*", below)[0]
-        # Two rows of a column, or two years, are not one number.
-        divided = re.search("[０-９]$", above) and re.match("[０-９]", below)
-        return "\n" if divided and (digits == above + below or len(digits) > 4) else "\u00ad"
+        # Two rows of a column are two numbers.
+        return "\n" if re.fullmatch("[０-９]+", above) and re.fullmatch("[０-９]+", below) else "\x1f"
 
     return one_width(_WIDE_LINE_END.sub(mark, text))
 
@@ -153,7 +157,7 @@ def phrase_pattern(phrase: str, *, ignore_case: bool = True) -> re.Pattern[str]:
         sides = before[-1] + word[0]
         # "표 1", "구조 VAR" and a Korean compound may be written with or without the space.
         optional = _UNSPACED.search(sides) or _KOREAN.search(sides)
-        pattern += (f"(?:{_WORD_GAP})?" if optional else _WORD_GAP) + _word_pattern(word)
+        pattern += (f"(?:{_GAP})?" if optional else _GAP) + _word_pattern(word)
     return re.compile(pattern, re.IGNORECASE if ignore_case else 0)
 
 

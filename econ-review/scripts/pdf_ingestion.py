@@ -1140,6 +1140,10 @@ def read_by_column(
                 # A narrow one can stand between two widely spaced lines of the right column.
                 across = any(box[0] >= gutter - 5 and box[1] > y1 for box in boxes)
                 above = 1.2 * (y1 - y0)
+                if kind == "figure":
+                    # Beside a narrow figure, the text of the right column goes on.
+                    end = max((box[3] for box in prose if box[0] < gutter - 5 and box[3] <= y0), default=0.0)
+                    across = across and sum(box[0] >= gutter - 5 and end < box[1] < y0 for box in prose) < 3
             else:
                 across = x0 < margin + 5
             across = across and x1 < gutter and not any(
@@ -2272,10 +2276,25 @@ def region_from_caption(
     direction = "below" if below_score >= above_score else "above"
     areas = graphic_score(above_graphics), graphic_score(below_graphics)
     if kind == "figure" and min(areas) >= 0.8 * max(areas) > 0:
-        # Two plots of one size, with the caption between them. It stands closer to its own plot,
-        # and a note directly below the caption means that both stand below the plot.
+        # Two plots of one size, with the caption between them. A plot above the first caption of the page
+        # and none below the last one, or a note directly below this caption, means that captions stand
+        # below their plots. Otherwise the caption stands closer to its own plot.
+        column = [x0, y0, x1, y1]
+        captions = [column, *(
+            row["bbox"] for row in other_captions
+            if row["kind"] != "caption_table" and not side_by_side(row["bbox"], column)
+        )]
+        middles = [(box[1] + box[3]) / 2 for box in substantial if not side_by_side(box, column)]
+        before = any(middle < min(box[1] for box in captions) for middle in middles)
+        after = any(middle > max(box[3] for box in captions) for middle in middles)
+        noted = any(
+            -4 <= row["bbox"][1] - y1 < 12 and object_note(row) and not side_by_side(row["bbox"], column)
+            for row in rows if row["id"] not in own
+        )
         distances = y0 - max(box[3] for box in above_graphics), min(box[1] for box in below_graphics) - y1
-        if any(abs(row["bbox"][1] - y1) < 12 and object_note(row) for row in rows if row["id"] not in own):
+        if before != after:
+            direction = "above" if before else "below"
+        elif noted:
             direction = "above"
         elif 2 * max(min(distances), 0) < max(distances):
             direction = "above" if distances[0] < distances[1] else "below"

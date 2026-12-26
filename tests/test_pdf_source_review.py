@@ -443,6 +443,8 @@ class LocatorAgreementTests(unittest.TestCase):
             ("equation", "2", "Equations (3.1)-(3.4)", True), ("equation", "A.2", "Equations (A.1) to (A.3)", False),
             ("section", "第2章第2节", "第2章第2节至第4节", False), ("section", "第2章第3节", "第2章第2节至第4节", False),
             ("section", "第3章第4节", "第2章第2节至第4节", True), ("section", "第2章第5节", "第2章第2节至第4节", True),
+            ("section", "第2章第2节至第4节", "第3章第4节", True), ("section", "第2章第2节至第4节", "第2章第3节", False),
+            ("equation", "2", "Equations (1)–(3a)", False), ("equation", "3a", "Equations (1)–(3a)", False), ("equation", "4", "Equations (1)–(3a)", True),
             ("page", 6, "第5—6页", False), ("page", 7, "第5—6页", True), ("equation", "第(3)式", "第3节，式(4)", True),
             ("section", "第一节", "第十一节", True),
             ("section", "第二章第二节", "第三章第二节", True), ("section", "第二章", "第三章第二节", True), ("section", "제2장 제2절", "제3장 제2절", True),

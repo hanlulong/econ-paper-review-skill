@@ -375,6 +375,13 @@ def normalized_figure_identity(value: Any) -> str:
 _NAMED_EXHIBIT = re.compile(r"^((?:appendix\s+)?)(table|fig(?:ure)?)\.?\s+([^\s:;,()]*\d[^\s:;,()]*|[ivx]+\b)")
 
 
+# The numbers in "Table 1 and 2", but not the 2 in "Table 1, column 2".
+_EXHIBIT_LIST = re.compile(
+    r"(?:appendix\s+)?(?:table|fig(?:ure)?)s?\.?\s*("
+    r"(?:(?:and|or|to|through|vs|versus)\b\.?|[a-z]{0,2}[.-]?\d+(?:[.-]\d+)*[a-z]?(?![a-z0-9])|[\s,&/;+–~〜、和与與及と및-])+)"
+)
+
+
 def names_another_exhibit(key: Any, text: Any) -> bool:
     """Whether both name an exhibit first, but not the same one: "Table 1" and "Figure 1", or "Table 2, column 1".
 
@@ -390,8 +397,11 @@ def names_another_exhibit(key: Any, text: Any) -> bool:
     kind, number = wanted[2][:3], wanted[3].rstrip(".")
     if shown[2][:3] == kind and shown[3].rstrip(".") == number:
         return False
-    listed = rf"(?:\b(?:{'fig(?:ure)?' if kind == 'fig' else 'table'})s?\.?|\b(?:and|or|to|through|vs\.?|versus)|[,&/;+–~〜、和与與及と및-])\s*{re.escape(number)}(?![\w.]*\w)"
-    return (shown[2][:3] != kind and kind not in named[1]) or not re.search(listed, named[1])
+    name, own = ("fig(?:ure)?" if kind == "fig" else "table"), rf"{re.escape(number)}(?![a-z0-9]|\.\d)"
+    if re.search(rf"\b{name}s?\.?\s*{own}", named[1]):
+        return False
+    listed = _EXHIBIT_LIST.match(named[1])
+    return shown[2][:3] != kind or not listed or not re.search(rf"(?<![a-z0-9.]){own}", listed[1])
 
 
 def identity_key_matches(key: Any, text: Any) -> bool:
@@ -2788,6 +2798,7 @@ def _locator_numbers(field: str, text: str) -> set[str]:
         run = match.group(1)
         numbers.update(_plain_number(value) for value in re.findall(_LOCATOR_NUMBER, run))
         for first, last in re.findall(rf"({_LOCATOR_NUMBER})\)?\s*(?:[-–]|to)\s*\(?({_LOCATOR_NUMBER})", run):
+            first, last = (re.sub("[a-z]$", "", value) for value in (first, last))  # "(1)-(3a)"
             stem, low = re.fullmatch(r"(.*?)(\d*)", first).groups()
             high = last[len(stem):]  # "3.1" to "3.4" are four equations, and none of them is 2.
             if last.startswith(stem) and low and high.isdigit() and int(low) < int(high) <= int(low) + 200:
@@ -2864,7 +2875,9 @@ def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool
         )
     if all(re.search("[章장]", place) for place in (str(value), anchor_locator)):
         # "第二章第二节" and "第三章第二节" have only the number inside the chapter in common.
-        stated, anchor = (re.sub(r"(section \w+\.(\w+)), section \2\b", r"\1", text) for text in (stated, anchor))
+        stated, anchor = (
+            re.sub(r"(section \w+\.(\w+)(?:-\w+\.(\w+))?), section \2(?:-\3)?\b", r"\1", text) for text in (stated, anchor)
+        )
     if re.search(rf"[A-Za-z]{{3}}|[{EAST_ASIAN}]{{2}}", stated) and re.search(
         re.escape(stated.casefold()) + r"(?!\d)", anchor.casefold(),  # "Section 1" is not in "Section 11".
     ):

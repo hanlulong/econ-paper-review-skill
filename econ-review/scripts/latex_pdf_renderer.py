@@ -432,6 +432,8 @@ APOSTROPHE = re.compile(r"(?<=[^\W\d_]{2})'(?=[^\W\d_])|^'(?=s\b)|(?<=[^\W\d_]s)
 # A phrase in single quotation marks.  The mark after ``firms'`` opens nothing.
 SINGLE_QUOTED = re.compile(r"(?<![\w'])'(?=[^\W\d_])([^']*(?:(?<=\w)'(?=\w)[^']*)*)(?<=\S)'(?!\w)")
 AMOUNT = re.compile(r"\.?\d[^\\^_=]*")
+# "−1万元" is money, but "-1期" is one period before.
+SIGNED_AMOUNT = re.compile(r"[-+\u2212\uff0d]\.?\d[\d.,]*\s*[百千万萬亿億兆元圆圓円천만억조원][^\\^_=]*")
 # Old journal addresses contain ``<`` and ``>`` themselves (``14:5<563::AID-JAE>``).
 ANGLE_TARGET = re.compile(r"[ \t]*<([^<>\n]*|\S*?)>(?=(?:\s+\"[^\"]*\")?\s*\))")
 TARGET_END = re.compile(r"(?:\s+\"[^\"]*\")?\s*\)")
@@ -458,7 +460,7 @@ def _math_span(text: str, index: int) -> tuple[str, int] | None:
         # ``$20,000-$30,000`` and ``$.25-$.50`` are money, but ``$-$0.8`` and ``$<$0.05`` are math.
         return None
     if (
-        closer == "$" and has_east_asian(content) and AMOUNT.fullmatch(content.lstrip("-+\u2212\uff0d"))
+        closer == "$" and has_east_asian(content) and (AMOUNT.fullmatch(content) or SIGNED_AMOUNT.fullmatch(content))
         and re.match(rf"\\|{WORD_CHARACTER}|[-+\u2212\uff0d]\.?\d", text[after:])
     ):
         # Money and a formula, with no space between: ``$14万元，系数$\beta$``.

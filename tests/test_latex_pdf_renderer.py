@@ -299,6 +299,8 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         self.assertEqual(MODULE.render_inline("$-$0.8 and $<$0.05"), "$-$0.8 and $<$0.05")
         for text in ("净收入分别为$1万和$−1万。", "净收入为$−10万元至$−1万元", "Costs $.25–$.50."):
             self.assertEqual([(token.kind, token.text) for token in MODULE.inline_tokens(text)], [("text", text)])
+        period = [token.text for token in MODULE.inline_tokens("第$-1期$GDP增速为$g_t$。") if token.kind == "math"]
+        self.assertEqual(period, ["-1期", "g_t"])
 
     def test_links_keep_their_address_and_other_brackets_stay_text(self) -> None:
         doi = "https://doi.org/10.1016/S0304-3932(02)00116-7"

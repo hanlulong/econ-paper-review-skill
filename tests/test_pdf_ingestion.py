@@ -962,6 +962,14 @@ class ColumnOrderTests(unittest.TestCase):
         self.assertEqual(order[2], [*columns, "Figure", *columns])
         self.assertEqual(order[4], self.as_poppler_reads(pages)[4])
 
+    def test_a_narrow_figure_does_not_divide_a_page(self) -> None:
+        # The right column goes on beside the figure, with one blank line opposite its caption.
+        page = [(60, 388, "Figure 1: Wages in all zones", 9.5), *self.column(60, "left", 366, 13)]
+        page += [line for line in self.column(316, "right", 740, 30) if line[1] != 388]
+        order, records = self.read([self.two_columns(), self.two_columns(), page])
+        self.assertEqual(order[2], ["Figure", *self.LEFT[:13], *(name for name in self.RIGHT if name != "right16")])
+        self.assertEqual(records[2]["layout_warnings"], [])
+
     def test_a_short_note_ends_a_wide_table(self) -> None:
         cells = [(x, 730 - 14 * row, f"{name}{row}") for row in range(6) for x, name in ((80, "row"), (250, "a"), (400, "b"))]
         for note in ("* p < .1, ** p < .05, *** p < .01", "Source: Census of firms."):
@@ -1201,6 +1209,21 @@ class PdfObjectRegionTests(unittest.TestCase):
         self.assertEqual((first[1], first[3]), (86, 422))  # The plot, both captions, and the note.
         self.assertEqual(second[3], 750)
         self.assertGreaterEqual(second[1], 404)  # Not the first plot, nor its captions.
+        # The captions stand as close to the other plot, which has a caption of its own.
+        for shift in (6, 4):
+            rows = [row(name, kind, top, text) for name, kind, top, text in (
+                ("ja-1", "caption_figure", 384 + shift, "図1 賃金の推移"), ("en-1", "caption_figure", 404 + shift, "Figure 1 Wages over time"),
+                ("ja-2", "caption_figure", 724 + shift, "図2 雇用の推移"), ("en-2", "caption_figure", 744 + shift, "Figure 2 Employment"),
+            )]
+            for below, above in MODULE.translated_captions(rows):
+                below["kind"], below["translates"] = "paragraph", above["id"]
+            self.assertEqual(MODULE.region_from_caption(rows[0], "figure", rows, graphics)[1], 86)
+
+    def test_a_note_in_the_other_column_does_not_move_a_figure(self) -> None:
+        caption = self.block("caption", "caption_figure", [60, 407, 270, 419], "Figure 2: Wages")
+        note = self.block("note", "paragraph", [316, 409, 540, 421], "Note: Robust standard errors.")
+        graphics = [{"kind": "image", "bbox": [60, top, 280, top + 290]} for top in (90, 430)]
+        self.assertGreater(MODULE.region_from_caption(caption, "figure", [caption, note], graphics)[1], 400)
 
     def test_adjacent_captioned_tables_expand_to_cells_without_overlapping(self) -> None:
         first = self.block("caption-1", "caption_table", [180, 90, 430, 104], "Table 1: First")
