@@ -988,6 +988,10 @@ class OtherScriptTests(unittest.TestCase):
     def test_odd_characters_of_a_pdf_text_layer_become_ordinary_ones(self) -> None:
         self.assertEqual(MODULE._clean_text("𝛽 𝑌 𝟙 ⼯資"), "β Y 𝟙 工資")
 
+    def test_a_heading_prints_the_same_in_the_contents(self) -> None:
+        reader = self.build("## Is the R&D and p<0.05 argument convincing?\n\nText.\n", "Trade and Growth")
+        self.assertIn("Is the R&D and p<0.05 argument convincing?", reader.pages[1].extract_text())
+
     def test_lines_break_where_the_script_allows(self) -> None:
         text = (
             "本文发现，数字金融指数每提高一个标准差，**企业专利申请**增加12.5%（见表2）。The paper cites “数字金融”——"

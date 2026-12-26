@@ -346,7 +346,7 @@ class ReviewDocTemplate(BaseDocTemplate):
         self.canv.bookmarkPage(key)
         self.canv.addOutlineEntry(text, key, level=max(0, min(int(level), 3)), closed=False)
         if getattr(flowable, "_include_in_toc", False):
-            self.notify("TOCEntry", (int(level), text, self.page, key))
+            self.notify("TOCEntry", (int(level), html.escape(text), self.page, key))
 
 
 def _safe_font_file(path: Path) -> Path | None:
