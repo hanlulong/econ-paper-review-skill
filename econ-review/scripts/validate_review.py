@@ -2401,7 +2401,8 @@ def near_duplicate_sentence_pair(value: str) -> tuple[int, int] | None:
 
 
 def normalize_quote(value: str) -> str:
-    value = running_text(drop_pdf_markers(value))  # Before NFKC, which turns "，" into ",".
+    # The line ends go first, because NFKC turns "，" into ",".
+    value = running_text(unicodedata.normalize("NFC", drop_pdf_markers(value)))
     value = unicodedata.normalize("NFKC", value).translate(_QUOTE_FOLD)
     return " ".join(value.lower().split())
 
@@ -2409,8 +2410,7 @@ def normalize_quote(value: str) -> str:
 def normalize_source_transcription(value: str) -> str:
     """Normalize source prose without compatibility-folding mathematical glyphs."""
 
-    value = running_text(drop_pdf_markers(value))
-    return " ".join(unicodedata.normalize("NFC", value).translate(_QUOTE_FOLD).split())
+    return running_text(unicodedata.normalize("NFC", drop_pdf_markers(value))).translate(_QUOTE_FOLD)
 
 
 def same_transcription(content: str, canonical: str) -> bool:

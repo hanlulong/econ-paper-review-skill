@@ -1836,7 +1836,8 @@ def _normalized(value: str, mode: str) -> str:
         return unicodedata.normalize("NFC", value)
     if mode == "unicode_nfkc_whitespace":
         # The line ends go first, because NFKC turns "，" into ",".
-        return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", running_text(value))).strip()
+        value = running_text(unicodedata.normalize("NFC", value))
+        return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", value)).strip()
     return value
 
 

@@ -38,6 +38,7 @@ class TrustSpineTests(unittest.TestCase):
         self.assertEqual(TRUST._normalized(captured, mode), TRUST._normalized(reading, mode))
         self.assertNotEqual(TRUST._normalized(captured, mode), TRUST._normalized(reading.replace("促进", "抑制"), mode))
         self.assertEqual(TRUST._normalized("the ﬁrst\nresult", mode), "the first result")
+        self.assertEqual(TRUST._normalized("a \u2329x\u232a b", mode), TRUST._normalized("a \u3008x\u3009 b", mode))
 
     def test_the_page_of_an_anchor_may_be_named_in_chinese(self) -> None:
         for locator, page in (("第12页，第三节", 12), ("7쪽", 7), ("第３ページ", 3), ("PDF p. 5, 第三节", 5), ("第三节", None)):

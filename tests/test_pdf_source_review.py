@@ -351,6 +351,12 @@ class EastAsianSourceTextTests(unittest.TestCase):
         self.assertEqual(validate_review.normalize_quote(passage), validate_review.normalize_quote(reading))
         self.assertTrue(validate_review.same_transcription(reading, passage))
 
+    def test_two_codes_of_one_angle_bracket_are_equal(self) -> None:
+        # Some English PDFs store "〈x, y〉" with U+2329, which Unicode replaces by U+3008.
+        stored, typed = "the norm \u2329x, y\u232a is", "the norm \u3008x, y\u3009 is"
+        self.assertEqual(validate_review.normalize_quote(stored), validate_review.normalize_quote(typed))
+        self.assertTrue(validate_review.same_transcription(typed, stored))
+
     def test_a_term_is_found_across_a_line_end(self) -> None:
         for term, passage, expected in (
             ("企业专利数量", self.CHINESE, True), ("聚类", self.CHINESE, True), ("平行趋势", self.CHINESE, False),
