@@ -11,9 +11,9 @@ sys.path.insert(0, str(REPO_ROOT / "econ-review" / "scripts"))
 
 import east_asian  # noqa: E402
 from east_asian import (  # noqa: E402
-    columns, join_lines, join_sentences, main_script, may_break, missing_characters, mostly_east_asian, one_line,
-    one_width, place_in_english, printable_form, rare, running_text, script_of, title_problem, whole_phrase,
-    with_full_stop, word_count,
+    columns, east_asian_letters, is_unspaced, join_lines, join_sentences, main_script, may_break,
+    missing_characters, mostly_east_asian, mostly_right_to_left, one_line, one_width, place_in_english,
+    printable_form, rare, running_text, script_of, title_problem, whole_phrase, with_full_stop, word_count,
 )
 
 
@@ -23,7 +23,7 @@ class CharacterClassTests(unittest.TestCase):
             re.compile(f"[{ranges}]")
             for ranges in (east_asian.HAN, east_asian.KANA, east_asian.HANGUL, east_asian.WIDE_MARKS)
         ]
-        blocks = [(0x2E80, 0x4DBF), (0x4E00, 0x9FFF), (0xAC00, 0xD7A3), (0xF900, 0xFAFF), (0xFE30, 0xFE4F), (0xFF01, 0xFFEE)]
+        blocks = [(0x2E80, 0x4DBF), (0x4E00, 0x9FFF), (0xAC00, 0xD7A3), (0xF900, 0xFAFF), (0xFE10, 0xFE1F), (0xFE30, 0xFE4F), (0xFF01, 0xFFEE)]
         for first, last in blocks:
             for code in range(first, last + 1):
                 if unicodedata.name(chr(code), ""):
@@ -33,6 +33,16 @@ class CharacterClassTests(unittest.TestCase):
     def test_no_character_of_another_script_is_in_a_class(self) -> None:
         for character in "aé’“”—…αЖ٣אक①☆≥":
             self.assertFalse(east_asian.has_east_asian(character), character)
+
+    def test_unspaced_characters_are_chinese_and_japanese_with_their_marks(self) -> None:
+        self.assertTrue(all(map(is_unspaced, "数ー，（︒")))
+        self.assertFalse(any(map(is_unspaced, "한aβ—")))
+
+    def test_a_few_words_from_right_to_left_do_not_make_a_text(self) -> None:
+        self.assertTrue(mostly_right_to_left("تدرس هذه الورقة GDP 2020"))
+        self.assertTrue(mostly_right_to_left("שכר המינימום"))
+        for text in ("The word الأجور means wages.", "数据", "", "12.5"):
+            self.assertFalse(mostly_right_to_left(text), text)
 
 
 class OtherTextIsUnchangedTests(unittest.TestCase):
@@ -97,12 +107,15 @@ class PassageTests(unittest.TestCase):
         self.assertEqual(join_lines("系数 — 0.5"), "系数 — 0.5")
 
     def test_width_changes_no_position(self) -> None:
-        text = "表１，（３）列　⼯业"
-        self.assertEqual(one_width(text), "表1,(3)列 工业")
+        text = "表１，（３）列　⼯业︑产业︒"
+        self.assertEqual(one_width(text), "表1,(3)列 工业、产业。")
         self.assertEqual(len(one_width(text)), len(text))
 
 
 class CountingTests(unittest.TestCase):
+    def test_letters_without_signs_and_other_scripts(self) -> None:
+        self.assertEqual(east_asian_letters("数字金融，データ 한국 DID（1）"), 9)
+
     def test_two_unspaced_characters_are_a_word(self) -> None:
         self.assertEqual(word_count("数字金融与企业创新"), 5)
         self.assertEqual(word_count("使用DID模型"), 3)
@@ -138,6 +151,8 @@ class PlaceTests(unittest.TestCase):
             "p. 4, 第3节": "p. 4, section 3", "付録": "appendix", "附录二": "appendix 2", "附录一般说明": "appendix 一般说明",
             "<부표 1>": "appendix table 1", "〈표 Ⅳ-1〉": "table IV-1", "그림 Ⅱ": "figure II", "제Ⅲ장": "section III",
             "Ⅲ. 실증분석": "section III, 실증분석", "(4)式": "equation (4)",
+            "參、實證結果": "section 3, 實證結果", "第伍章": "section 5", "圖參照": "圖參照",
+            "要約": "abstract", "補論1": "appendix 1",
         }.items():
             self.assertEqual(place_in_english(written), english)
 

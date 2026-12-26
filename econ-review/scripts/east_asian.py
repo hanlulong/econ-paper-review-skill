@@ -27,7 +27,7 @@ HANGUL = "\u1100-\u11ff\u3131-\u318e\ua960-\ua97f\uac00-\ud7ff\uffa0-\uffdc"
 # Punctuation, signs, and full-width forms, each as wide as a Chinese character.
 WIDE_MARKS = (
     "\u2ff0-\u3004\u3008-\u3020\u302a-\u3037\u303c-\u3040\u3097-\u309c\u30a0\u30fb\u3100-\u3130\u318f-\u31ef"
-    "\u3200-\u33ff\ufe30-\ufe4f\uff01-\uff65\uffe0-\uffee"
+    "\u3200-\u33ff\ufe10-\ufe1f\ufe30-\ufe4f\uff01-\uff65\uffe0-\uffee"
 )
 UNSPACED_LETTERS = HAN + KANA
 UNSPACED = UNSPACED_LETTERS + WIDE_MARKS
@@ -42,6 +42,7 @@ UNSPACED_SENTENCE_END = "[。！？｡][”’」』）]*"
 _EAST_ASIAN = re.compile(f"[{EAST_ASIAN}]")
 _EAST_ASIAN_LETTER = re.compile(f"[{UNSPACED_LETTERS}{HANGUL}]")
 _UNSPACED_LETTER = re.compile(f"[{UNSPACED_LETTERS}]")
+_UNSPACED = re.compile(f"[{UNSPACED}]")
 _HAN = re.compile(f"[{HAN}]")
 _KANA = re.compile(f"[{KANA}]")
 _HANGUL = re.compile(f"[{HANGUL}]")
@@ -65,12 +66,12 @@ def _made_by_layout(gap: str) -> re.Pattern[str]:
 _SPACE_FROM_LAYOUT = _made_by_layout(" ")
 _LINE_END_FROM_LAYOUT = _made_by_layout(_LINE_END)
 
-# Characters that a reader cannot tell apart, such as the radicals and the
-# compatibility forms in the text layer of some PDFs. Each becomes one other
-# character, so a position in the text still holds.
+# Characters that a reader cannot tell apart, such as the radicals, the vertical
+# punctuation and the compatibility forms in the text layer of some PDFs. Each
+# becomes one other character, so a position in the text still holds.
 SAME_GLYPH = {
     code: folded
-    for first, last in ((0x2E80, 0x2FDF), (0xF900, 0xFAFF), (0x2F800, 0x2FA1F))
+    for first, last in ((0x2E80, 0x2FDF), (0xF900, 0xFAFF), (0xFE10, 0xFE19), (0x2F800, 0x2FA1F))
     for code in range(first, last + 1)
     if len(folded := unicodedata.normalize("NFKC", chr(code))) == 1 and folded != chr(code)
 }
@@ -104,6 +105,11 @@ def is_right_to_left(character: str) -> bool:
     return _RIGHT_TO_LEFT.match(character) is not None
 
 
+def is_unspaced(character: str) -> bool:
+    """Whether a character is a Chinese character, kana, or a full-width sign."""
+    return _UNSPACED.match(character) is not None
+
+
 def mostly_unspaced(value: str) -> bool:
     """Whether *value* reads as Chinese or Japanese, not as other text with a few names in it."""
     unspaced = len(_UNSPACED_LETTER.findall(value))
@@ -116,6 +122,11 @@ def mostly_east_asian(value: str) -> bool:
     One such letter says as much as two or more Latin letters.
     """
     return 2 * len(_EAST_ASIAN_LETTER.findall(value)) > len(_LATIN_LETTER.findall(value))
+
+
+def mostly_right_to_left(value: str) -> bool:
+    """Whether more than half of the letters are Arabic, Hebrew, or another script read from right to left."""
+    return 2 * len(_RIGHT_TO_LEFT.findall(value)) > sum(map(str.isalpha, value))
 
 
 # --- Comparing and searching -------------------------------------------------
@@ -165,6 +176,11 @@ def one_line(value: str) -> str:
 # --- Counting ----------------------------------------------------------------
 
 
+def east_asian_letters(value: str) -> int:
+    """Count the Chinese characters, kana, and Hangul."""
+    return len(_EAST_ASIAN_LETTER.findall(value))
+
+
 def word_count(value: str) -> int:
     """Count words. Two Chinese characters or kana count as one word."""
     unspaced = len(_UNSPACED_LETTER.findall(value))
@@ -181,7 +197,7 @@ def columns(value: str) -> int:
 
 def title_problem(title: str) -> bool:
     """Say whether *title* is too short, too long, or too mathematical for the title of a paper."""
-    wide = len(_EAST_ASIAN_LETTER.findall(title))
+    wide = east_asian_letters(title)
     letters = len(re.findall(r"[^\W\d_]", title)) + wide
     words = len(re.findall(r"[^\W\d_][^\s]*", title))
     if wide:
@@ -222,16 +238,19 @@ def join_sentences(parts: Iterable[str]) -> str:
 # --- Places in a paper -------------------------------------------------------
 
 _NUMERALS = {name: value for value, name in enumerate("零一二三四五六七八九")} | {"〇": 0, "两": 2}
-_NUMBER_WORD = r"[〇零一二三四五六七八九十]{1,3}"
+NUMBER_WORD = r"[〇零一二三四五六七八九十]{1,3}"
+# Papers from Taiwan number their sections with these: "參、實證結果".
+_FORMAL_NUMERALS = str.maketrans("壹貳贰參叁肆伍陸陆柒捌玖拾", "一二二三三四五六六七八九十")
+FORMAL_NUMBER_WORD = f"[{''.join(map(chr, _FORMAL_NUMERALS))}]{{1,3}}"
 # "Ⅳ" is one character, and common in Korean and Japanese papers.
 _ROMAN_NUMERALS = {code: unicodedata.normalize("NFKC", chr(code)) for code in range(0x2160, 0x2180)}
-_PLACE_NUMBER = rf"(?:[A-Za-z]?\.?\d+(?:\.\d+)*[a-z]?|[IVX]+(?![A-Za-z])|{_NUMBER_WORD})"
+_PLACE_NUMBER = rf"(?:[A-Za-z]?\.?\d+(?:\.\d+)*[a-z]?|[IVX]+(?![A-Za-z])|{NUMBER_WORD})"
 # "3至5" and "3、4". Not a comma: "p. 1, 第3节" is a page and a section.
 _PLACE_NUMBERS = (
     rf"{_PLACE_NUMBER}(?:\s*(?:[-–—~〜、と和与及및]|(?:至|到|から)第?)\s*{_PLACE_NUMBER})*"
 )
-_EXHIBIT_NUMBER = rf"(?:[A-Za-z]{{0,4}}[.-]?\d+(?:[.-]\d+)*[a-z]?|[IVX]+(?![A-Za-z])|{_NUMBER_WORD})"
-_EXHIBIT = rf"(?:[表图圖図]|표|그림)\s*{_EXHIBIT_NUMBER}"
+EXHIBIT_NUMBER = rf"(?:[A-Za-z]{{0,4}}[.-]?\d+(?:[.-]\d+)*[a-z]?|[IVX]+(?![A-Za-z])|{NUMBER_WORD})"
+_EXHIBIT = rf"(?:[表图圖図]|표|그림)\s*{EXHIBIT_NUMBER}"
 # What a reader writes for a place in the paper, and the English that the rest
 # of the program compares. A chapter and its section are one number, "3.2".
 _PLACES = [(re.compile(pattern), english) for pattern, english in (
@@ -241,16 +260,16 @@ _PLACES = [(re.compile(pattern), english) for pattern, english in (
     (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:段落|段(?![階阶])|문단|단락)", r" paragraph \1, "),
     (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:章|[节節]|장|절)", r" section \1, "),
     (rf"第\s*({_PLACE_NUMBERS})\s*部分", r" section \1, "),
-    (rf"^\s*({_NUMBER_WORD}(?=、)|[IVX]+(?=\.))[、.]", r" section \1, "),
+    (rf"^\s*({NUMBER_WORD}(?=、)|[IVX]+(?=\.))[、.]", r" section \1, "),
     (rf"[<〈《\[【]?\s*(?:[附付][录錄録]?|부록?)\s*(?={_EXHIBIT})", " appendix "),
-    (rf"[<〈《\[【]?\s*(?<![代列发発])(?:表|표)\s*({_EXHIBIT_NUMBER})\s*[>〉》\]】]?", r" table \1 "),
-    (rf"[<〈《\[【]?\s*(?:[图圖図]|그림)\s*({_EXHIBIT_NUMBER})\s*[>〉》\]】]?", r" figure \1 "),
-    (rf"第\s*({_EXHIBIT_NUMBER})\s*表", r" table \1 "),
-    (rf"第\s*({_EXHIBIT_NUMBER})\s*[图圖図]", r" figure \1 "),
+    (rf"[<〈《\[【]?\s*(?<![代列发発])(?:表|표)\s*({EXHIBIT_NUMBER})\s*[>〉》\]】]?", r" table \1 "),
+    (rf"[<〈《\[【]?\s*(?:[图圖図]|그림)\s*({EXHIBIT_NUMBER})\s*[>〉》\]】]?", r" figure \1 "),
+    (rf"第\s*({EXHIBIT_NUMBER})\s*表", r" table \1 "),
+    (rf"第\s*({EXHIBIT_NUMBER})\s*[图圖図]", r" figure \1 "),
     (rf"(?:公式|方程式?|等式|[数數]式|방정식|수식|(?<![{EAST_ASIAN}])[式식])\s*(\(?{_PLACE_NUMBER}\)?)", r" equation \1, "),
     (rf"(\({_PLACE_NUMBER}\))\s*[式식]", r" equation \1, "),
-    (rf"(?:[附付][录錄録]|부록)(?:\s*({_NUMBER_WORD})(?!\w))?", r" appendix \1 "),
-    (r"摘要|要旨|요약|초록", " abstract "),
+    (rf"(?:[附付][录錄録]|補論|부록)(?:\s*({NUMBER_WORD})(?!\w))?", r" appendix \1 "),
+    (r"摘要|要旨|要約|요약|초록", " abstract "),
     (r"引言|[导導]论|導論|[绪緒]论|緒論|序論|はじめに|서론", " introduction "),
     (r"[结結]论|結論|[结結][语語]|おわりに|むすび|결론", " conclusion "),
 )]
@@ -271,11 +290,14 @@ def place_in_english(value: str) -> str:
     """
     if not has_east_asian(value):
         return value
-    value = one_width(value).translate(_ROMAN_NUMERALS)
+    value = re.sub(
+        rf"{FORMAL_NUMBER_WORD}(?=、|\s*[章节節])", lambda match: match[0].translate(_FORMAL_NUMERALS),
+        one_width(value).translate(_ROMAN_NUMERALS),
+    )
     for pattern, english in _PLACES:
         def write(match: re.Match[str], english: str = english) -> str:
             place = re.sub(r"[~〜]|(?:至|到|から)第?", "-", match.expand(english))
-            return re.sub(_NUMBER_WORD, _arabic_numeral, re.sub(r"[、と和与及및]", ",", place))
+            return re.sub(NUMBER_WORD, _arabic_numeral, re.sub(r"[、と和与及및]", ",", place))
 
         value = pattern.sub(write, value)
     return re.sub(r"\s*,[\s,]*", ", ", " ".join(value.split())).strip(" ,")

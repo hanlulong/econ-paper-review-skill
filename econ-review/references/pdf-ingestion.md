@@ -48,9 +48,16 @@ ingesting again:
 
 Local OCR defaults to Tesseract's `eng` language data. For another installed
 language or a multilingual manuscript, pass a safe plus-separated list such as
-`--ocr-language eng+fra`, or `chi_sim+eng` for a scan in Chinese; the exact value
-becomes part of the pipeline fingerprint. This option changes prose OCR only and
-never promotes mathematical or exhibit transcription.
+`--ocr-language eng+fra`; the exact value becomes part of the pipeline
+fingerprint. This option changes prose OCR only and never promotes mathematical
+or exhibit transcription. The doctor lists the installed languages. A requested
+language that is not installed stops the ingestion with advice on how to get it.
+
+A Chinese, Japanese, or Korean paper needs no OCR when its PDF has a sound text
+layer. For a scan, use `chi_sim+eng` (simplified Chinese), `chi_tra+eng`
+(traditional Chinese), `jpn+eng`, or `kor+eng`. A manuscript that is mostly in
+Arabic, Hebrew, or another script written from right to left is not supported,
+and the ingestion stops.
 
 This writes `review/supporting/evidence/pdf-ingestion/SRC-01/` atomically. Each PDF source receives a separate default directory and source-qualified block, object, and anchor IDs. Use `--role appendix` or `--role supplement` for additional sources; the default role is `manuscript`. Rerunning is idempotent only when the source hash, review/source identity, role, extraction configuration, requested proposal state, complete toolchain fingerprint, and object-detector source contract match. Thus a classifier implementation change cannot silently reuse stale candidate crops. A changed or invalid existing package requires `--force`. Ingestion packages of v0.1 to v0.3 remain independently verifiable under their recorded fingerprint rules. Validate a package with:
 
@@ -180,6 +187,18 @@ brackets and braces (U+F8E5 to U+F8FE) are drawn correctly and are not counted.
 Symbols that Poppler drops from the text layer count toward that fifth, but a few
 of them do not start OCR; they are recorded in `unreadable_glyphs`. All of these
 require render verification even when OCR appears cleaner.
+
+Three page warnings are typical of Chinese, Japanese, and Korean PDFs:
+
+- The fonts do not say which characters they print. The text layer is nonsense,
+  so it is not used, and the page is read by OCR or marked as `bounded`.
+- The page is printed in a script that the OCR language cannot read. The OCR text
+  is not used. Run the ingestion again with the language that the warning names.
+- Characters are missing because Poppler has no data for a font. This is common
+  with Japanese LaTeX papers, even when the font is embedded. The characters are
+  absent from the page render too, so neither OCR nor a look at the render finds
+  them. Install `poppler-data` and run the ingestion again. If most pages are
+  affected, the ingestion stops.
 
 Margin line numbers, as in a manuscript under submission, are left out of
 `manuscript.md` so that sentences read through. Each page record lists them in

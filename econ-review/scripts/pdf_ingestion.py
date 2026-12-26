@@ -71,6 +71,20 @@ from pdf_reconciliation import (  # noqa: E402
     load_proposal_page_index,
     packet_errors,
 )
+from east_asian import (  # noqa: E402
+    EXHIBIT_NUMBER,
+    FORMAL_NUMBER_WORD,
+    HAN,
+    NUMBER_WORD,
+    columns,
+    east_asian_letters,
+    is_unspaced,
+    is_unspaced_letter,
+    join_lines,
+    mostly_right_to_left,
+    one_width,
+    place_in_english,
+)
 from safe_io import canonical_portable_path, strict_json_load  # noqa: E402
 
 SKILL_ROOT = SCRIPT_DIR.parent
@@ -266,6 +280,11 @@ def doctor_command_rows() -> list[tuple[str, str, bool]]:
         ]
 
 
+def installed_ocr_languages() -> list[str]:
+    listed = run(["tesseract", "--list-langs"], text=True)
+    return [line.strip() for line in (listed.stdout + listed.stderr).splitlines() if re.fullmatch(r"\s*[\w/-]+\s*", line)]
+
+
 def doctor() -> int:
     command_rows = doctor_command_rows()
     required_failure = False
@@ -274,6 +293,11 @@ def doctor() -> int:
         print(f"{name}: {version} ({state})")
         if required and version == "unavailable":
             required_failure = True
+    if command_path("tesseract"):
+        try:
+            print(f"OCR languages: {', '.join(installed_ocr_languages())} (choose with --ocr-language)")
+        except IngestionError as exc:
+            print(f"OCR languages: unknown ({exc})")
 
     try:
         core_checks = check_manifest(CORE_REQUIREMENTS)
@@ -566,6 +590,29 @@ def sanitize_poppler_xhtml(raw: bytes) -> tuple[str, dict[str, Any]]:
     }
 
 
+def joined_pieces(words: list[dict[str, Any]]) -> list[str]:
+    """The words of a line, with the pieces of a stretched Chinese or Japanese line put together.
+
+    Poppler splits such a line where its characters stand a little apart. A
+    wider gap separates the cells of a table or two names, and stays.
+    """
+    pieces: list[str] = []
+    end: float | None = None
+    for word in words:
+        text, bbox = word["text"], word["bbox"]
+        if not text:
+            continue
+        if (
+            pieces and bbox and end is not None and is_unspaced(pieces[-1][-1]) and is_unspaced(text[0])
+            and bbox[0] - end < 0.5 * (bbox[3] - bbox[1])
+        ):
+            pieces[-1] += text
+        else:
+            pieces.append(text)
+        end = bbox[2] if bbox else None
+    return pieces
+
+
 def normalize_line(words: list[str]) -> str:
     text = " ".join(word for word in words if word)
     text = re.sub(r"\s+([,.;:!?%)\]])", r"\1", text)
@@ -824,7 +871,10 @@ def margin_line_numbers(layout: list[list[dict[str, Any]]]) -> list[list[dict[st
         extents = []
         for line in lines:
             words = [word for word in line if not re.fullmatch(r"\d{1,5}", word["text"].strip())]
-            if sum(1 for word in words if re.search(r"[A-Za-z]{2,}", word["text"])) >= 4:
+            if (
+                sum(1 for word in words if re.search(r"[A-Za-z]{2,}", word["text"])) >= 4
+                or sum(east_asian_letters(word["text"]) for word in words) >= 10
+            ):
                 extents.append((
                     words[0]["bbox"][0], words[-1]["bbox"][2],
                     min(word["bbox"][1] for word in words), max(word["bbox"][3] for word in words),
@@ -896,6 +946,56 @@ def margin_line_numbers(layout: list[list[dict[str, Any]]]) -> list[list[dict[st
     return found
 
 
+# "2", "2.1", "II.", "(一)", "第1章" or "表 1", printed apart from the title that follows.
+DETACHED_LABEL = re.compile(
+    rf"(?:[1-9]\d?(?:\.\d{{1,2}})*|[IVX]{{1,4}}|[Ⅰ-Ⅻ]|{NUMBER_WORD}|{FORMAL_NUMBER_WORD}|\({NUMBER_WORD}\)"
+    r"|[第제]\s*\d+\s*[章节節장절])[.、]?"
+    rf"|[<\[]?\s*(?:[表图圖図]|표|그림)\s*{EXHIBIT_NUMBER}\s*[>\]]?[.:]?"
+)
+
+
+def join_labels(blocks: list[dict[str, Any]], skip: set[int]) -> list[dict[str, Any]]:
+    """Put the number of a heading or caption back before its Chinese, Japanese, or Korean title.
+
+    Poppler returns the two as separate blocks when the gap between them is
+    wide. The first cells of a table row, which has more cells, are left alone.
+    """
+    def text(block: dict[str, Any]) -> str:
+        return one_width("".join(
+            normalize_line(joined_pieces([word for word in line if id(word) not in skip])) for line in block["lines"]
+        ))
+
+    def right_of(label: dict[str, Any]) -> list[dict[str, Any]]:
+        x1, y0, y1 = label["bbox"][2], label["bbox"][1], label["bbox"][3]
+        row = [
+            block for block in blocks if block["bbox"][0] >= x1
+            and min(y1, block["bbox"][3]) - max(y0, block["bbox"][1]) >= 0.5 * (y1 - y0)
+        ]
+        return sorted(row, key=lambda block: block["bbox"][0])
+
+    titles: dict[int, dict[str, Any]] = {}
+    for label in blocks:
+        if len(label["lines"]) != 1 or not DETACHED_LABEL.fullmatch(text(label)):
+            continue
+        title, *others = right_of(label) or [label]
+        words, (_, y0, x1, y1) = text(title), label["bbox"]
+        if (
+            east_asian_letters(words) >= 2 and columns(words) <= 80 and "。" not in words and len(title["lines"]) <= 2
+            and abs(title["bbox"][1] - y0) < y1 - y0 and title["bbox"][0] - x1 <= 3 * (y1 - y0)
+            and all(columns(text(other)) >= 20 for other in others)
+        ):
+            titles[id(label)] = title
+    taken = {id(title) for title in titles.values()}
+    return [
+        block if id(block) not in titles else {
+            "bbox": [*map(min, block["bbox"][:2], titles[id(block)]["bbox"][:2]),
+                     *map(max, block["bbox"][2:], titles[id(block)]["bbox"][2:])],
+            "lines": [[*block["lines"][0], *titles[id(block)]["lines"][0]], *titles[id(block)]["lines"][1:]],
+        }
+        for block in blocks if id(block) not in taken
+    ]
+
+
 def marked_line(words: list[dict[str, Any]]) -> str:
     """The line as printed, with a visible box where a glyph is unreadable."""
     return normalize_line([
@@ -959,14 +1059,14 @@ def parse_bbox_layout(
                 {"number": int(word["text"]), "y0": word["bbox"][1], "y1": word["bbox"][3]} for word in numbers
             ],
         })
-        for element in layout[page_number - 1]:
+        for element in join_labels(layout[page_number - 1], number_ids):
             lines: list[str] = []
             kept: list[dict[str, Any]] = []
             damaged_rows: list[dict[str, Any]] = []
             for line in element["lines"]:
                 words = [word for word in line if id(word) not in number_ids]
                 kept.extend(words)
-                value = normalize_line([word["text"] for word in words])
+                value = normalize_line(joined_pieces(words))
                 if value:
                     lines.append(value)
                 found = [
@@ -1110,7 +1210,7 @@ def caption_candidate_kind(text: str) -> str | None:
         re.IGNORECASE | re.VERBOSE,
     )
     if not match:
-        return None
+        return east_asian_caption_kind(first)
     tail = match.group("tail") or ""
     if tail and tail[0].isspace():
         payload = tail.strip()
@@ -1123,6 +1223,57 @@ def caption_candidate_kind(text: str) -> str | None:
     ):
         return None
     return "caption_table" if match.group("kind").casefold().startswith("tab") else "caption_figure"
+
+
+# These patterns read lines whose full-width digits and signs are ordinary ones.
+EAST_ASIAN_CAPTION = re.compile(
+    r"(?P<open>[<〈《\[【〔(])?\s*(?:[续續続]|附录?|附錄|付録?|부록?)?\s*"
+    r"(?P<kind>[图圖図]表|[表图圖図]|도표|표|그림)\s*"
+    rf"(?:[IVXⅠ-Ⅻ]+[.-])?(?P<number>{EXHIBIT_NUMBER}|[IVX]+(?![A-Za-z])|[Ⅰ-Ⅻ])"
+    r"(?:\s*(?P<close>[>〉》\]】〕)]))?(?P<tail>.*)"
+)
+# What follows the number when a sentence starts with it. The exceptions are
+# words that start a title: 的士, 了解, はじめ, がん, のれん and とうもろこし.
+EAST_ASIAN_SENTENCE = re.compile(
+    r"\s*(?:[,。;)」』]|所[示列]|可[以知见見]|中[的,可第列报報给給显顯各]|的(?!士)"
+    r"|(?:[和与與及或至到、~と]|および|및)\s*[<〈\[(]?\s*(?:附?[表图圖図표]|그림|第|\d)"
+    rf"|(?:第|(?=\())(?:[\s\d()、~和与至到-]|{NUMBER_WORD})+[列行栏欄]"
+    rf"|[{HAN}]{{1,5}}了(?!解)"
+    r"|は(?!じめ)|を|が(?!ん)|に|の(?!れん)|で|と(?!うも)|も|から|より)"
+    r"|(?:\s*(?:은|는|을|를|에서|에서는)|이|가|에|에는|의|과|와|로|으로|부터|까지|도)(?=[\s,.)]|$)"
+    r"|.*[다요]\.(?:\s|$)"
+)
+# These also start or end a title: 图6 展示效应, 表5 是否上市, 图5 为什么数字金融重要, 图7 传导机制。
+EAST_ASIAN_VERB = re.compile(
+    r"\s*(?:(?:显示|顯示|说明|說明)(?!性)|表明|报告|報告|汇报|匯報|给出|給出|列示|列出|展示|呈现|呈現|反映|绘制|繪製"
+    r"|分别|分別|是(?!否)|[为為](?!什么|什麼|何)|.*。$)"
+)
+
+
+def east_asian_caption_kind(line: str) -> str | None:
+    """Recognize a caption in Chinese, Japanese, or Korean.
+
+    A sentence taken for a caption costs one row that the reviewer marks as a
+    false positive, and a missed caption hides an exhibit, so doubt keeps the
+    caption.
+    """
+    line = re.sub(r"[‐-―−ー](?=\d)", "-", one_width(line))
+    if re.fullmatch(r"\(?[续續続]上?表\)?", line.strip()):
+        return "caption_table"  # The rest of a table, on the next page.
+    line = re.sub(rf"^第\s*({EXHIBIT_NUMBER})\s*([表图圖図])", r"\2\1", line)
+    match = EAST_ASIAN_CAPTION.match(line)
+    if not match or (match["close"] and not match["open"]):
+        return None
+    tail = match["tail"]
+    if re.fullmatch(NUMBER_WORD, match["number"]) and tail[:1] not in {"", " ", ":", ".", "、"}:
+        return None
+    tail = re.sub(r"^\s*\([a-z]\)", "", tail)
+    if not tail.lstrip().startswith(":"):
+        if EAST_ASIAN_SENTENCE.match(tail):
+            return None
+        if EAST_ASIAN_VERB.match(tail) and (not tail[0].isspace() or re.search("[,。].", tail)):
+            return None
+    return "caption_table" if match["kind"] in {"表", "표"} else "caption_figure"
 
 
 def narrative_exhibit_reference(text: str) -> bool:
@@ -1180,15 +1331,30 @@ def categorical_legend_with_assignments(text: str) -> bool:
     return len(assignments) >= 2 and len(title_words) >= 2 and display_operators is None
 
 
+def without_east_asian_prose(text: str) -> str:
+    """Drop the lines of Chinese, Japanese, or Korean prose, which may hold inline mathematics.
+
+    The name of a variable, as in "创新 = α + β 数字金融 + ε", is not prose.
+    """
+    def prose(line: str) -> bool:
+        letters = east_asian_letters(line)
+        return letters > 0 and bool(
+            re.search(r"[，、。；：！？︐︑︒]|[다요]\.", line) or (letters >= 6 and not EQUATION_OPERATOR.search(line))
+        )
+
+    return "\n".join(line for line in text.split("\n") if not prose(line))
+
+
 def equation_candidate(text: str) -> bool:
     """Detect display-math candidates while excluding clear prose footnotes."""
+    text = without_east_asian_prose(text)
     if categorical_legend_with_assignments(text):
         return False
     equation_signals = len(re.findall(
         r"[=∑∏∫√≤≥≈≡∂∆∇∞±×÷]|(?:\b(?:argmax|argmin|max|min)\b)", text,
     ))
-    equation_label = bool(re.search(r"\([A-Za-z]?\d+(?:\.\d+)*\)\s*$", text))
-    alpha_words = len(re.findall(r"\b[A-Za-z]{3,}\b", text))
+    equation_label = bool(re.search(r"[(（][A-Za-z]?\d+(?:\.\d+)*[)）]\s*$", text))
+    alpha_words = len(re.findall(r"\b[A-Za-z]{3,}\b", text)) + east_asian_letters(text)
     if equation_signals == 0:
         return False
     if clear_prose_with_incidental_math(text, equation_signals, alpha_words):
@@ -1240,6 +1406,30 @@ def math_dominated_heading_text(text: str) -> bool:
     return malformed_fragment or math_dominated or indexed_notation
 
 
+# "10 年间" and "二、三线城市" start a line of a sentence, and ".." is in a table of contents.
+EAST_ASIAN_HEADING = re.compile(
+    rf"(?!.*\.\.)(?:(?:{NUMBER_WORD}|{FORMAL_NUMBER_WORD})(?:[、.](?![二三四五六七八九][线線季产產])|\s)"
+    rf"|\({NUMBER_WORD}\)|(?:附[录錄]|付録|부록)\s*(?:[A-Z]|\d+|{NUMBER_WORD})\s*[:、.\s]"
+    rf"|第\s*(?:\d+|{NUMBER_WORD})\s*[章节節]\s|제\s*\d+\s*[장절]\s"
+    r"|(?:[1-9]\d?(?:\.\d{1,2})*(?:[.、](?!\d)|\s)|[1-9]\d?(?:\.\d{1,2})+|(?:[IVX]{1,4}|[Ⅰ-Ⅻ])[.、\s])"
+    r"(?!\s*(?:年(?!龄|齢|金)|[个個家](?!体|體|人|庭|别|別|案|族)|[万萬亿億%]|倍(?!差))))"
+    r"[^。,;!?=]{1,40}[^。,;!?=.]"
+)
+EAST_ASIAN_HEADING_NAME = re.compile(
+    r"(?:abstract|introduction|conclusion|appendix)(?: ?[A-Z\d]| ?[与與及和と][^。]{2,10})?"
+    r"|参考文献|參考文獻|참고문헌|致谢|致謝|謝辞|内容提要|국문 ?abstract"
+)
+
+
+def east_asian_heading(text: str) -> bool:
+    """Whether a short block is a numbered or an ordinary section title in Chinese, Japanese, or Korean."""
+    if east_asian_letters(text) < 2:
+        return False
+    title = join_lines(one_width(text))
+    name = place_in_english(re.sub(r"[\s:]", "", title))
+    return bool(EAST_ASIAN_HEADING.fullmatch(title) or EAST_ASIAN_HEADING_NAME.fullmatch(name))
+
+
 def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tuple[str, str]:
     text = block["raw_text"].strip()
     first = text.splitlines()[0]
@@ -1254,10 +1444,10 @@ def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tup
         return "header_footer", "high"
     if equation_candidate(text):
         return "equation_candidate", "medium"
-    if y0 > page_height * 0.82 and len(text) < 700:
+    if y0 > page_height * 0.82 and columns(text) < 700:
         return "footnote", "medium"
     heading_patterns = (
-        r"^(?:\d+(?:\.\d+)*|[A-Z])\s+[A-Z][^.!?]{1,100}$",
+        r"^(?:\d+(?:\.\d+)*|[A-Z])\s+[A-Z][^.!?。]{1,100}$",
         r"(?i)^(?:abstract|introduction|conclusion|references|bibliography|appendix)(?:\b|$)",
     )
     appendix_sentence = first.casefold().startswith("appendix ") and bool(re.search(r"[.!?]\s*$", text))
@@ -1265,13 +1455,13 @@ def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tup
         len(text.splitlines()) <= 2
         and not appendix_sentence
         and not math_dominated_heading_text(first)
-        and any(re.match(pattern, first) for pattern in heading_patterns)
+        and (any(re.match(pattern, first) for pattern in heading_patterns) or east_asian_heading(text))
     ):
         return "heading", "high"
     return "paragraph", "high"
 
 
-EQUATION_NUMBER = re.compile(r"\(\s*(?!0)(?:[A-Z]{1,3}[.-]?)?\d{1,3}(?:[.-]\d{1,3}){0,2}\s*[a-z]?['′]{0,2}\s*\)")
+EQUATION_NUMBER = re.compile(r"[(（]\s*(?!0)(?:[A-Z]{1,3}[.-]?)?\d{1,3}(?:[.-]\d{1,3}){0,2}\s*[a-z]?['′]{0,2}\s*[)）]")
 
 
 EQUATION_OPERATOR = re.compile(r"[=<>≤≥≈≡∼∈+−∑∫]|\b(?:max|min)\b")
@@ -1283,6 +1473,10 @@ def equation_part(text: str) -> bool:
     A block that mixes text with a line of mathematics counts, because Poppler
     often merges a displayed equation with the sentence above it.
     """
+    text = without_east_asian_prose(text)
+    if not text:
+        return False
+
     def long_words(value: str) -> int:
         return len(re.findall(r"\b[A-Za-z]{4,}\b", value))
 
@@ -1317,7 +1511,7 @@ def numbered_equations(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]]
             continue
         x0, x1 = number["bbox"][0], number["bbox"][2]
         # An equation number is flush with the right edge of its text column.
-        column = [row for row in rows if len(row["raw_text"]) >= 40 and abs(row["bbox"][2] - x1) <= 10]
+        column = [row for row in rows if columns(row["raw_text"]) >= 40 and abs(row["bbox"][2] - x1) <= 10]
         if not column and x1 < max(row["bbox"][2] for row in rows) - 3:
             continue
         column_left = min((row["bbox"][0] for row in column), default=0.0) - 20
@@ -1347,11 +1541,15 @@ def object_detector_contract() -> dict[str, str]:
     """
     functions = (
         caption_candidate_kind,
+        east_asian_caption_kind,
         narrative_exhibit_reference,
         clear_prose_with_incidental_math,
         categorical_legend_with_assignments,
+        without_east_asian_prose,
         equation_candidate,
         math_dominated_heading_text,
+        east_asian_heading,
+        join_labels,
         classify_block,
         equation_part,
         numbered_equations,
@@ -1374,6 +1572,75 @@ def repeated_margin_blocks(blocks: list[dict[str, Any]], page_count: int) -> set
         counts[(zone, value)] += 1
     threshold = max(3, math.ceil(page_count * 0.2))
     return {key for key, count in counts.items() if count >= threshold}
+
+
+# The writing systems that Tesseract may find on a page, and the language data that can read them.
+OCR_LANGUAGES = {
+    "Han": ("chi_sim", "chi_tra", "jpn"), "Japanese": ("jpn", "chi_sim", "chi_tra"),
+    "Korean": ("kor",), "Hangul": ("kor",), "Arabic": ("ara", "fas", "urd"), "Hebrew": ("heb",),
+}
+RIGHT_TO_LEFT_SCRIPTS = {"Arabic", "Hebrew"}
+NO_FONT_DATA = (
+    "Poppler has no data for a Chinese, Japanese, or Korean font of this PDF, so its text is neither in the text layer "
+    "nor on the page render. Install the data (conda install -c conda-forge poppler-data, or apt install poppler-data) "
+    "and run the ingestion again"
+)
+
+
+def unread_script(render: Path, language: str) -> str | None:
+    """Name the script of a page when the OCR language cannot read it."""
+    try:
+        found = run(["tesseract", str(render), "stdout", "--psm", "0"], text=True).stdout
+    except IngestionError:
+        return None  # Too few words on the page, or no data for script detection.
+    match = re.search(r"^Script: (\w+)", found, re.MULTILINE)
+    script = match.group(1) if match else ""
+    if script not in OCR_LANGUAGES or any(part.startswith(OCR_LANGUAGES[script]) for part in language.split("+")):
+        return None
+    # Script detection errs on a page with a few words, but there the OCR is
+    # sure of its reading. On a page in another script it is not.
+    table = run(
+        ["tesseract", str(render), "stdout", "-l", language, "--psm", "1", "-c", "tessedit_create_tsv=1"], text=True,
+    ).stdout
+    rows = csv.DictReader(io.StringIO(table), delimiter="\t", quoting=csv.QUOTE_NONE)
+    confidence = [float(row["conf"]) for row in rows if (row["text"] or "").strip()]
+    return script if not confidence or sum(confidence) / len(confidence) < 50 else None
+
+
+def glyph_texts(pdf: Path) -> dict[int, list[str]]:
+    """What pdfplumber reads for each glyph, page by page.
+
+    It marks a glyph with unknown meaning as (cid:N), where Poppler prints the
+    number as if it were a character. It also has its own data for Chinese,
+    Japanese, and Korean fonts, which Poppler may lack.
+    """
+    import pdfplumber
+
+    texts: dict[int, list[str]] = {}
+    try:
+        with pdfplumber.open(pdf) as document:
+            for number, page in enumerate(document.pages, 1):
+                texts[number] = [char["text"] for char in page.chars if char["text"].strip()]
+                page.close()
+    except Exception:
+        # pdfplumber cannot read every PDF that Poppler reads.
+        return texts
+    return texts
+
+
+def pages_without_unicode(glyphs: dict[int, list[str]]) -> set[int]:
+    """Find the pages whose fonts do not say which characters they print.
+
+    Numbers up to 255 also occur in the simple fonts of older English papers,
+    which Poppler reads correctly, so they count only beside larger ones.
+    """
+    def unknown(texts: list[str], above: int) -> bool:
+        codes = [int(code) for text in texts for code in re.findall(r"\(cid:(\d+)\)", text)]
+        return sum(code > above for code in codes) > MAX_DAMAGED_SHARE * len(texts)
+
+    if not any(unknown(texts, 255) for texts in glyphs.values()):
+        return set()
+    return {number for number, texts in glyphs.items() if unknown(texts, 0)}
 
 
 def extract_ocr(render: Path, language: str = "eng") -> str:
@@ -1483,6 +1750,11 @@ def overlaps(a: list[float], b: list[float], threshold: float = 0.4) -> bool:
     return bool(area and intersection / area >= threshold)
 
 
+EAST_ASIAN_NOTE = re.compile(
+    r"\(?(?:注释?|註|주|说明|說明|(?:资料|資料|数据|數據)?(?:来源|來源)|資料|出所|出典|備考|자료|출처)\s*\d?\s*[:.)]"
+)
+
+
 def object_note(block: dict[str, Any]) -> bool:
     """Return whether a block is a note/source line that belongs with an exhibit."""
     lines = [re.sub(r"\s+", " ", line).strip().casefold() for line in block.get("raw_text", "").splitlines()]
@@ -1490,15 +1762,18 @@ def object_note(block: dict[str, Any]) -> bool:
         r"^(?:notes?|sources?|data\s+sources?|source\s+notes?|reading\s+note|"
         r"robust\s+standard\s+errors?|standard\s+errors?)\s*[:.]?",
         line,
-    ) for line in lines if line)
+    ) or EAST_ASIAN_NOTE.match(one_width(line)) for line in lines if line)
 
 
 def prose_block(block: dict[str, Any], page_width: float) -> bool:
     """Identify body prose without treating dense table cells or chart labels as prose."""
     text = block.get("raw_text", "")
-    alpha_words = len(re.findall(r"\b[A-Za-z]{3,}\b", text))
+    letters = east_asian_letters(text)
+    alpha_words = len(re.findall(r"\b[A-Za-z]{3,}\b", text)) + letters // 2
     x0, _, x1, _ = block["bbox"]
-    return len(text) >= 90 and alpha_words >= 15 and x1 - x0 >= page_width * 0.45
+    if letters >= 30 and x1 - x0 >= page_width * 0.6:
+        return True  # One line of about 40 characters; Poppler often returns each line as a block.
+    return columns(text) >= 90 and alpha_words >= 15 and x1 - x0 >= page_width * 0.45
 
 
 def visual_bbox(record: dict[str, Any]) -> list[float] | None:
@@ -1912,7 +2187,10 @@ def symbol_inventory(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for char in text:
             category = unicodedata.category(char)
             name = unicodedata.name(char, "")
-            if category in {"Sm", "Sk"} or "GREEK" in name or category in {"Lm"} or char in "₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹":
+            if (
+                category in {"Sm", "Sk"} or "GREEK" in name or char in "₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹"
+                or (category == "Lm" and not is_unspaced_letter(char))
+            ):
                 symbols.add(char)
         if block["id"] in math_blocks:
             symbols.update(re.findall(r"(?<![A-Za-z])[A-Za-z](?![A-Za-z])", text))
@@ -2523,6 +2801,15 @@ def ingest(args: argparse.Namespace) -> Path:
     for required in ("pdfinfo", "pdftotext", "pdftoppm"):
         if not command_path(required):
             raise IngestionError(f"{required} is required; install Poppler and run the doctor command")
+    if args.ocr != "never" and args.ocr_language != "eng" and command_path("tesseract"):
+        # Tesseract itself reads the page in the other languages and reports success.
+        missing = sorted(set(filter(None, args.ocr_language.split("+"))) - set(installed_ocr_languages()))
+        if missing:
+            raise IngestionError(
+                f"Tesseract has no data for the OCR language {', '.join(missing)}; install it (brew install "
+                "tesseract-lang, or a package such as tesseract-ocr-chi-sim with apt), or pass --ocr never when the "
+                "PDF has a sound text layer"
+            )
     source_id = validate_source_id(args.source_id)
     source = regular_file(args.pdf, "input PDF")
     if source.suffix.casefold() != ".pdf":
@@ -2611,6 +2898,13 @@ def ingest(args: argparse.Namespace) -> Path:
             page_count,
             warnings=renderer_warnings,
         )
+        no_font_data = any("Missing language pack" in warning for warning in renderer_warnings)
+        if no_font_data:
+            # Poppler adds one line for every piece of text that it left out.
+            renderer_warnings = [
+                warning for warning in renderer_warnings
+                if "No font in show" not in warning and "Unknown font tag" not in warning
+            ]
         preflight_warnings.extend(renderer_warnings)
         pages, raw_blocks, parser_repairs = parse_bbox_layout(source_copy, stage, source_id)
         if len(pages) != page_count:
@@ -2655,6 +2949,10 @@ def ingest(args: argparse.Namespace) -> Path:
         page_text: dict[int, tuple[str, str]] = {}
         page_records: list[dict[str, Any]] = []
         ocr_available = bool(command_path("tesseract"))
+        glyphs = glyph_texts(source_copy)
+        no_unicode = pages_without_unicode(glyphs)
+        lost_pages: list[int] = []
+        right_to_left: list[int] = []
         overall_warnings = list(preflight_warnings)
         for page in pages:
             number = page["page"]
@@ -2662,26 +2960,53 @@ def ingest(args: argparse.Namespace) -> Path:
             method = "pdf_text_layer"
             text = native
             ocr_text: str | None = None
+            script: str | None = None
             warnings: list[str] = []
             warnings.extend(page.get("layout_warnings", []))
             native_controls = controls(native)
             if native_controls:
                 warnings.append("native text contains control glyphs: " + ", ".join(native_controls))
-            visible = len(re.sub(r"\s+", "", native))
+            printed = re.sub(r"\s+", "", native)
+            visible = len(printed)
             damaged = sum(1 for char in native if damaged_glyph(char))
             # Symbols that Poppler dropped are not in the native text any more.
             dropped = sum(
                 1 for row in page["unreadable_glyphs"] for glyph in row["glyphs"]
                 if glyph["likely"] != LARGE_BRACKET and not xml_10_character_allowed(chr(int(glyph["codepoint"][2:], 16)))
             )
-            unusable_native = visible < MIN_NATIVE_CHARACTERS or (
+            if number in no_unicode:
+                text = ""
+                warnings.append(
+                    "the fonts of this page do not say which characters they print, so its text layer is nonsense "
+                    "and is not used"
+                )
+            lost = (
+                east_asian_letters("".join(glyphs.get(number, []))) - east_asian_letters(native) if no_font_data else 0
+            )
+            if lost > 0:
+                warnings.append(f"{lost} character(s) of this page are missing: {NO_FONT_DATA}")
+            if lost > (visible + lost) * MAX_DAMAGED_SHARE:
+                text = ""
+                lost_pages.append(number)
+            unusable_native = number in no_unicode or columns(printed) < MIN_NATIVE_CHARACTERS or (
                 damaged + dropped > (visible + dropped) * MAX_DAMAGED_SHARE
             )
             replace_native = args.ocr == "always" or (args.ocr == "auto" and unusable_native)
-            should_ocr = replace_native or (args.ocr == "auto" and damaged > 0)
+            # The render lacks the same characters, so OCR cannot find them.
+            should_ocr = number not in lost_pages and (replace_native or (args.ocr == "auto" and damaged > 0))
             if should_ocr and ocr_available:
                 ocr_text = extract_ocr(rendered[number - 1], args.ocr_language)
-                if ocr_text and replace_native:
+                script = unread_script(rendered[number - 1], args.ocr_language) if ocr_text and replace_native else None
+                if script:
+                    ocr_text = None
+                    warnings.append(
+                        f"this page is printed in {script} script, which the OCR language {args.ocr_language} cannot "
+                        "read, so the OCR text is not used" + (
+                            "" if script in RIGHT_TO_LEFT_SCRIPTS else "; run the ingestion again with --ocr-language "
+                            f"and the language of the paper ({' or '.join(OCR_LANGUAGES[script])})"
+                        )
+                    )
+                elif ocr_text and replace_native:
                     text = ocr_text
                     method = "ocr"
                     warnings.append("local OCR selected because native text was absent, sparse, damaged, or OCR was explicitly required")
@@ -2695,6 +3020,8 @@ def ingest(args: argparse.Namespace) -> Path:
                     warnings.append("local OCR returned no text; usable native text was retained when available")
             elif should_ocr and not ocr_available:
                 warnings.append("local OCR was indicated but Tesseract is unavailable")
+            if script in RIGHT_TO_LEFT_SCRIPTS or mostly_right_to_left(text or native):
+                right_to_left.append(number)
             if not text:
                 method = "none"
                 warnings.append("no usable page text was recovered; use the page render")
@@ -2732,6 +3059,14 @@ def ingest(args: argparse.Namespace) -> Path:
                 "unreadable_glyphs": page["unreadable_glyphs"], "margin_line_numbers": page["margin_line_numbers"],
             })
             overall_warnings.extend(f"page {number}: {warning}" for warning in warnings)
+        if 2 * len(lost_pages) > page_count:
+            raise IngestionError(f"most text of this PDF is missing: {NO_FONT_DATA}")
+        if 2 * len(right_to_left) > page_count:
+            raise IngestionError(
+                "this manuscript is mostly in Arabic, Hebrew, or another script written from right to left. These "
+                "languages are not supported: their text comes out of a PDF in reverse order, and the report cannot "
+                "print it. If the paper also exists in a language written from left to right, use that version"
+            )
         numbered_pages = [page["page"] for page in pages if page["margin_line_numbers"]]
         if numbered_pages:
             overall_warnings.append(

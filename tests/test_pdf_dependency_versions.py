@@ -167,6 +167,20 @@ class PdfDependencyGateTests(unittest.TestCase):
             ],
         )
 
+    def test_doctor_lists_the_installed_ocr_languages(self) -> None:
+        compatible = self.status("tool", "compatible", "2.1")
+        with mock.patch.object(INGESTION, "command_version", return_value="tool 1.0"), \
+                mock.patch.object(INGESTION, "check_manifest", return_value=[compatible]), \
+                mock.patch.object(INGESTION, "markitdown_requirement_status", return_value=compatible), \
+                mock.patch.object(INGESTION, "docling_requirement_status", return_value=compatible), \
+                mock.patch.object(INGESTION, "mathpix_http_requirement_status", return_value=compatible), \
+                mock.patch.object(INGESTION, "command_path", return_value="/fake/tool"), \
+                mock.patch.object(INGESTION, "installed_ocr_languages", return_value=["chi_sim", "eng"]):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(INGESTION.doctor(), 0)
+        self.assertIn("OCR languages: chi_sim, eng", output.getvalue())
+
     def test_ingestion_required_version_gate_runs_before_pdf_commands(self) -> None:
         args = argparse.Namespace(
             max_pages=1,
