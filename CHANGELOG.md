@@ -5,7 +5,7 @@ All notable changes to Econ Review are recorded here. Versions follow
 `econ-review--vX.Y.Z`. The version is declared in both
 `econ-review/.claude-plugin/plugin.json` and `econ-review/.codex-plugin/plugin.json`.
 
-## 0.5.1 — not yet released
+## 0.5.1 — 2026-12-26
 
 - Comment headings now write `PDF p. 23` instead of `p. 23`. The number has
   always counted the pages of the PDF file, which a journal article often
