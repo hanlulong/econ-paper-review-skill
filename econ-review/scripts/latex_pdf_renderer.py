@@ -219,6 +219,10 @@ class LatexRenderError(RuntimeError):
     """Raised when no safe renderer produces an acceptable PDF."""
 
 
+class LatexInstallError(LatexRenderError):
+    """Raised when the TeX installation lacks a package or font that every report needs."""
+
+
 @dataclass(frozen=True)
 class ReviewDocument:
     """One author-facing Markdown document included in the PDF."""

@@ -45,6 +45,7 @@ _UNSPACED_LETTER = re.compile(f"[{UNSPACED_LETTERS}]")
 _HAN = re.compile(f"[{HAN}]")
 _KANA = re.compile(f"[{KANA}]")
 _HANGUL = re.compile(f"[{HANGUL}]")
+_RIGHT_TO_LEFT = re.compile(f"[{RIGHT_TO_LEFT}]")
 _LATIN_LETTER = re.compile("[A-Za-z\u00c0-\u024f\u0370-\u052f]")
 # Curly quotation marks also belong to Latin text, so they count only around these characters.
 _AFTER_UNSPACED = f"(?:(?<=[{UNSPACED}])|(?<=[{UNSPACED}][”’]))"
@@ -73,6 +74,11 @@ SAME_GLYPH = {
     for code in range(first, last + 1)
     if len(folded := unicodedata.normalize("NFKC", chr(code))) == 1 and folded != chr(code)
 }
+# Unicode gives these radicals no equal, but fonts draw each pair with one shape.
+SAME_GLYPH.update(zip(
+    map(ord, "⺎⺒⺓⺠⻁⻄⻅⻆⻉⻋⻑⻓⻔⻘⻙⻚⻛⻜⻝⻢⻣⻤⻥⻦⻨⻩⻪⻫⻬⻭⻮⻯⻰⻲"),
+    "兀巳幺民虎西见角贝车長长门青韦页风飞食马骨鬼鱼鸟麦黄黾斉齐歯齿竜龙亀",
+))
 _SAME_WIDTH = {0x3000: " ", **{code: chr(code - 0xFEE0) for code in range(0xFF01, 0xFF5F)}}
 
 
@@ -92,6 +98,10 @@ def is_unspaced_letter(character: str) -> bool:
 
 def is_hangul(character: str) -> bool:
     return _HANGUL.match(character) is not None
+
+
+def is_right_to_left(character: str) -> bool:
+    return _RIGHT_TO_LEFT.match(character) is not None
 
 
 def mostly_unspaced(value: str) -> bool:
@@ -272,6 +282,43 @@ def place_in_english(value: str) -> str:
 
 
 # --- Setting type ------------------------------------------------------------
+
+_LETTER_IN_PARTS = re.compile(f"[{HANGUL}]+|[{KANA}][\u3099\u309a]")
+_VARIANT_MARK = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+
+
+def printable_form(value: str) -> str:
+    """Write the odd characters of some PDF text layers as the ones that fonts have.
+
+    These are Korean letters and kana in parts, radicals in place of Chinese
+    characters, and marks that only choose a variant of a character. An accent
+    after a Latin letter stays as it is, because a comment may be about it.
+    """
+    value = _LETTER_IN_PARTS.sub(lambda parts: unicodedata.normalize("NFC", parts.group(0)), value)
+    return _VARIANT_MARK.sub("", value.translate(SAME_GLYPH))
+
+
+def missing_characters(place: str, characters: Iterable[str]) -> tuple[str, str]:
+    """Say what the PDF cannot show at one place: an error for letters, a note for other signs.
+
+    A passage without its letters cannot be read. A text is empty when there is
+    nothing to say.
+    """
+    letters: list[str] = []
+    signs: list[str] = []
+    for character in dict.fromkeys(characters):
+        (letters if unicodedata.category(character).startswith("L") else signs).append(character)
+
+    def message(missing: list[str], advice: str) -> str:
+        shown = ", ".join(f"{character} (U+{ord(character):04X})" for character in missing[:5])
+        more = f", and {len(missing) - 5} more" if len(missing) > 5 else ""
+        return f"{place}: the PDF cannot show {shown}{more}; {advice}" if missing else ""
+
+    advice = "quote a passage without it, and in your own sentences write it in Latin letters"
+    if any(map(is_right_to_left, letters)):
+        advice = "Arabic and Hebrew are not supported; " + advice
+    return message(letters, advice), message(signs, "write this in words")
+
 
 _SMALL_KANA = "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶー"
 # Closing marks and small kana do not start a line; opening marks do not end one.

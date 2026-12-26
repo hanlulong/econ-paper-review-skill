@@ -138,7 +138,12 @@ installed Tectonic executable. The supported explicit selections are
 fallback only when no supported TeX renderer is available. Once a TeX renderer
 has been selected, any conversion or compilation failure stops finalization and
 preserves the prior verified PDF; it must never trigger a silent ReportLab
-fallback.
+fallback. There is one exception: when TeX lacks a package or font, `auto` uses
+ReportLab and says so in a note.
+
+ReportLab's own fonts have the letters of Western Europe. Other characters take
+the fonts in `econ-review/assets/fonts`. When no font has a letter, the PDF
+stops and names the place; any other missing sign gives a note.
 
 Every current finalization requires a clean, nonempty `run.json.paper_title`
 verified against the manuscript. The cover contains only that title, “Referee
