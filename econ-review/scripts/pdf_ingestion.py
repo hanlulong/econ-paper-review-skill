@@ -1839,6 +1839,7 @@ def object_detector_contract() -> dict[str, str]:
     functions = (
         caption_candidate_kind,
         east_asian_caption_kind,
+        translated_captions,
         narrative_exhibit_reference,
         clear_prose_with_incidental_math,
         categorical_legend_with_assignments,
@@ -2076,6 +2077,28 @@ EAST_ASIAN_NOTE = re.compile(
 
 def side_by_side(first: list[float], second: list[float]) -> bool:
     return first[2] <= second[0] or first[0] >= second[2]
+
+
+def translated_captions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Find each caption that repeats the one directly above it in another language.
+
+    Many journals in Chinese, Japanese, and Korean print "表1 ..." and below it
+    "Table 1 ...", which is one table.
+    """
+    captions = [
+        (row, east_asian_caption_kind(row["raw_text"].strip().splitlines()[0]) is None, number.group())
+        for row in rows if row["kind"] in {"caption_table", "caption_figure"}
+        if (number := re.search(r"\d+(?:[.-]\d+)*", one_width(row["raw_text"])))
+    ]
+    return [
+        row for row, english, number in captions
+        if any(
+            above["kind"] == row["kind"] and same == number and other != english
+            and 0 <= row["bbox"][1] - above["bbox"][3] < 2 * (row["bbox"][3] - row["bbox"][1])
+            and not side_by_side(above["bbox"], row["bbox"])
+            for above, other, same in captions
+        )
+    ]
 
 
 def object_note(block: dict[str, Any]) -> bool:
@@ -3259,6 +3282,9 @@ def ingest(args: argparse.Namespace) -> Path:
                 block["confidence"] = "low"
 
         by_page = page_blocks(raw_blocks)
+        for rows in by_page.values():
+            for row in translated_captions(rows):
+                row["kind"] = "paragraph"
         equation_groups: dict[int, list[dict[str, Any]]] = {}
         for page in pages:
             joined, alone = numbered_equations(by_page.get(page["page"], []))

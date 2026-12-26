@@ -532,6 +532,25 @@ class PdfCandidateClassificationTests(unittest.TestCase):
                 with self.subTest(text=text):
                     self.assertEqual(self.classify(text)[0], kind)
 
+    def test_a_caption_in_two_languages_is_one_caption(self) -> None:
+        def found(*captions: tuple[str, float, float]) -> list[str]:
+            rows = [{"raw_text": text, "bbox": [x, y, x + 150, y + 9]} for text, x, y in captions]
+            for row in rows:
+                row["kind"] = self.classify(row["raw_text"])[0]
+                self.assertTrue(row["kind"].startswith("caption"))
+            return [row["raw_text"] for row in MODULE.translated_captions(rows)]
+
+        japanese, english = "表１ 賃金の記述統計", "Table 1 Descriptive statistics of wages"
+        self.assertEqual(found((japanese, 80, 90), (english, 70, 102)), [english])
+        self.assertEqual(found((english, 70, 90), (japanese, 80, 102)), [japanese])
+        self.assertEqual(found(("図2 賃金の推移", 80, 300), ("Fig. 2 Wages over time", 80, 311)), ["Fig. 2 Wages over time"])
+        for text, x, y in (
+            ("Table 2 Descriptive statistics of wages", 70, 102), ("Figure 1 Wages over time", 70, 102),
+            (english, 320, 102), (english, 70, 300), ("表1 賃金の記述統計（続き）", 80, 102),
+        ):
+            with self.subTest(text=text, x=x, y=y):
+                self.assertEqual(found((japanese, 80, 90), (text, x, y)), [])
+
     def test_east_asian_sentences_about_an_exhibit_are_not_captions(self) -> None:
         for text in (
             "表1报告了主要变量的描述性统计。", "表 2 汇报了基准回归，被解释变量为投资。", "表3中第（1）列加入了控制变量", "图1和图2显示",
@@ -1845,6 +1864,7 @@ class PdfIngestionTests(unittest.TestCase):
             page += [(110, 650, "本文的计量模型如下，其中下标分别表示企业与年份，并控制两类固定效应。", 10)]
             page += [(230, 620, "Y = α + βX + ε", 10), (440, 620, "（1）", 10)]
             page += [(210, 590, "表 1 主要变量的描述性统计", 10)]
+            page += [(205, 578, "Table 1 Descriptive statistics", 9)]
             page += [
                 item for row, name in enumerate(("变量", "投资", "现金流"))
                 for item in ((160, 565 - 20 * row, name, 10), (300, 565 - 20 * row, f"0.1{row}", 10))
