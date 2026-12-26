@@ -5,7 +5,7 @@ All notable changes to Econ Review are recorded here. Versions follow
 `econ-review--vX.Y.Z`. The version is declared in both
 `econ-review/.claude-plugin/plugin.json` and `econ-review/.codex-plugin/plugin.json`.
 
-## Unreleased
+## 0.5.0 — not yet released
 
 ### Papers in Chinese, Japanese, and Korean
 
