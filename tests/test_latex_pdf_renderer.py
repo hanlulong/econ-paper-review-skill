@@ -1095,5 +1095,33 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
             self.assertNotIn(forbidden, full_text)
 
 
+@unittest.skipUnless(shutil.which("xelatex"), "XeLaTeX is not installed")
+class RealXeLatexSmokeTests(unittest.TestCase):
+    """Tectonic runs XeTeX.  XeLaTeX stands in for it, because it needs no download."""
+
+    def compile(self, source: str) -> str:
+        """Compile one pass and return its log."""
+        with tempfile.TemporaryDirectory(prefix="econ-review-xelatex-") as temporary:
+            (Path(temporary) / "review.tex").write_text(source, encoding="utf-8")
+            completed = subprocess.run(
+                ["xelatex", "--no-shell-escape", "--interaction=nonstopmode", "--halt-on-error", "review.tex"],
+                cwd=temporary, env={**os.environ, "max_print_line": "10000"}, capture_output=True, timeout=90, check=False,
+            )
+            log = (Path(temporary) / "review.log").read_text(encoding="utf-8", errors="replace")
+        self.assertEqual(completed.returncode, 0, log[-1500:])
+        return log
+
+    def test_the_template_compiles_with_both_sets_of_fonts(self) -> None:
+        source = MODULE.build_latex_source(
+            paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE,
+            documents=[document("# Referee report\n\n## Overall assessment\n\n**Bold** *slanted* `code` $\\beta \\geq 0$.\n")],
+        )
+        preferred = "{LibertinusSerif-Regular.otf}"
+        self.assertIn(preferred, source)
+        for variant in (source, source.replace(preferred, "{absent.otf}")):
+            log = self.compile(variant)
+            self.assertEqual(MODULE._log_diagnostics(log, material_overfull_pt=3.0, source=source), ())
+
+
 if __name__ == "__main__":
     unittest.main()
