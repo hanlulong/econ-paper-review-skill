@@ -79,7 +79,7 @@ Each file can match its schema and the package can still fail. These are the rul
 
 - Links go both ways. If a finding names a claim or a candidate, that row names the finding, and if a coverage, exhibit, analytical, or writing row names a finding, the finding is active and verified. The one exception is a comment that the author set aside in this or an earlier round: such a row may name it, because the paper still has the problem.
 - `critical` requires `potentially_dispositive`. `essential` is `true` exactly when the role is `potentially_dispositive`. Findings in the writing channel are `minor` or `info`. Only an objective writing correction may have the counterargument result `not_applicable`.
-- `related_locations` includes the first location. Its entries over all active findings add up to `run.json.finding_granularity.occurrence_count`, and the counts by severity match the findings.
+- `related_locations` includes the first location. Write a page there as `PDF p. 9`, like the headings. Its entries over all active findings add up to `run.json.finding_granularity.occurrence_count`, and the counts by severity match the findings.
 - `run.json.telemetry` must exist. `review_timing.py` creates it; add the names of the `passes` you completed and `agents_spawned`.
 - Every `potentially_dispositive` finding belongs to a principal concern. `other_major_finding_ids` lists exactly the `posture_material` findings that no principal concern covers; a finding with any other role is rejected there, even if it is major. At least one strength is required.
 - The `decision_effect` of a concern is `potentially_dispositive` when any of its findings is, and otherwise `posture_material`. `review_posture` is `not_assessed` when neither a venue nor a tier was named.

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import bisect
 import calendar
 import json
 import re
@@ -1856,6 +1857,20 @@ def _anchor_page(anchor: dict[str, Any]) -> int | None:
     return int(match.group(1)) if match else None
 
 
+_PAGE_MARKER = re.compile(r"<!-- (?:PDF page (\d+)|SRC-\d{2,}-PDF-B\d{4,}; page=(\d+);[^<>]*) -->")
+
+
+def _pdf_pages(marks: list[tuple[int, int]], text: str, start: int, end: int) -> list[int]:
+    """Return the PDF pages on which a span of an ingested manuscript stands.
+
+    *marks* holds the position and the page of each marker in *text*.
+    """
+    first = bisect.bisect_left(marks, (start, 0))
+    if first and not _PAGE_MARKER.match(text[start:end].lstrip()):
+        first -= 1  # The span starts below the marker before it.
+    return sorted({page for _, page in marks[first:bisect.bisect_left(marks, (end, 0))]})
+
+
 def _validate_evidence_page(
     evidence_id: str,
     evidence: dict[str, Any],
@@ -1999,6 +2014,7 @@ def validate_trust_spine(
     validate_schema: Callable[[Any, str, str, list[str]], None],
     *,
     strict_current_contract: bool = True,
+    check_anchor_pages: bool = True,
 ) -> list[str]:
     errors: list[str] = []
     manifest = _load(review_dir / "evidence/source-manifest.json", errors)
@@ -2088,6 +2104,10 @@ def validate_trust_spine(
         errors.append("source manifest has duplicate anchor IDs: " + ", ".join(duplicates))
     anchor_by_id = {row.get("id"): row for row in anchors if isinstance(row, dict)}
     anchor_content: dict[str, str] = {}
+    page_marks = {
+        source_id: [(match.start(), int(match[1] or match[2])) for match in _PAGE_MARKER.finditer(text)]
+        for source_id, text in source_text.items()
+    }
     for anchor_id, anchor in anchor_by_id.items():
         source_id = anchor.get("source_id")
         if source_id not in source_by_id:
@@ -2104,6 +2124,13 @@ def validate_trust_spine(
         anchor_content[anchor_id] = content
         if sha256_bytes(content.encode("utf-8")) != anchor.get("content_sha256"):
             errors.append(f"anchor {anchor_id} content hash does not match its source span")
+        stated = _anchor_page(anchor) if check_anchor_pages else None
+        if stated is not None and (pages := _pdf_pages(page_marks[source_id], text, start, end)) and stated not in pages:
+            errors.append(
+                f"anchor {anchor_id} locator names page {stated}, but its text stands on "
+                f"PDF p. {' and '.join(map(str, pages))}; count the pages of the PDF file, "
+                "not the numbers that the paper prints"
+            )
 
     claim_ids: set[str] = set()
     internal_claim_rows: list[dict[str, Any]] = []

@@ -222,7 +222,7 @@ class GenerateFixPlanTests(unittest.TestCase):
             row["related_locations"] = ["Section 5, p. 9: conclusion", "SRC-01; block_id=PDF-B0012", "Section 5, p. 9: conclusion"]
 
         item, _ = self.plan_item("LOGIC-01", change)
-        self.assertIn("- **Where:** Section 3, Table 2, p. 4; Section 5, p. 9: conclusion\n", item)
+        self.assertIn("- **Where:** Section 3, Table 2, PDF p. 4; Section 5, p. 9: conclusion\n", item)
         # The inventory of places normally names the displayed one itself.
         item, _ = self.plan_item("LOGIC-01", lambda row: row.update(related_locations=["Section 3, proof", "Abstract"]))
         self.assertIn("- **Where:** Section 3, proof; Abstract\n", item)

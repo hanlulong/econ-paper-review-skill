@@ -26,7 +26,7 @@
     "python_version": "portable synthetic fixture",
     "node_version": null,
     "package_versions": {
-      "econ-review": "0.5.0"
+      "econ-review": "0.5.1"
     },
     "renderer": "latexmk-lualatex",
     "semantic_backend": null,

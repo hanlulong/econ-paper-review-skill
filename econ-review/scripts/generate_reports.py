@@ -914,7 +914,8 @@ def comment_location(row: dict[str, Any]) -> list[str]:
             if not any(names_location(part, label) for part in parts):
                 parts.append(label)
     if isinstance(page, int) and not re.search(r"\bpp?\. ?\d", " ".join(parts)):
-        parts.append(f"p. {page}")
+        # The page of the PDF file. A journal article prints another number.
+        parts.append(f"PDF p. {page}")
     return parts
 
 
@@ -935,7 +936,7 @@ def comment_heading(row: dict[str, Any], title: str) -> str:
         says_where = place in _PLAIN_PLACES or any(character.isdigit() for character in place)
         if not (says_where and names_location(title, part)):
             parts.append(part)
-    if len(parts) == 1 and re.fullmatch(r"p\. \d+", parts[0]):
+    if len(parts) == 1 and re.fullmatch(r"PDF p\. \d+", parts[0]):
         parts = location
     return f"{', '.join(parts)}: {title}" if parts else title
 

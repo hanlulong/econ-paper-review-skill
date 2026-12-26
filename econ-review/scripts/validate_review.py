@@ -5297,6 +5297,7 @@ def _collect_review_errors(
                     ledger,
                     validate_schema,
                     strict_current_contract=strict_burden_coverage,
+                    check_anchor_pages=compare_wording,
                 )
             )
             if run.get("mode") == "full" and strict_burden_coverage:
