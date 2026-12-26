@@ -277,13 +277,21 @@ _PLACES = [(re.compile(pattern), english) for pattern, english in (
     (rf"[<〈《\[【]?\s*(?:[图圖図]|그림)\s*({EXHIBIT_NUMBER})\s*[>〉》\]】]?", r" figure \1 "),
     (rf"第\s*({EXHIBIT_NUMBER})\s*表", r" table \1 "),
     (rf"第\s*({EXHIBIT_NUMBER})\s*[图圖図]", r" figure \1 "),
-    (rf"(?:公式|方程式?|等式|[数數]式|방정식|수식|(?<![{EAST_ASIAN}])[式식])\s*(\(?{_PLACE_NUMBER}\)?)", r" equation \1, "),
+    (rf"(?:公式|方程式?|等式|[数數]式|방정식|수식|(?<![{EAST_ASIAN}])[式식])\s*(\(?{_PLACE_NUMBER}\)?(?:-\({_PLACE_NUMBER}\))?)", r" equation \1, "),
     (rf"[第제]?\s*(\({_PLACE_NUMBER}\))\s*[式식]", r" equation \1, "),
     (rf"(?:[附付][录錄録]|補論|부록)(?:\s*({NUMBER_WORD})(?!\w))?", r" appendix \1 "),
     (r"摘要|要旨|要約|요약|초록", " abstract "),
     (r"引言|前言|[导導]论|導論|[绪緒]论|緒論|序論|はじめに|서론", " introduction "),
     (r"[结結]论|結論|[结結][语語]|おわりに|むすび|결론", " conclusion "),
 )]
+
+
+# "第2页至第4页" and "式（1）～（3）" become "第2至4页" and "式（1）-（3）".
+_REPEATED_UNIT = re.compile(
+    rf"({_PLACE_NUMBER})\s*(页|頁|ページ|쪽|페이지|段落|段|문단|단락|章|[节節]|장|절)\s*(?:[-~〜]|至|到|から|부터)\s*"
+    rf"[第제]?\s*({_PLACE_NUMBER})\s*\2(?:まで|까지)?"
+)
+_BRACKETED_RANGE = re.compile(rf"(?<=\))\s*(?:[~〜]|至|到|から|부터)\s*(?=\({_PLACE_NUMBER}\))")
 
 
 def _arabic_numeral(match: re.Match[str]) -> str:
@@ -306,6 +314,7 @@ def place_in_english(value: str) -> str:
         rf"{FORMAL_NUMBER_WORD}(?=、|\s*[章节節])", lambda match: match[0].translate(_FORMAL_NUMERALS),
         " ".join(one_width(value).translate(_ROMAN_NUMERALS).split()),
     )
+    value = _BRACKETED_RANGE.sub("-", _REPEATED_UNIT.sub(r"\1-\3\2", value))
     for pattern, english in _PLACES:
         def write(match: re.Match[str], english: str = english) -> str:
             place = re.sub(r"[~〜]|(?:至|到|から)第?", "-", match.expand(english))

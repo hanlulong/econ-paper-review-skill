@@ -795,6 +795,10 @@ class EastAsianLineTests(unittest.TestCase):
         for row in ([(72, 84, 100, "男"), (98, 110, 100, "女")], [(72, 110, 100, "本文的结"), (120, 132, 100, "论")]):
             self.assertEqual(self.joined(*row), [text for *_, text in row])
 
+    def test_an_equation_in_the_other_column_does_not_divide_a_title(self) -> None:
+        row = [(76, 84, 100, "5"), (100, 228, 100, "Ss モデルとその含意"), (370, 458, 100, "x = p + b - q + c - d"), (522, 534, 100, "(6)")]
+        self.assertEqual(self.joined(*row)[0], "5 Ss モデルとその含意")
+
     def test_other_text_beside_a_number_stays_where_it_is(self) -> None:
         for row in (
             [(72, 80, 100, "2"), (98, 200, 100, "Data")],

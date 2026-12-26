@@ -486,7 +486,7 @@ class GeneratePdfReportTests(unittest.TestCase):
         text = " ".join(" ".join((page.extract_text() or "") for page in reader.pages).split())
         for expected in (
             "0.031*** (0.010) and 0.012*** (0.004) if p<c, not p>c, at 5% & $20,000-$30,000.",
-            "0.12** for men but 0.05** for women, with $q^*$ and $p^*$.",
+            "0.12** for men but 0.05** for women, with q* and p*.",
             "A [new] model",
             "B_{t+1}=B_t; *** p<0.01, ** p<0.05, * p<0.1",
             "“1990-2000” with “1990–2000”",
@@ -568,7 +568,8 @@ class GeneratePdfReportTests(unittest.TestCase):
                     for annotation in page.get("/Annots") or []
                     if "/URI" in annotation.get_object().get("/A", {})
                 ]
-                self.assertIn("Y_t = C_t", text)
+                self.assertRegex(text, r"Y ?t = C ?t")
+                self.assertNotIn("$$", text)
                 self.assertIn("The next paragraph cites a page.", text)
                 self.assertEqual(addresses, ["https://example.org/p%C3%A4per"])
 
@@ -1083,6 +1084,31 @@ class OtherScriptTests(unittest.TestCase):
         for line in self.lines(MODULE.code_block("β = coefficient * " * 12, self.styles["code"]), 500):
             self.assertRegex(line, r"^\S.*(=|coefficient|\*) ?$")
         self.assertIsInstance(MODULE.code_block("if x:", self.styles["code"]), MODULE.Preformatted)
+
+    def test_a_formula_prints_as_one_and_a_complex_one_as_typed(self) -> None:
+        self.assertEqual(MODULE.inline_markup("If $\\rho<1$, then", MODULE.FONT_STATE), "If <i>ρ</i> &lt; 1, then")
+        self.assertEqual(MODULE.inline_markup("$\\frac{a}{b}$", MODULE.FONT_STATE), "$\\frac{a}{b}$")
+        reader = self.build("## The bound $10^6$ is wrong\n\n$$\\sum_i x_i$$\n", "Trade and Growth")
+        # "10^6" must not become "106" where nothing can be raised.
+        self.assertEqual(reader.outline[1][-1].title if isinstance(reader.outline[1], list) else "", "The bound 10^6 is wrong")
+        self.assertIn("$$\\sum_i x_i$$", reader.pages[2].extract_text())
+
+    def test_two_letters_that_a_formula_tells_apart_stay_apart(self) -> None:
+        for text, markup in (("𝒳 ≠ X", "<i>X</i> ≠ X"), ("𝐱 and 𝑥", "<b>x</b> and <i>x</i>"), ("`𝑥`", '<font name="ERMono">x</font>')):
+            self.assertEqual(MODULE.inline_markup(text, MODULE.FONT_STATE).replace(MODULE.FONT_STATE.mono, "ERMono"), markup)
+
+    def test_a_quotation_is_upright(self) -> None:
+        self.assertEqual(self.styles["quote"].fontName, MODULE.FONT_STATE.body)
+
+    def test_the_comma_stands_where_the_language_wants_it(self) -> None:
+        for left, font in ((True, "ERComma"), (False, "ERDroid")):
+            with mock.patch.object(MODULE, "COMMA_ON_THE_LEFT", left):
+                self.assertEqual(MODULE.font_runs("增长，", "ERBody"), [("ERDroid", "增长"), (font, "，")] if left else [(font, "增长，")])
+                self.assertEqual(MODULE.font_runs("，", "ERBold"), [(f"{font}Bold", "，")])
+        for text, left in (("数字金融，创新", True), ("賃金，雇用のデータ", True), ("數位金融，創新", False)):
+            self.build(f"## {text}\n\n> {text}\n", text)
+            self.assertEqual(MODULE.COMMA_ON_THE_LEFT, left, text)
+        self.build("## Check\n\nText.\n", "Trade and Growth")
 
     def test_only_bold_text_is_outlined(self) -> None:
         for markdown, outlined in (("**企业** and 创新", 1), ("企业 and **bold**", 0)):

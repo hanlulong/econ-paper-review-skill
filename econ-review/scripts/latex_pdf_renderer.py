@@ -459,7 +459,7 @@ def _math_span(text: str, index: int) -> tuple[str, int] | None:
         return None
     if (
         closer == "$" and has_east_asian(content) and AMOUNT.fullmatch(content)
-        and re.match(rf"\\|{WORD_CHARACTER}", text[after:])
+        and re.match(rf"\\|{WORD_CHARACTER}|[-+\u2212\uff0d]\.?\d", text[after:])
     ):
         # Money and a formula, with no space between: ``$14万元，系数$\beta$``.
         return None
@@ -1428,7 +1428,10 @@ def _mark_signs(source: str, in_text: str, in_formulas: str) -> str:
     The font for code lacks β, for example, which a formula must keep as it is.
     """
     def mark(sign: re.Match[str]) -> str:
-        return rf"\Rchar{{{ordinary_letters(sign.group(0))}}}"
+        character = sign.group(0)
+        if MATH_LETTER.match(character) and character not in in_formulas:
+            return rf"\ensuremath{{{character}}}"  # An ordinary "X" would pass for another symbol than "𝒳".
+        return rf"\Rchar{{{ordinary_letters(character)}}}"
 
     pieces = NOT_TEXT.split(source)
     if in_text:
@@ -1723,9 +1726,11 @@ def _compile(
     build_dir.mkdir(exist_ok=True)
     (root / "review.tex").write_text(source, encoding="utf-8", newline="\n")
     if r"\Rchar{" in source:
+        setup = EAST_ASIAN_SETUP.read_text(encoding="utf-8")
         for font in BUNDLED_FONTS.glob("*.ttf"):
-            # With its date, or LuaLaTeX would read the font anew for each report.
-            shutil.copy2(font, root)
+            if font.name in setup:
+                # With its date, or LuaLaTeX would read the font anew for each report.
+                shutil.copy2(font, root)
     return_code, command_log, _elapsed_ms = _run_toolchain(
         toolchain, root=root, build_dir=build_dir, environment=environment, timeout=timeout,
     )

@@ -63,7 +63,8 @@ def same_passage(content: str, canonical: str) -> bool:
     """
     def reading(text: str) -> str:
         # The line ends go first, because no space belongs after "，".
-        return one_width(running_text(text))
+        # Half-width "ﾃﾞ" becomes two characters, which are put together again.
+        return whole_letters(one_width(running_text(text)))
 
     quoted, plain = (whole_letters(drop_pdf_markers(text)) for text in (content, canonical))
     quoted = reading(quoted)

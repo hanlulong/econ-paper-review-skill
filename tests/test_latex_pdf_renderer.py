@@ -297,6 +297,8 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
         )
         # A lone sign set as math before a number is not a price.
         self.assertEqual(MODULE.render_inline("$-$0.8 and $<$0.05"), "$-$0.8 and $<$0.05")
+        text = "净收入分别为$1万和$−1万。"
+        self.assertEqual([(token.kind, token.text) for token in MODULE.inline_tokens(text)], [("text", text)])
 
     def test_links_keep_their_address_and_other_brackets_stay_text(self) -> None:
         doi = "https://doi.org/10.1016/S0304-3932(02)00116-7"
@@ -466,6 +468,11 @@ class EastAsianTextTests(unittest.TestCase):
         self.assertIn("% review place: Case $☆$\n", source)
         self.assertIn(rf"\$5 with \texttt{{\Rchar{{β}}}} and $\hat β$ and \(β {sign}\).", source)
         self.assertIn(f"\\[\nβ ≥ {sign}\n\\]\n\n\\[\nβ\n\\]", source)
+
+    def test_a_mathematical_letter_in_the_text_comes_from_the_math_font(self) -> None:
+        report = "# R\n\n## Case\n\nThe set 𝒳 is not X.\n"
+        self.assertIn(r"The set \ensuremath{𝒳} is not X.", self.source(report, lacking=("𝒳", "")))
+        self.assertIn(r"The set \Rchar{X} is not X.", self.source(report, lacking=("𝒳", "𝒳")))
 
     def test_the_log_tells_the_signs_of_the_text_from_those_of_the_formulas(self) -> None:
         fonts = {

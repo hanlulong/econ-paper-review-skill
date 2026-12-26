@@ -1269,7 +1269,8 @@ def join_labels(blocks: list[dict[str, Any]], skip: set[int]) -> list[dict[str, 
         if (
             fits and len(title["lines"]) <= 2 and abs(box[1] - y0) < y1 - y0
             and (centered or box[0] - x1 <= 3 * (y1 - y0))
-            and all(columns(text(other)) >= 20 for other in others)
+            # Not the cells of a table. The number of an equation in the other column is not one either.
+            and all(columns(text(other)) >= 20 or re.fullmatch(r"\(\d{1,3}\)", text(other)) for other in others)
         ):
             titles[id(label)] = title
     taken = {id(title) for title in titles.values()}

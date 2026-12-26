@@ -22,6 +22,7 @@ from east_asian import (  # noqa: E402
     one_width,
     place_in_english,
     running_text,
+    whole_letters,
     whole_phrase,
     word_count,
 )
@@ -371,8 +372,32 @@ def normalized_figure_identity(value: Any) -> str:
     return re.sub(r"^(?:appendix\s+)?fig(?:ure)?\.?\s+", "", normalized)
 
 
+_NAMED_EXHIBIT = re.compile(r"^((?:appendix\s+)?)(table|fig(?:ure)?)\.?\s+([^\s:;,()]*\d[^\s:;,()]*|[ivx]+\b)")
+
+
+def names_another_exhibit(key: Any, text: Any) -> bool:
+    """Whether both name an exhibit first, but not the same one: "Table 1" and "Figure 1", or "Table 2, column 1".
+
+    A list such as "Table 1 and 2" names each exhibit in it.
+    """
+    named = [
+        unicodedata.normalize("NFC", place_in_english(value)).casefold().strip() if isinstance(value, str) else ""
+        for value in (key, text)
+    ]
+    wanted, shown = map(_NAMED_EXHIBIT.match, named)
+    if not wanted or not shown:
+        return False
+    kind, number = wanted[2][:3], wanted[3].rstrip(".")
+    if shown[2][:3] == kind and shown[3].rstrip(".") == number:
+        return False
+    listed = rf"(?:\b(?:{'fig(?:ure)?' if kind == 'fig' else 'table'})s?\.?|\band|\bto|[,&/–-])\s*{re.escape(number)}(?![\w.]*\w)"
+    return (shown[2][:3] != kind and kind not in named[1]) or not re.search(listed, named[1])
+
+
 def identity_key_matches(key: Any, text: Any) -> bool:
     """Match a declared cue as a bounded phrase, avoiding Figure 1/Figure 10 collisions."""
+    if names_another_exhibit(key, text):
+        return False
     normalized_key = normalized_figure_identity(key)
     normalized_text = normalized_figure_identity(text)
     if not normalized_key or not normalized_text:
@@ -403,6 +428,8 @@ def normalized_table_identity(value: Any) -> str:
 
 def table_identity_key_matches(key: Any, text: Any) -> bool:
     """Match a table cue as a bounded phrase, avoiding Table 1/Table 10 collisions."""
+    if names_another_exhibit(key, text):
+        return False
     normalized_key = normalized_table_identity(key)
     normalized_text = normalized_table_identity(text)
     if not normalized_key or not normalized_text:
@@ -2411,7 +2438,8 @@ def normalize_quote(value: str) -> str:
 def normalize_source_transcription(value: str) -> str:
     """Normalize source prose without compatibility-folding mathematical glyphs."""
 
-    return one_width(running_text(unicodedata.normalize("NFC", drop_pdf_markers(value)))).translate(_QUOTE_FOLD)
+    value = one_width(running_text(unicodedata.normalize("NFC", drop_pdf_markers(value))))
+    return whole_letters(value).translate(_QUOTE_FOLD)
 
 
 def same_transcription(content: str, canonical: str) -> bool:

@@ -67,6 +67,9 @@ _HYPHENS = "-\u2010\u2011\u2013"
 _UNSPACED = re.compile(f"[{UNSPACED}]")
 _KOREAN = re.compile(f"[{HANGUL}]")
 _KOREAN_DIVISION = rf"(?:[ \t]*(?=\r?\n){_GAP})?"
+# The end of a line inside a full-width number or word, as in "２０" and "１６年".
+_WIDE_LINE_END = re.compile(rf"(?<=[０-９Ａ-Ｚａ-ｚ])\n(?=(?:{_GAP})?[０-９Ａ-Ｚａ-ｚ])")
+_WIDE_DIVISION = rf"(?:\u00ad(?:[ \t]*(?=\r?\n){_GAP})?)?"
 _LIGATURES = {"ffi": "\ufb03", "ffl": "\ufb04", "ff": "\ufb00", "fi": "\ufb01", "fl": "\ufb02"}
 
 ZERO_HIT_NOTE = (
@@ -74,6 +77,10 @@ ZERO_HIT_NOTE = (
     "and the notation, and look at any table or figure that exists only as an image."
 )
 
+_REFERENCES = re.compile(
+    r"(?im)^[^\w\n]*(?:\w{1,3}[^\w\n]+)?(?:参\s*考\s*文\s*献|參\s*考\s*文\s*獻|引用文献|참고\s*문헌|references|bibliography)[^\w\n]*$"
+    r"|\\begin\{thebibliography\}"
+)
 LANGUAGE_NOTE = (
     "Every search term is in Latin letters, but most of the paper is not. "
     "Search for the words that the paper itself uses."
@@ -94,6 +101,8 @@ def _word_pattern(word: str) -> str:
             parts.append(korean_gap)
         elif pair.isalpha():
             parts.append(_DIVISION)
+        elif pair.isalnum():
+            parts.append(_WIDE_DIVISION)
         ligature = next((key for key in _LIGATURES if word[index:].casefold().startswith(key)), None)
         if ligature:
             letters = word[index:index + len(ligature)]
@@ -115,10 +124,18 @@ def _word_pattern(word: str) -> str:
     return "".join(parts)
 
 
+def searchable(text: str) -> str:
+    """Write a text in the form that the patterns search. Every character keeps its position.
+
+    A soft hyphen marks each place where a line ends inside a full-width number or word.
+    """
+    return one_width(_WIDE_LINE_END.sub("\u00ad", text))
+
+
 def phrase_pattern(phrase: str, *, ignore_case: bool = True) -> re.Pattern[str]:
     """Match a phrase as printed, across line breaks, blocks, and divided words.
 
-    Search ``one_width(text)``, in which every character keeps its position.
+    Search ``searchable(text)``, in which every character keeps its position.
     """
     words = whole_letters(one_width(phrase)).split()
     pattern = "".join(map(_word_pattern, words[:1]))
@@ -814,7 +831,7 @@ class SourceQuery:
         stop = False
         for source_id in selected_source_ids:
             text, integrity, ingestion = self.authenticate(source_id)
-            for match in expression.finditer(text if exact else one_width(text)):
+            for match in expression.finditer(text if exact else searchable(text)):
                 if skipped < offset:
                     skipped += 1
                     continue
@@ -971,7 +988,7 @@ class SourceQuery:
                     units.append((position, order, f"{source_id}: {title}"))
             positions = [unit[0] for unit in units]
             first = (0, 0, f"{source_id}: opening" if units else source_id)
-            searched = one_width(blank_running_heads(text))
+            searched = searchable(blank_running_heads(text))
             for term, pattern in patterns:
                 places: dict[tuple[int, str], list[re.Match[str]]] = {}
                 for match in pattern.finditer(searched):
@@ -988,7 +1005,7 @@ class SourceQuery:
                     for term, pattern in patterns:
                         if term in groups.get((source_id, number), {}).get("terms", []):
                             continue
-                        matches = list(pattern.finditer(one_width(page_text)))
+                        matches = list(pattern.finditer(searchable(page_text)))
                         if matches:
                             add(
                                 source_id, number, f"{source_id} p. {number}", term, len(matches),
@@ -1001,14 +1018,17 @@ class SourceQuery:
         )
 
     def terms_in_another_language(self, terms: list[str]) -> bool:
-        """Say whether every term is in Latin letters, but the paper is in Chinese, Japanese, or Korean."""
+        """Say whether every term is in Latin letters, but the paper is in Chinese, Japanese, or Korean.
+
+        Such a paper can have a long list of references in English, which does not count.
+        """
         if any(has_east_asian(term) or not re.search("[A-Za-z]", term) for term in map(one_width, terms)):
             return False
         paper = ""
         for source_id, source in self.sources.items():
             if source.get("role") == "manuscript":
                 try:
-                    paper += drop_pdf_markers(self.authenticate(source_id)[0])
+                    paper += _REFERENCES.split(drop_pdf_markers(self.authenticate(source_id)[0]))[0]
                 except ValueError:
                     continue  # absence_hits reports a source that it cannot search.
         return mostly_east_asian(paper)
