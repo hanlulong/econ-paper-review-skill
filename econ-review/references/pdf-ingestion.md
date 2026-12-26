@@ -194,10 +194,11 @@ Three page warnings are typical of Chinese, Japanese, and Korean PDFs:
   so it is not used, and the page is read by OCR or marked as `bounded`.
 - The page is printed in a script that the OCR language cannot read. The OCR text
   is not used. Run the ingestion again with the language that the warning names.
-- Characters are missing because Poppler has no data for a font that is not
-  embedded. They are absent from the page render too, so neither OCR nor a look
-  at the render finds them. Install `poppler-data` and run the ingestion again.
-  If most pages are affected, the ingestion stops.
+- Characters are missing because Poppler has no data for a font. This is common
+  with Japanese LaTeX papers, even when the font is embedded. The characters are
+  absent from the page render too, so neither OCR nor a look at the render finds
+  them. Install `poppler-data` and run the ingestion again. If most pages are
+  affected, the ingestion stops.
 
 Margin line numbers, as in a manuscript under submission, are left out of
 `manuscript.md` so that sentences read through. Each page record lists them in

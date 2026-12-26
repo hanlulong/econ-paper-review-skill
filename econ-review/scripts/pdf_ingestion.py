@@ -1581,9 +1581,9 @@ OCR_LANGUAGES = {
 }
 RIGHT_TO_LEFT_SCRIPTS = {"Arabic", "Hebrew"}
 NO_FONT_DATA = (
-    "a Chinese, Japanese, or Korean font of this PDF is not embedded, and Poppler has no data for it, so its text is "
-    "neither in the text layer nor on the page render. Install the data (conda install -c conda-forge poppler-data, "
-    "or apt install poppler-data) and run the ingestion again"
+    "Poppler has no data for a Chinese, Japanese, or Korean font of this PDF, so its text is neither in the text layer "
+    "nor on the page render. Install the data (conda install -c conda-forge poppler-data, or apt install poppler-data) "
+    "and run the ingestion again"
 )
 
 
@@ -1604,7 +1604,7 @@ def unread_script(render: Path, language: str) -> str | None:
     ).stdout
     rows = csv.DictReader(io.StringIO(table), delimiter="\t", quoting=csv.QUOTE_NONE)
     confidence = [float(row["conf"]) for row in rows if (row["text"] or "").strip()]
-    return script if not confidence or sum(confidence) / len(confidence) < 60 else None
+    return script if not confidence or sum(confidence) / len(confidence) < 50 else None
 
 
 def glyph_texts(pdf: Path) -> dict[int, list[str]]:

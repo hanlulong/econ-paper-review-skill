@@ -653,7 +653,7 @@ class ManuscriptGuardTests(unittest.TestCase):
         nonsense = ["(cid:1234)", "(cid:77)", "(cid:3100)"] * 10
         self.assertEqual(MODULE.pages_without_unicode({1: nonsense, 2: ["数", "字"] * 10, 3: ["(cid:77)"] * 10}), {1, 3})
         # Older English papers: Poppler reads these codes.
-        self.assertEqual(MODULE.pages_without_unicode({1: ["(cid:12)", *"office"] * 10}), set())
+        self.assertEqual(MODULE.pages_without_unicode({1: ["(cid:12)", *"ice"] * 10}), set())
 
     def test_the_script_of_a_page_is_compared_with_the_ocr_language(self) -> None:
         def tesseract(script: str, confidence: int) -> Any:
@@ -664,7 +664,7 @@ class ManuscriptGuardTests(unittest.TestCase):
             ("Han", 30, "eng", "Han"), ("Han", 30, "chi_sim+eng", None), ("Japanese", 30, "jpn_vert", None),
             ("Korean", 30, "chi_sim", "Korean"), ("Latin", 30, "eng", None),
             # The script was mistaken: English OCR is sure of its reading.
-            ("Han", 92, "eng", None),
+            ("Han", 92, "eng", None), ("Arabic", 55, "eng", None),
         ):
             with self.subTest(script=script, language=language), \
                     mock.patch.object(MODULE, "run", side_effect=tesseract(script, confidence)):
@@ -1534,7 +1534,10 @@ class PdfIngestionTests(unittest.TestCase):
                     manifest = self.ingest_here(pdf, root / "review")
                 self.assertEqual(manifest["quality"]["status"], "ready_for_review")
                 self.assertTrue(any("2 character(s)" in row and "poppler-data" in row for row in manifest["pages"][0]["warnings"]))
+                # OCR cannot find the characters either, because the page render lacks them.
+                make_text_pdf(pdf, [([(72, 600, "2020")], "")])
                 with mock.patch.object(MODULE, "glyph_texts", return_value={1: ["数"] * 900}), \
+                        mock.patch.object(MODULE, "extract_ocr", side_effect=AssertionError("no OCR here")), \
                         self.assertRaisesRegex(MODULE.IngestionError, "poppler-data"):
                     self.ingest_here(pdf, root / "second")
 
