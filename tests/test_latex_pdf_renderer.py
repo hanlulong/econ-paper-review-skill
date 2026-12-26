@@ -1321,22 +1321,24 @@ class RealXeLatexSmokeTests(unittest.TestCase):
     def test_every_language_prints_with_the_fonts_of_tex_and_with_the_bundled_ones(self) -> None:
         # The font for code lacks β and ≥.  They still print as usual in a formula.
         text = (
-            "显示**朱镕基**和*稳健*。產業與《數位》。国際貿易の『データ』。한국 *경제*의 **성장**. "
+            "显示￥5，**朱镕基**和*稳健*。產業與《數位》調查 国際貿易の『データ』。한국 *경제*의 **성장**. "
             "☆ $\\hat β ≥ x_β ☆$ `β ≥ 1` $β_工$ 👾"
         )
         source = MODULE.build_latex_source(
             paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE,
             documents=[document(f"# Referee report\n\n## 评价☆👾\n\n{text}\n")], lacking=("☆👾β≥", "☆"),
         )
-        fonts = r"\{(?:Fandol|HaranoAji|Un)[\w-]+\.[ot]tf\}"
-        self.assertEqual(len(re.findall(fonts, source)), 6)
-        for variant in (source, re.sub(fonts, "{absent.otf}", source)):
+        fonts = r"\{(?:Fandol|HaranoAji|Un|bsmi)[\w-]+\.[ot]tf\}"
+        self.assertEqual(len(re.findall(fonts, source)), 7)
+        arphic = subprocess.run(["kpsewhich", "bsmi00lp.ttf"], capture_output=True).returncode == 0
+        for variant, chinese in ((source, "ShanHei" if arphic else "Droid"), (re.sub(fonts, "{absent.otf}", source), "Droid")):
             log, pdf = self.compile(variant)
             font_of: dict[str, str] = {}
             pdf.pages[-1].extract_text(
                 visitor_text=lambda text, _cm, _tm, font, _size: font_of.update(dict.fromkeys(text, str(font)))
             )
-            for character, name in {"𝛽": "Math", "β": "DejaVu"}.items():
+            # Fandol has a dollar sign for ￥, and HaranoAji has no 查.
+            for character, name in {"￥": "Droid", "查": chinese, "𝛽": "Math", "β": "DejaVu"}.items():
                 self.assertIn(name, font_of[character], character)
             self.assertEqual(MODULE._missing_text(log, source), (
                 [], ["Referee Report, 评价☆👾: the PDF cannot show 👾 (U+1F47E); write this in words"],

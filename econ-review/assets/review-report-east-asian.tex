@@ -17,12 +17,14 @@
 \def\Review@fonts@hans{%
   \Review@face{hans@serif}{FandolSong-Regular.otf}{BoldFont=FandolSong-Bold.otf,ItalicFont=FandolKai-Regular.otf}%
   \Review@face{hans@sans}{FandolHei-Regular.otf}{BoldFont=FandolHei-Bold.otf}}
-% The fonts that TeX Live has for traditional Chinese are uneven and lack a bold.
-% Its Japanese fonts have nearly all the characters.
+% The fonts that TeX Live has for traditional Chinese are uneven and lack a bold, so
+% its Japanese fonts serve.  They lack some common characters, such as 值 and 查;
+% in serif text these come from a Chinese font.
 \def\Review@haranoaji#1{%
   \Review@face{#1@serif}{HaranoAjiMincho-Regular.otf}{BoldFont=HaranoAjiMincho-Bold.otf,ItalicFont=HaranoAjiGothic-Regular.otf}%
   \Review@face{#1@sans}{HaranoAjiGothic-Regular.otf}{BoldFont=HaranoAjiGothic-Bold.otf}}
-\def\Review@fonts@hant{\Review@haranoaji{hant}}
+\def\Review@fonts@hant{\Review@haranoaji{hant}%
+  \Review@face{hant@spare}{bsmi00lp.ttf}{AutoFakeBold=2.5,ItalicFont=DroidSansFallback.ttf}}
 \def\Review@fonts@ja{\Review@haranoaji{ja}}
 \def\Review@fonts@ko{%
   \Review@face{ko@serif}{UnBatang.ttf}{BoldFont=UnBatangBold.ttf,ItalicFont=UnDotum.ttf}%
@@ -30,12 +32,24 @@
 
 % \ReviewText{<language>}{<text>} sets text beside the Latin serif or sans font.
 \edef\Review@rm{\rmdefault}
-\protected\def\ReviewText#1#2{{\csname Review@#1@\ifx\f@family\Review@rm serif\else sans\fi\endcsname#2}}
+\protected\def\ReviewText#1#2{{%
+  \ifx\f@family\Review@rm
+    \def\Review@spare{\csname Review@#1@spare\endcsname}\csname Review@#1@serif\endcsname
+  \else
+    \csname Review@#1@sans\endcsname
+  \fi
+  #2}}
+\let\Review@spare\relax
 % One character, in the first font that has it.  An empty box and a line in the
 % log, which the renderer reads, stand for a character that no font has.
 \protected\def\Rchar#1{%
-  \Review@char\relax{#1}{\Review@char\Review@dejavu{#1}{\Review@char\Review@droid{#1}{%
-    \wlog{Missing character: There is no #1 in font}\ReviewUnchecked}}}}
+  \ifnum`#1="FFE5 % Fandol draws the full-width yen sign as a dollar sign.
+    {\Review@droid#1}%
+  \else
+    \Review@char\relax{#1}{\Review@char\Review@spare{#1}{%
+      \Review@char\Review@dejavu{#1}{\Review@char\Review@droid{#1}{%
+        \wlog{Missing character: There is no #1 in font}\ReviewUnchecked}}}}%
+  \fi}
 \def\Review@char#1#2#3{{#1\iffontchar\font`#2 #2\else#3\fi}}
 % The space between two characters, in ems, at which a line may end.
 \protected\def\Rspace#1{\hskip#1em plus.05em minus.02em\relax}
