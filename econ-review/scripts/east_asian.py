@@ -163,6 +163,22 @@ def whole_phrase(phrase: str) -> str:
 
 # --- Reading a printed passage -----------------------------------------------
 
+# The fonts of the typesetting system Founder, which many Chinese journals use,
+# keep some signs under private codes, and some under GBK codes read as Unicode.
+_FOUNDER_SIGNS = {
+    0x1001B0: "．", 0x1001B3: "’", 0x1001BA: "…", 0x100170: "·",
+    **{code: chr(code + 0x5B60) for code in range(0xA3A1, 0xA3FF)}, 0xA3AE: "。",
+}
+_WIDE_LATIN = "０-９Ａ-Ｚａ-ｚ"
+
+
+def typeset_signs(value: str) -> str:
+    """Give the signs of a Chinese journal the characters that its pages show."""
+    signs = value.translate(_FOUNDER_SIGNS)
+    if signs != value:
+        signs = signs.replace("«", "《").replace("»", "》")
+    return re.sub(f"(?<=[{_WIDE_LATIN}])[￣⁃]|[￣⁃](?=[{_WIDE_LATIN}])", "-", signs)
+
 
 def join_lines(value: str) -> str:
     """Undo the line breaks of a printed passage; a blank line still ends a paragraph.

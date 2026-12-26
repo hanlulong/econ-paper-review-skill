@@ -636,6 +636,41 @@ class EastAsianLineTests(unittest.TestCase):
             ["变量", "均值", "한국", "경제"],
         )
 
+    @staticmethod
+    def read(*blocks: list[list[tuple[float, float, float, float, str]]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """The blocks and the page record for what Poppler returns: blocks of lines of (left, top, right, bottom, text)."""
+        def box(words: list[tuple[Any, ...]]) -> str:
+            x0, y0, x1, y1 = (pick(word[index] for word in words) for index, pick in enumerate((min, min, max, max)))
+            return f'xMin="{x0}" yMin="{y0}" xMax="{x1}" yMax="{y1}"'
+
+        page = "".join(
+            f"<block {box([word for line in lines for word in line])}>" + "".join(
+                f"<line {box(line)}>" + "".join(f"<word {box([word])}>{word[4]}</word>" for word in line) + "</line>"
+                for line in lines
+            ) + "</block>" for lines in blocks
+        )
+        xhtml = f'<html xmlns="http://www.w3.org/1999/xhtml"><body><page width="595" height="842">{page}</page></body></html>'
+
+        def pdftotext(command: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+            if Path(str(command[0])).name == "pdftotext":
+                Path(command[-1]).write_text(xhtml, encoding="utf-8")
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(MODULE, "run", side_effect=pdftotext):
+            (page_record,), rows, _ = MODULE.parse_bbox_layout(Path("unused.pdf"), Path(tmp), "SRC-01")
+        return rows, page_record
+
+    def test_the_private_signs_of_chinese_journals_are_read(self) -> None:
+        rows, page = self.read([[
+            (72, 100, 160, 112, "系数为０\U001001b0"), (162, 100, 190, 112, "０６６９ꎬ"), (192, 100, 300, 112, "见«规划»ꎮ"),
+            (302, 100, 360, 112, "ＰＳＭ￣ＤＩＤ"),
+        ]])
+        self.assertEqual(rows[0]["raw_text"], "系数为０．０６６９，见《规划》。ＰＳＭ-ＤＩＤ")
+        self.assertEqual(page["unreadable_glyphs"], [])
+        # French quotation marks, and these signs in other text, stay.
+        self.assertEqual(self.read([[(72, 100, 300, 112, "«effet» a￣b 数")]])[0][0]["raw_text"], "«effet» a￣b 数")
+        self.assertEqual(MODULE.likely_glyph("\ue012", "ABCDEF+O3-PK748602"), "*")
+
     def joined(self, *items: tuple[float, float, float, str]) -> list[str]:
         """The text of each block after its label was put back; an item is (left, right, top, text)."""
         blocks = [

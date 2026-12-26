@@ -84,6 +84,7 @@ from east_asian import (  # noqa: E402
     mostly_right_to_left,
     one_width,
     place_in_english,
+    typeset_signs,
 )
 from safe_io import canonical_portable_path, strict_json_load  # noqa: E402
 
@@ -778,6 +779,8 @@ def likely_glyph(char: str, font: str | None, names: dict[int, str] | None = Non
         return _SYMBOL_FONT.get(ord(char))
     if name in {"hyhwpeq", "hancomeqn"}:
         return _HANGUL_EQUATION_FONT.get(ord(char))
+    if re.match(r"(?:e-[a-z]+|o3)-pk", name):  # Founder, in Chinese journals.
+        return {0xE010: ".", 0xE011: "-", 0xE012: "*"}.get(ord(char))
     return None
 
 
@@ -827,7 +830,7 @@ def original_word_texts(raw: bytes) -> dict[int, str]:
     return {
         ordinal: html.unescape(match.group(1))
         for ordinal, match in enumerate(re.finditer(
-            r"<word\b[^>]*>(.*?)</word>", raw.decode("utf-8"), re.DOTALL,
+            r"<word\b[^>]*>(.*?)</word>", typeset_signs(raw.decode("utf-8")), re.DOTALL,
         ))
         if any(not xml_10_character_allowed(character) for character in match.group(1))
     }
@@ -1224,7 +1227,7 @@ def parse_bbox_layout(
     try:
         raw = bbox_path.read_bytes()
         sanitized, repairs = sanitize_poppler_xhtml(raw)
-        root = ET.fromstring(sanitized)
+        root = ET.fromstring(typeset_signs(sanitized))
     except OSError as exc:
         raise IngestionError(f"cannot read pdftotext bbox output: {exc}") from exc
     except ET.ParseError as exc:
