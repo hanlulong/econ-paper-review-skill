@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from east_asian import HANGUL, SAME_GLYPH, has_east_asian, running_text, whole_letters
+from east_asian import HANGUL, has_east_asian, one_width, running_text, whole_letters
 
 
 _MARKER = r"<!-- (?:PDF page \d+|SRC-\d{2,}-PDF-B\d{4,};[^<>]*) -->"
@@ -53,11 +53,16 @@ def same_passage(content: str, canonical: str) -> bool:
     layer does not say whether the hyphen of a split word belongs to the word
     ("labor-market") or only to the line ("employ-ment"), so the quotation may
     keep it or drop it. Nor does it say whether a Korean line ends inside a word,
-    so the quotation may have a space there or none.
+    so the quotation may have a space there or none. Full-width digits, letters
+    and signs, as in "１２．５％", may be written in the ordinary way.
     """
-    quoted = running_text(whole_letters(drop_pdf_markers(content)).translate(SAME_GLYPH))
-    plain = whole_letters(drop_pdf_markers(canonical)).translate(SAME_GLYPH)
-    if quoted == running_text(plain):
+    def reading(text: str) -> str:
+        # The line ends go first, because no space belongs after "，".
+        return one_width(running_text(text))
+
+    quoted, plain = (whole_letters(drop_pdf_markers(text)) for text in (content, canonical))
+    quoted = reading(quoted)
+    if quoted == reading(plain):
         return True
     pattern, end = "", 0
     for match in _OPEN_LINE_END.finditer(plain):
@@ -67,9 +72,9 @@ def same_passage(content: str, canonical: str) -> bool:
             sides = plain[match.start() - 1] + plain[match.end()]
             if dash in "-\u00ad\u2010" and sides.isalpha() and not has_east_asian(sides):
                 joint = f"(?:{joint})?"
-        pattern += re.escape(running_text(plain[end:match.start()])) + joint
+        pattern += re.escape(reading(plain[end:match.start()])) + joint
         end = match.end()
-    return end > 0 and re.fullmatch(pattern + re.escape(running_text(plain[end:])), quoted) is not None
+    return end > 0 and re.fullmatch(pattern + re.escape(reading(plain[end:])), quoted) is not None
 
 
 def matches_source_text(content: object, canonical: object) -> bool:

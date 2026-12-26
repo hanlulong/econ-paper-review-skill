@@ -324,6 +324,8 @@ class EastAsianSourceTextTests(unittest.TestCase):
         # Some PDFs store a radical in place of the character that looks the same.
         self.check(printed("企业的⼯", "业产值"), (("企业的工业产值", True), ("企业的土业产值", False)))
         self.check(printed("企业的工", "业产值"), (("企业的⼯业产值", True),))
+        # Many journals store digits and Latin letters with the width of a Chinese character.
+        self.check(printed("增加约１２．５％，", "ＧＤＰ上升"), (("增加约12.5%，GDP上升", True), ("增加约12.6%，GDP上升", False)))
 
     def test_a_japanese_line_end_is_nothing(self) -> None:
         full = "標本は４７都道府県、２０１０年から２０１９年までであり、クラスターを用いた。"
@@ -365,6 +367,7 @@ class EastAsianSourceTextTests(unittest.TestCase):
         for term, passage, expected in (
             ("企业专利数量", self.CHINESE, True), ("聚类", self.CHINESE, True), ("平行趋势", self.CHINESE, False),
             ("クラスター", self.JAPANESE, True), ("하나이다", self.KOREAN, True), ("GMMestimator", self.CHINESE, False),
+            ("Treat", "变量Ｔｒｅａｔ为", True),
         ):
             with self.subTest(term=term):
                 self.assertEqual(validate_review.term_occurs(term, passage), expected)

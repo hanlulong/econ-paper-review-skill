@@ -19,6 +19,7 @@ from east_asian import (  # noqa: E402
     EAST_ASIAN,
     HANGUL,
     is_east_asian,
+    one_width,
     place_in_english,
     running_text,
     whole_phrase,
@@ -2410,7 +2411,7 @@ def normalize_quote(value: str) -> str:
 def normalize_source_transcription(value: str) -> str:
     """Normalize source prose without compatibility-folding mathematical glyphs."""
 
-    return running_text(unicodedata.normalize("NFC", drop_pdf_markers(value))).translate(_QUOTE_FOLD)
+    return one_width(running_text(unicodedata.normalize("NFC", drop_pdf_markers(value)))).translate(_QUOTE_FOLD)
 
 
 def same_transcription(content: str, canonical: str) -> bool:
