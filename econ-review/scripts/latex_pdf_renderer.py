@@ -187,7 +187,11 @@ MATH_ENVIRONMENT_ARGUMENT = re.compile(r"\s*\{([^{}]+)\}")
 SAFE_MATH_ENVIRONMENTS = frozenset(
     {"aligned", "alignedat", "cases", "matrix", "pmatrix", "bmatrix", "smallmatrix", "split", "gathered"}
 )
-MISSING_CHARACTER = re.compile(r"Missing character: There is no ([^\s\x00-\x7f]+)(?: \(U\+[0-9A-F]+\))? in font")
+MISSING_CHARACTER = re.compile(r"Missing character: There is no ([^\x00-\x7f]+)(?: \(U\+[0-9A-F]+\))? in font(.*)")
+# A formula in the TeX source, or a comment line that names a place in the messages.
+NOT_TEXT = re.compile(
+    r"(^%[^\n]*|(?<!\\)\$.*?(?<!\\)\$|\\\(.*?\\\)|\\\[\n.*?\n\\\])", re.MULTILINE | re.DOTALL,
+)
 TEX_ERROR = re.compile(r"^(?:\./)?review\.tex:(?P<line>\d+): (?P<message>.+)$", re.MULTILINE)
 MISSING_FROM_TEX = re.compile(r"File `(?P<file>[^'\n]+)' not found|The font \"(?P<font>[^\"\n]+)\" cannot")
 MISSING_GLYPH_PATTERNS = (
@@ -1401,6 +1405,22 @@ def _add_fonts(source: str, texts: Iterable[str]) -> str:
     return source.replace(r"\begin{document}", setup + r"\begin{document}", 1)
 
 
+def _mark_signs(source: str, in_text: str, in_formulas: str) -> str:
+    """Let the bundled fonts print the characters that the text fonts or the math font lack.
+
+    The font for code lacks β, for example, which a formula must keep as it is.
+    """
+    pieces = NOT_TEXT.split(source)
+    if in_text:
+        pieces[::2] = [re.sub(f"[{in_text}]", r"\\Rchar{\g<0>}", piece) for piece in pieces[::2]]
+    if in_formulas:
+        pieces[1::2] = [
+            piece if piece.startswith("%") else re.sub(f"[{in_formulas}]", r"{\\text{\\Rchar{\g<0>}}}", piece)
+            for piece in pieces[1::2]
+        ]
+    return "".join(pieces)
+
+
 def build_latex_source(
     *,
     paper_title: str,
@@ -1408,11 +1428,12 @@ def build_latex_source(
     documents: Sequence[ReviewDocument],
     template_path: Path = DEFAULT_TEMPLATE,
     page_size: str = "letter",
-    lacking: str = "",
+    lacking: tuple[str, str] = ("", ""),
 ) -> str:
     """Build a complete standalone TeX source without executing user TeX.
 
-    *lacking* lists the characters that the Latin fonts of this computer lack.
+    *lacking* lists the characters that the text fonts of this computer lack,
+    and those that its math font lacks.
     """
     if not paper_title.strip():
         raise ValueError("paper_title must be the manuscript's actual non-empty title")
@@ -1449,13 +1470,8 @@ def build_latex_source(
         "%%PAGE_SIZE_OPTION%%": "letterpaper" if page_size == "letter" else "a4paper",
         "%%BODY%%": "\n\n".join(body),
     }
-    if lacking:
-        # The lines that begin with % name a place in the messages.
-        sign = re.compile(rf"^%.*|[{re.escape(lacking)}]", re.MULTILINE)
-        for name in ("%%PAPER_TITLE%%", "%%HEADER_TITLE%%", "%%BODY%%"):
-            values[name] = sign.sub(
-                lambda found: found[0] if found[0].startswith("%") else rf"\Rchar{{{found[0]}}}", values[name],
-            )
+    for name in ("%%PAPER_TITLE%%", "%%HEADER_TITLE%%", "%%BODY%%"):
+        values[name] = _mark_signs(values[name], *lacking)
     source = template
     for placeholder, value in values.items():
         if placeholder not in source:
@@ -1714,8 +1730,9 @@ def _missing_text(log_text: str, source: str) -> tuple[list[str], list[str]]:
     """Name what the PDF lacks, with the place: errors for letters, and notes for other signs."""
     lines = source.split("\n")
     places: dict[str, list[str]] = {}
+    absent = [character for character, _font in MISSING_CHARACTER.findall(log_text)]
     # The Latin fonts have Hebrew letters, but TeX would print them in reversed order.
-    absent = "".join([*MISSING_CHARACTER.findall(log_text), *re.findall(f"[{RIGHT_TO_LEFT}]", source)])
+    absent += re.findall(f"[{RIGHT_TO_LEFT}]", source)
     for character in dict.fromkeys(absent):
         found = dict.fromkeys(
             _place(lines, number).removesuffix(": ") or "cover page (run.json.paper_title)"
@@ -1757,10 +1774,15 @@ def _log_diagnostics(
     return tuple(diagnostics)
 
 
-def _lacking(log_text: str) -> str:
-    """The characters that the Latin fonts lack and that a bundled font may have."""
-    missing = dict.fromkeys("".join(MISSING_CHARACTER.findall(log_text)))
-    return "".join(character for character in missing if not is_east_asian(character))
+def _lacking(log_text: str) -> tuple[str, str]:
+    """The characters that the text fonts lack, and those that the math font lacks."""
+    in_text: dict[str, None] = {}
+    in_formulas: dict[str, None] = {}
+    for character, font in MISSING_CHARACTER.findall(log_text):
+        if not is_east_asian(character):
+            # A letter such as ñ is looked up in the old math font cmmi.
+            (in_formulas if re.search("math|cmmi", font, re.IGNORECASE) else in_text)[character] = None
+    return "".join(in_text), "".join(in_formulas)
 
 
 def _page_count(pdf_bytes: bytes) -> int | None:
@@ -1785,7 +1807,7 @@ def render_review_pdf(
     material_overfull_pt: float = 3.0,
 ) -> RenderResult:
     """Return PDF bytes and strict render provenance; write no persistent files."""
-    def build_source(lacking: str = "") -> str:
+    def build_source(lacking: tuple[str, str] = ("", "")) -> str:
         return build_latex_source(
             paper_title=paper_title,
             assessment_date=assessment_date,
@@ -1818,7 +1840,7 @@ def render_review_pdf(
             return_code, final_log = _compile(
                 toolchain, source, root=root, build_dir=build_dir, environment=environment, timeout=timeout,
             )
-            if lacking := _lacking(final_log):
+            if any(lacking := _lacking(final_log)):
                 source = build_source(lacking)
                 return_code, final_log = _compile(
                     toolchain, source, root=root, build_dir=build_dir, environment=environment, timeout=timeout,

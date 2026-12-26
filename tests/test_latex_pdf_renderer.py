@@ -371,7 +371,7 @@ class LatexMarkdownSafetyTests(unittest.TestCase):
 
 
 class EastAsianTextTests(unittest.TestCase):
-    def source(self, markdown: str, title: str = PAPER_TITLE, **options: str) -> str:
+    def source(self, markdown: str, title: str = PAPER_TITLE, **options: object) -> str:
         return MODULE.build_latex_source(
             paper_title=title, assessment_date=ASSESSMENT_DATE, documents=[document(markdown)], **options,
         )
@@ -442,11 +442,26 @@ class EastAsianTextTests(unittest.TestCase):
             self.assertNotIn(name, source)
 
     def test_signs_that_the_latin_fonts_lack_are_marked_everywhere_in_the_text(self) -> None:
-        source = self.source("# R\n\n## Case ①\n\nThe list has ①.\n", "Rule ①", lacking="①]")
+        source = self.source("# R\n\n## Case ①\n\nThe list has ①.\n", "Rule ①", lacking=("①", ""))
         self.assertIn("% review place: Case ①\n", source)
         self.assertIn("The list has \\Rchar{①}.", source)
         self.assertEqual(source.count(r"Rule \Rchar{①}"), 2)
         self.assertIn(r"pdftitle={Rule ①}", source)
+
+    def test_a_formula_keeps_a_sign_that_only_a_text_font_lacks(self) -> None:
+        formulas = "$\\hat β$ and \\(β ☆\\)", "$$β ≥ ☆$$", "$$\nβ\n$$"
+        source = self.source(f"# R\n\nIt costs \\$5 with `β` and {formulas[0]}.\n\n{formulas[1]}\n\n{formulas[2]}\n", lacking=("β≥", "☆"))
+        sign = r"{\text{\Rchar{☆}}}"
+        self.assertIn(rf"\$5 with \texttt{{\Rchar{{β}}}} and $\hat β$ and \(β {sign}\).", source)
+        self.assertIn(f"\\[\nβ ≥ {sign}\n\\]\n\n\\[\nβ\n\\]", source)
+
+    def test_the_log_tells_the_signs_of_the_text_from_those_of_the_formulas(self) -> None:
+        fonts = {
+            "β": "[LibertinusMono-Regular.otf]/OT:script=latn;!", "\u2009": '"name:Libertinus Mono:mode=node;"!',
+            "☆": '"name:Libertinus Math:mode=base;"!', "ñ": "cmmi10!", "𠮷": "",
+        }
+        log = "".join(f"Missing character: There is no {sign} (U+{ord(sign):04X}) in font {font}\n" for sign, font in fonts.items())
+        self.assertEqual(MODULE._lacking(log), ("β\u2009", "☆ñ"))
 
     def test_a_hebrew_letter_is_refused_although_the_latin_fonts_have_it(self) -> None:
         source = self.source("# R\n\n## Data\n\nThe paper says ש.\n")
@@ -1278,8 +1293,8 @@ class RealLuaLatexSmokeTests(unittest.TestCase):
 class RealXeLatexSmokeTests(unittest.TestCase):
     """Tectonic runs XeTeX.  XeLaTeX stands in for it, because it needs no download."""
 
-    def compile(self, source: str) -> str:
-        """Compile one pass and return its log."""
+    def compile(self, source: str) -> tuple[str, PdfReader]:
+        """Compile one pass and return its log and the PDF."""
         with tempfile.TemporaryDirectory(prefix="econ-review-xelatex-") as temporary:
             (Path(temporary) / "review.tex").write_text(source, encoding="utf-8")
             for font in MODULE.BUNDLED_FONTS.glob("*.ttf"):
@@ -1289,8 +1304,8 @@ class RealXeLatexSmokeTests(unittest.TestCase):
                 cwd=temporary, env={**os.environ, "max_print_line": "10000"}, capture_output=True, timeout=90, check=False,
             )
             log = (Path(temporary) / "review.log").read_text(encoding="utf-8", errors="replace")
-        self.assertEqual(completed.returncode, 0, log[-1500:])
-        return log
+            self.assertEqual(completed.returncode, 0, log[-1500:])
+            return log, PdfReader(io.BytesIO((Path(temporary) / "review.pdf").read_bytes()))
 
     def test_the_template_compiles_with_both_sets_of_fonts(self) -> None:
         source = MODULE.build_latex_source(
@@ -1300,22 +1315,33 @@ class RealXeLatexSmokeTests(unittest.TestCase):
         preferred = "{LibertinusSerif-Regular.otf}"
         self.assertIn(preferred, source)
         for variant in (source, source.replace(preferred, "{absent.otf}")):
-            log = self.compile(variant)
+            log, _pdf = self.compile(variant)
             self.assertEqual(MODULE._log_diagnostics(log, material_overfull_pt=3.0, source=source), ())
 
     def test_every_language_prints_with_the_fonts_of_tex_and_with_the_bundled_ones(self) -> None:
-        text = "显示**朱镕基**和*稳健*。產業與《數位》。国際貿易の『データ』。한국 *경제*의 **성장**. ☆ $β_工$ 👾"
+        # The font for code lacks β and ≥.  They still print as usual in a formula.
+        text = (
+            "显示**朱镕基**和*稳健*。產業與《數位》。国際貿易の『データ』。한국 *경제*의 **성장**. "
+            "☆ $\\hat β ≥ x_β ☆$ `β ≥ 1` $β_工$ 👾"
+        )
         source = MODULE.build_latex_source(
             paper_title=PAPER_TITLE, assessment_date=ASSESSMENT_DATE,
-            documents=[document(f"# Referee report\n\n## 总体评价\n\n{text}\n")], lacking="☆👾",
+            documents=[document(f"# Referee report\n\n## 评价☆👾\n\n{text}\n")], lacking=("☆👾β≥", "☆"),
         )
         fonts = r"\{(?:Fandol|HaranoAji|Un)[\w-]+\.[ot]tf\}"
         self.assertEqual(len(re.findall(fonts, source)), 6)
         for variant in (source, re.sub(fonts, "{absent.otf}", source)):
-            log = self.compile(variant)
+            log, pdf = self.compile(variant)
+            font_of: dict[str, str] = {}
+            pdf.pages[-1].extract_text(
+                visitor_text=lambda text, _cm, _tm, font, _size: font_of.update(dict.fromkeys(text, str(font)))
+            )
+            for character, name in {"𝛽": "Math", "β": "DejaVu"}.items():
+                self.assertIn(name, font_of[character], character)
             self.assertEqual(MODULE._missing_text(log, source), (
-                [], ["Referee Report, 总体评价: the PDF cannot show 👾 (U+1F47E); write this in words"],
+                [], ["Referee Report, 评价☆👾: the PDF cannot show 👾 (U+1F47E); write this in words"],
             ))
+            self.assertEqual([item.title for item in pdf.outline[1]], ["评价☆👾"])
 
 
 if __name__ == "__main__":
