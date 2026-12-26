@@ -64,7 +64,8 @@ PDF_PAGE_LOCATOR = re.compile(
 )
 # Canonical source locators deliberately retain exact ingestion provenance.
 # These tokens are useful to validators and later review rounds, but are not
-# meaningful author-facing locations.
+# meaningful author-facing locations. ASCII matching finds a token that touches
+# a Chinese letter, as in "见SRC-01".
 # "Household block: equations" and "block = 4 quarters" are ordinary economics, so
 # a bare "block:" counts only before a value that looks like an ingestion ID. In
 # "exogenous block: AR1 processes", AR1 does not.
@@ -83,7 +84,7 @@ AUDIT_LOCATOR_TOKEN = re.compile(
     r"|\bpage\s*=\s*[0-9]+\b"
     r"|<!--|-->"
     r")",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 VISIBLE_AUDIT_PROVENANCE = re.compile(
     r"(?:"
@@ -98,7 +99,7 @@ VISIBLE_AUDIT_PROVENANCE = re.compile(
     # The ingestion marker reads "...; page=3; bbox=...".
     r"|;\s*page\s*=\s*[0-9]+\b|\bpage\s*=\s*[0-9]+\s*;"
     r")",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 
 
@@ -1661,7 +1662,7 @@ AUTHOR_FACING_LITERATURE_DISPOSITIONS = {
 LITERATURE_REQUESTS = {"add_citation", "compare_directly"}
 
 INTERNAL_LITERATURE_ID = re.compile(
-    r"\b(?:EXT|WORK|QRYF?|ANC|CLM|SRC|LIT-(?:CMP|CLM|SCR|RND))-[0-9]{2,}\b"
+    r"\b(?:EXT|WORK|QRYF?|ANC|CLM|SRC|LIT-(?:CMP|CLM|SCR|RND))-[0-9]{2,}\b", re.ASCII,
 )
 
 LITERATURE_RELATION_PRIORITY = {
@@ -1722,7 +1723,7 @@ def _author_facing_sentence(value: Any, internal_ids: set[str], context: str) ->
     sentence = _sentence(value)
     leaked_ids = {
         internal_id for internal_id in sorted(internal_ids)
-        if re.search(rf"\b{re.escape(internal_id)}\b", sentence)
+        if re.search(rf"\b{re.escape(internal_id)}\b", sentence, re.ASCII)
     }
     leaked_ids.update(INTERNAL_LITERATURE_ID.findall(sentence))
     if leaked_ids:

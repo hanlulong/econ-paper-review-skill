@@ -193,7 +193,7 @@ def without_self_reference(value: Any, finding_id: str) -> str:
         rf"\b{re.escape(finding_id)}\b",
         "this finding",
         str(value or ""),
-        flags=re.IGNORECASE,
+        flags=re.IGNORECASE | re.ASCII,
     )
 
 

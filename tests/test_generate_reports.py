@@ -1228,6 +1228,17 @@ class GenerateReportsTests(unittest.TestCase):
                 MODULE.load(FIXTURE / "run.json"),
             )
 
+    def test_internal_ids_beside_chinese_letters_are_found(self) -> None:
+        for leaked in ("见SRC-01-PDF-B0012的数据", "依据anchor_id=ANC-01", "参见ANC-99一段"):
+            with self.subTest(leaked=leaked), self.assertRaisesRegex(ValueError, "exposes an internal source"):
+                MODULE.assert_author_facing_markdown_safe(leaked, "report.md")
+        for leaked in ("参见EXT-01的结果", "参见NOTE-1的结果"):
+            with self.subTest(leaked=leaked), self.assertRaises(ValueError):
+                MODULE._author_facing_sentence(leaked, {"NOTE-1"}, "row")
+        with self.assertRaisesRegex(ValueError, "internal source locator"):
+            MODULE.reader_facing_locator("第三节，见SRC-01所述", "row")
+        self.assertEqual(MODULE.reader_facing_locator("第三节，CHFS-2017调查", "row"), "第三节，CHFS-2017调查")
+
     def test_a_place_is_recognized_in_either_language(self) -> None:
         for text, location, expected in (
             ("表1的标准误未聚类", "表1", True), ("Table 1 reports the means", "表1", True), ("表1的标准误", "Table 1", True),
