@@ -5,7 +5,7 @@ All notable changes to Econ Review are recorded here. Versions follow
 `econ-review--vX.Y.Z`. The version is declared in both
 `econ-review/.claude-plugin/plugin.json` and `econ-review/.codex-plugin/plugin.json`.
 
-## 0.4.0 — not yet released
+## 0.4.0 — 2026-12-25
 
 This release fixes the problems that stopped or distorted finished reviews,
 makes the reports shorter and more accurate, and adds checks for four more
