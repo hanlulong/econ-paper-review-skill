@@ -1720,6 +1720,9 @@ def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tup
     if equation_candidate(text):
         return "equation_candidate", "medium"
     if y0 > page_height * 0.82 and columns(text) < 700:
+        # A page number such as "— 13 —" can stand above the bottom margin.
+        if re.fullmatch(r"([-–—―·•])\s*\d{1,4}\s*\1", one_width(text)):
+            return "header_footer", "high"
         return "footnote", "medium"
     heading_patterns = (
         r"^(?:\d+(?:\.\d+)*|[A-Z])\s+[A-Z][^.!?。]{1,100}$",

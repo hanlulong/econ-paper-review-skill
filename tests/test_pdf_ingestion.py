@@ -529,6 +529,12 @@ class PdfCandidateClassificationTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.classify(text)[0], "paragraph")
 
+    def test_a_page_number_between_dashes_is_not_a_footnote(self) -> None:
+        for text in ("— １３ —", "- 7 -", "·125·"):
+            self.assertEqual(self.classify(text, y0=690, y1=700)[0], "header_footer")
+        for text in ("— １３", "13", "-0.12-"):
+            self.assertEqual(self.classify(text, y0=690, y1=700)[0], "footnote")
+
     def test_east_asian_headings(self) -> None:
         for text in (
             "一、引言", "（二）数据来源", "第三章 研究设计", "3 实证结果", "3.2 变量定义", "3．稳健性检验", "2 データと推定方法", "Ⅳ. 분석결과",
