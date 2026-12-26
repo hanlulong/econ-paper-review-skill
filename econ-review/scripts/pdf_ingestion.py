@@ -595,8 +595,12 @@ def joined_pieces(words: list[dict[str, Any]]) -> list[str]:
     """The words of a line, with the pieces of a stretched Chinese or Japanese line put together.
 
     Poppler splits such a line where its characters stand a little apart. A
-    wider gap separates the cells of a table or two names, and stays.
+    wider gap separates the cells of a table or two names, and stays. So does the
+    space between two English words in full-width letters.
     """
+    def between_words(before: str, after: str) -> bool:
+        return bool(re.search("[Ａ-Ｚａ-ｚ][．，：；？）]?$", before) and re.match("[Ａ-Ｚａ-ｚ]", after))
+
     pieces: list[str] = []
     end: float | None = None
     for word in words:
@@ -605,7 +609,7 @@ def joined_pieces(words: list[dict[str, Any]]) -> list[str]:
             continue
         if (
             pieces and bbox and end is not None and is_unspaced(pieces[-1][-1]) and is_unspaced(text[0])
-            and bbox[0] - end < 0.5 * (bbox[3] - bbox[1])
+            and bbox[0] - end < (0.08 if between_words(pieces[-1][-2:], text) else 0.5) * (bbox[3] - bbox[1])
         ):
             pieces[-1] += text
         else:
@@ -1344,7 +1348,7 @@ def parse_bbox_layout(
             if bbox is None:
                 offpage_blocks.append(short_excerpt(text))
                 continue
-            if bbox != raw_bbox:
+            if bbox != raw_bbox and not watermark(text, raw_bbox):
                 overflow_blocks.append(short_excerpt(text))
             block_number += 1
             block_id = source_block_id(source_id, block_number)
@@ -1696,6 +1700,11 @@ def east_asian_heading(text: str) -> bool:
     return bool(EAST_ASIAN_HEADING.fullmatch(title) or EAST_ASIAN_HEADING_NAME.fullmatch(name))
 
 
+def watermark(text: str, bbox: list[float]) -> bool:
+    """Whether a block is one letter of the large grey words that some Chinese journals print across a page."""
+    return len(text) == 1 and is_unspaced_letter(text) and bbox[3] - bbox[1] >= 40
+
+
 def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tuple[str, str]:
     text = block["raw_text"].strip()
     first = text.splitlines()[0]
@@ -1706,7 +1715,7 @@ def classify_block(block: dict[str, Any], repeated: set[tuple[str, str]]) -> tup
     caption_kind = caption_candidate_kind(text)
     if caption_kind is not None:
         return caption_kind, "high"
-    if (zone, normalized) in repeated:
+    if (zone, normalized) in repeated or watermark(text, block["bbox"]):
         return "header_footer", "high"
     if equation_candidate(text):
         return "equation_candidate", "medium"

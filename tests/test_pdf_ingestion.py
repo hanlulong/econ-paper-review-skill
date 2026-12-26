@@ -682,6 +682,18 @@ class EastAsianLineTests(unittest.TestCase):
         rows, _ = self.read([[(115, 100, 160, 110, "2021")], [(72, 100, 120, 110, "in 20")]])
         self.assertEqual(rows[0]["raw_text"], "2021\nin 20")
 
+    def test_a_watermark_is_not_part_of_the_text(self) -> None:
+        rows, page = self.read([[(72, 100, 500, 112, "本文考察数字金融如何缓解")]], [[(540, 90, 620, 164, "经")]])
+        self.assertEqual([MODULE.classify_block(row, set())[0] for row in rows], ["paragraph", "header_footer"])
+        self.assertEqual(page["layout_warnings"], [])
+
+    def test_english_words_in_full_width_letters_keep_their_spaces(self) -> None:
+        rows, _ = self.read([[
+            (72, 100, 130, 112, "Ｂａｎｋ"), (131.8, 100, 190, 112, "Ｃｒｅｄｉｔ，"), (191.8, 100, 250, 112, "Ｎｏ．"),
+            (251.8, 100, 260, 112, "３"), (260.1, 100, 300, 112, "ｉｔ"),
+        ]])
+        self.assertEqual(rows[0]["raw_text"], "Ｂａｎｋ Ｃｒｅｄｉｔ， Ｎｏ．３ｉｔ")
+
     def joined(self, *items: tuple[float, float, float, str]) -> list[str]:
         """The text of each block after its label was put back; an item is (left, right, top, text)."""
         blocks = [
