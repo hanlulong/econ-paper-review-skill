@@ -32,7 +32,7 @@ from safe_io import (  # noqa: E402
     strict_json_load,
     strict_json_loads,
 )
-from query_source import SourceQuery, location_key  # noqa: E402
+from query_source import LANGUAGE_NOTE, SourceQuery, location_key  # noqa: E402
 from skill_version import keeps_earlier_wording  # noqa: E402
 from trust_spine import pdf_sources, validate_trust_spine  # noqa: E402
 from generate_verification import render as render_verification  # noqa: E402
@@ -2081,7 +2081,7 @@ def validate_absence_probes(
         if not rows and probe is None:
             continue
         finding_id = finding.get("id")
-        if any(len(str(row.get("scope_checked") or "").split()) < 2 for row in rows):
+        if any(word_count(str(row.get("scope_checked") or "")) < 2 for row in rows):
             errors.append(
                 f"finding {finding_id} says the paper leaves something out; scope_checked must name "
                 "the sections, notes, exhibits, and appendix parts read"
@@ -2107,6 +2107,11 @@ def validate_absence_probes(
         try:
             source_query = source_query or SourceQuery(review_dir)
             groups, _unsearched = source_query.absence_hits(terms)
+            if source_query.terms_in_another_language(terms):
+                errors.append(
+                    f"finding {finding_id} says the paper leaves something out, but its search cannot show that. "
+                    + LANGUAGE_NOTE
+                )
         except (OSError, UnicodeError, ValueError) as exc:
             errors.append(f"finding {finding_id} absence search could not run: {exc}")
             continue
