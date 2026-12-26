@@ -11,8 +11,8 @@ sys.path.insert(0, str(REPO_ROOT / "econ-review" / "scripts"))
 
 import east_asian  # noqa: E402
 from east_asian import (  # noqa: E402
-    columns, east_asian_letters, is_unspaced, join_lines, join_sentences, main_script, mostly_right_to_left, may_break, one_width, place_in_english, rare,
-    running_text, script_of, title_problem, with_full_stop, word_count,
+    columns, east_asian_letters, is_unspaced, join_lines, join_sentences, main_script, may_break, mostly_right_to_left,
+    one_width, place_in_english, rare, running_text, script_of, title_problem, with_full_stop, word_count,
 )
 
 
@@ -111,6 +111,7 @@ class PlaceTests(unittest.TestCase):
             "第三至五页": "page 3-5", "第十二节": "section 12", "제3절 2문단": "section 3, paragraph 2", "三、研究设计": "section 3, 研究设计",
             "p. 4, 第3节": "p. 4, section 3", "付録": "appendix",
             "參、實證結果": "section 3, 實證結果", "第伍章": "section 5", "圖參照": "圖參照",
+            "要約": "abstract", "補論1": "appendix 1",
         }.items():
             self.assertEqual(place_in_english(written), english)
 

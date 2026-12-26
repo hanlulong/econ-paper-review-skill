@@ -213,8 +213,8 @@ _PLACES = [(re.compile(pattern), english) for pattern, english in (
     (rf"第\s*({EXHIBIT_NUMBER})\s*表", r" table \1 "),
     (rf"第\s*({EXHIBIT_NUMBER})\s*[图圖図]", r" figure \1 "),
     (rf"(?:公式|方程式?|等式|[数數]式|방정식|수식|(?<![{EAST_ASIAN}])[式식])\s*(\(?{_PLACE_NUMBER}\)?)", r" equation \1, "),
-    (rf"[附付][录錄録]|부록", " appendix "),
-    (r"摘要|要旨|요약|초록", " abstract "),
+    (rf"[附付][录錄録]|補論|부록", " appendix "),
+    (r"摘要|要旨|要約|요약|초록", " abstract "),
     (r"引言|[导導]论|導論|[绪緒]论|緒論|序論|はじめに|서론", " introduction "),
     (r"[结結]论|結論|[结結][语語]|おわりに|むすび|결론", " conclusion "),
 )]

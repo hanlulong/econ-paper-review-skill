@@ -506,10 +506,11 @@ class PdfCandidateClassificationTests(unittest.TestCase):
         tables = (
             "表1 描述性统计", "表 2：基准回归", "表１　変数の定義", "第1表 記述統計", "表A1 稳健性检验", "附表1 变量定义", "续表2",
             "表5 是否上市", "表 6 汇报质量与融资约束", "表7 机制检验。", "<표 1> 기초통계량", "표 3. 회귀분석 결과", "表二 描述統計",
+            "表Ⅱ 基准回归", "表IV 主要结果", "续表", "（續表）", "表‐2 記述統計",
         )
         figures = (
             "图1 平行趋势检验", "圖 2：動態效果", "図3 推定結果", "第2図 雇用の推移", "[그림 1] 동태적 효과", "图5 为什么数字金融重要",
-            "图 6 展示效应", "图 3.1: 并排放置图片的示意。",
+            "图 6 展示效应", "图 3.1: 并排放置图片的示意。", "図−1 推計結果", "図1 はじめての雇用",
         )
         for kind, texts in (("caption_table", tables), ("caption_figure", figures)):
             for text in texts:
@@ -529,12 +530,13 @@ class PdfCandidateClassificationTests(unittest.TestCase):
         for text in (
             "一、引言", "（二）数据来源", "第三章 研究设计", "3 实证结果", "3.2 变量定义", "3．稳健性检验", "2 データと推定方法", "Ⅳ. 분석결과",
             "제2절 선행연구", "壹、緒論", "參︑實證結果", "摘要", "摘　要", "参考文献", "はじめに", "おわりに", "결론", "结论与政策建议",
+            "一 引言", "附录 A 数据说明", "附录一：证明", "付録1 データの出所", "要約", "4 倍差法估计", "3 个案分析", "3 家族企业",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.classify(text)[0], "heading")
         for text in (
             "10 年间企业数量增长了一倍", "二、三线城市的房价", "3 个地区的企业", "结论与政策建议。", "本文的结论", "10 년간의 자료를 이용하여.",
-            "2.4 断行和断页............ 15", "2015 年", "数字金融 0.052",
+            "2.4 断行和断页............ 15", "2015 年", "数字金融 0.052", "3 倍以上的企业", "附录A中给出了证明",
         ):
             with self.subTest(text=text):
                 self.assertNotEqual(self.classify(text)[0], "heading")
@@ -569,7 +571,7 @@ class PdfCandidateClassificationTests(unittest.TestCase):
 
     def test_east_asian_notes_belong_to_their_exhibit(self) -> None:
         for text in (
-            "注：括号内为标准误。", "资料来源：作者整理。", "（注）標準誤差は括弧内。", "出所：労働力調査", "주: 괄호 안은 표준오차", "자료: 통계청",
+            "注：括号内为标准误。", "资料来源：作者整理。", "（注）標準誤差は括弧内。", "出所：労働力調査", "（資料）厚生労働省", "주: 괄호 안은 표준오차", "자료: 통계청",
         ):
             self.assertTrue(MODULE.object_note({"raw_text": text}), text)
         for text in ("注意到这一结果", "数据来源于国家统计局", "주요 변수"):
@@ -626,6 +628,8 @@ class EastAsianLineTests(unittest.TestCase):
     def test_a_detached_number_goes_back_to_its_title(self) -> None:
         self.assertEqual(self.joined((72, 80, 100, "2"), (98, 200, 100, "データと推定方法")), ["2 データと推定方法"])
         self.assertEqual(self.joined((72, 90, 100, "II."), (105, 200, 100, "선행연구")), ["II. 선행연구"])
+        self.assertEqual(self.joined((64, 96, 100, "（一）"), (106, 148, 100, "计量模型")), ["（一） 计量模型"])
+        self.assertEqual(self.joined((64, 88, 100, "貳、"), (106, 148, 100, "研究方法")), ["貳、 研究方法"])
         self.assertEqual(
             self.joined((200, 225, 100, "表 1"), (72, 80, 300, "0.5"), (240, 330, 100, "描述性统计")),
             ["表 1 描述性统计", "0.5"],
@@ -638,6 +642,10 @@ class EastAsianLineTests(unittest.TestCase):
             [(72, 80, 100, "2"), (200, 300, 100, "推定方法")],
         ):
             self.assertEqual(self.joined(*row), [text for *_, text in row])
+        # A list whose numbers stand apart: no title is written twice.
+        numbers = [{"bbox": [72, y, 80, y + 12], "lines": [self.words((72, 80, n))]} for y, n in ((100, "1"), (114, "2"))]
+        titles = {"bbox": [98, 100, 180, 126], "lines": [self.words((98, 180, "样本选择")), self.words((98, 180, "变量定义"))]}
+        self.assertEqual([len(block["lines"]) for block in MODULE.join_labels([*numbers, titles], set())], [2, 1])
 
 
 class ManuscriptGuardTests(unittest.TestCase):

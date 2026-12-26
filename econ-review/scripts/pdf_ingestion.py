@@ -946,9 +946,10 @@ def margin_line_numbers(layout: list[list[dict[str, Any]]]) -> list[list[dict[st
     return found
 
 
-# "2", "2.1", "II.", "第1章" or "表 1", printed apart from the title that follows.
+# "2", "2.1", "II.", "(一)", "第1章" or "表 1", printed apart from the title that follows.
 DETACHED_LABEL = re.compile(
-    rf"(?:[1-9]\d?(?:\.\d{{1,2}})*|[IVX]{{1,4}}|[Ⅰ-Ⅻ]|{NUMBER_WORD}|[第제]\s*\d+\s*[章节節장절])[.、]?"
+    rf"(?:[1-9]\d?(?:\.\d{{1,2}})*|[IVX]{{1,4}}|[Ⅰ-Ⅻ]|{NUMBER_WORD}|{FORMAL_NUMBER_WORD}|\({NUMBER_WORD}\)"
+    r"|[第제]\s*\d+\s*[章节節장절])[.、]?"
     rf"|[<\[]?\s*(?:[表图圖図]|표|그림)\s*{EXHIBIT_NUMBER}\s*[>\]]?[.:]?"
 )
 
@@ -979,8 +980,9 @@ def join_labels(blocks: list[dict[str, Any]], skip: set[int]) -> list[dict[str, 
         title, *others = right_of(label) or [label]
         words, (_, y0, x1, y1) = text(title), label["bbox"]
         if (
-            east_asian_letters(words) >= 2 and columns(words) <= 80 and "。" not in words
-            and title["bbox"][0] - x1 <= 3 * (y1 - y0) and all(columns(text(other)) >= 20 for other in others)
+            east_asian_letters(words) >= 2 and columns(words) <= 80 and "。" not in words and len(title["lines"]) <= 2
+            and abs(title["bbox"][1] - y0) < y1 - y0 and title["bbox"][0] - x1 <= 3 * (y1 - y0)
+            and all(columns(text(other)) >= 20 for other in others)
         ):
             titles[id(label)] = title
     taken = {id(title) for title in titles.values()}
@@ -1225,18 +1227,19 @@ def caption_candidate_kind(text: str) -> str | None:
 
 # These patterns read lines whose full-width digits and signs are ordinary ones.
 EAST_ASIAN_CAPTION = re.compile(
-    r"(?P<open>[<〈《\[【〔(])?\s*(?:续|續|附录?|附錄|付録?|부록?)?\s*"
-    rf"(?P<kind>[图圖図]表|[表图圖図]|도표|표|그림)\s*(?:[IVXⅠ-Ⅻ]+[.-])?(?P<number>{EXHIBIT_NUMBER})"
+    r"(?P<open>[<〈《\[【〔(])?\s*(?:[续續続]|附录?|附錄|付録?|부록?)?\s*"
+    r"(?P<kind>[图圖図]表|[表图圖図]|도표|표|그림)\s*"
+    rf"(?:[IVXⅠ-Ⅻ]+[.-])?(?P<number>{EXHIBIT_NUMBER}|[IVX]+(?![A-Za-z])|[Ⅰ-Ⅻ])"
     r"(?:\s*(?P<close>[>〉》\]】〕)]))?(?P<tail>.*)"
 )
 # What follows the number when a sentence starts with it. The exceptions are
-# words that start a title: 的士, 了解, がん, のれん and とうもろこし.
+# words that start a title: 的士, 了解, はじめ, がん, のれん and とうもろこし.
 EAST_ASIAN_SENTENCE = re.compile(
     r"\s*(?:[,。;)」』]|所[示列]|可[以知见見]|中[的,可第列报報给給显顯各]|的(?!士)"
     r"|(?:[和与與及或至到、~と]|および|및)\s*[<〈\[(]?\s*(?:附?[表图圖図표]|그림|第|\d)"
     rf"|(?:第|(?=\())(?:[\s\d()、~和与至到-]|{NUMBER_WORD})+[列行栏欄]"
     rf"|[{HAN}]{{1,5}}了(?!解)"
-    r"|は|を|が(?!ん)|に|の(?!れん)|で|と(?!うも)|も|から|より)"
+    r"|は(?!じめ)|を|が(?!ん)|に|の(?!れん)|で|と(?!うも)|も|から|より)"
     r"|(?:\s*(?:은|는|을|를|에서|에서는)|이|가|에|에는|의|과|와|로|으로|부터|까지|도)(?=[\s,.)]|$)"
     r"|.*[다요]\.(?:\s|$)"
 )
@@ -1254,7 +1257,10 @@ def east_asian_caption_kind(line: str) -> str | None:
     false positive, and a missed caption hides an exhibit, so doubt keeps the
     caption.
     """
-    line = re.sub(rf"^第\s*({EXHIBIT_NUMBER})\s*([表图圖図])", r"\2\1", one_width(line))
+    line = re.sub(r"[‐-―−ー](?=\d)", "-", one_width(line))
+    if re.fullmatch(r"\(?[续續続]上?表\)?", line.strip()):
+        return "caption_table"  # The rest of a table, on the next page.
+    line = re.sub(rf"^第\s*({EXHIBIT_NUMBER})\s*([表图圖図])", r"\2\1", line)
     match = EAST_ASIAN_CAPTION.match(line)
     if not match or (match["close"] and not match["open"]):
         return None
@@ -1402,10 +1408,11 @@ def math_dominated_heading_text(text: str) -> bool:
 
 # "10 年间" and "二、三线城市" start a line of a sentence, and ".." is in a table of contents.
 EAST_ASIAN_HEADING = re.compile(
-    rf"(?!.*\.\.)(?:(?:{NUMBER_WORD}|{FORMAL_NUMBER_WORD})[、.](?![二三四五六七八九][线線季产產])|\({NUMBER_WORD}\)"
+    rf"(?!.*\.\.)(?:(?:{NUMBER_WORD}|{FORMAL_NUMBER_WORD})(?:[、.](?![二三四五六七八九][线線季产產])|\s)"
+    rf"|\({NUMBER_WORD}\)|(?:附[录錄]|付録|부록)\s*(?:[A-Z]|\d+|{NUMBER_WORD})\s*[:、.\s]"
     rf"|第\s*(?:\d+|{NUMBER_WORD})\s*[章节節]\s|제\s*\d+\s*[장절]\s"
     r"|(?:[1-9]\d?(?:\.\d{1,2})*(?:[.、](?!\d)|\s)|[1-9]\d?(?:\.\d{1,2})+|(?:[IVX]{1,4}|[Ⅰ-Ⅻ])[.、\s])"
-    r"(?!\s*(?:年(?!龄|齢|金)|[个個家](?!体|體|人|庭|别|別)|[万萬亿億倍%])))"
+    r"(?!\s*(?:年(?!龄|齢|金)|[个個家](?!体|體|人|庭|别|別|案|族)|[万萬亿億%]|倍(?!差))))"
     r"[^。,;!?=]{1,40}[^。,;!?=.]"
 )
 EAST_ASIAN_HEADING_NAME = re.compile(
@@ -1744,7 +1751,7 @@ def overlaps(a: list[float], b: list[float], threshold: float = 0.4) -> bool:
 
 
 EAST_ASIAN_NOTE = re.compile(
-    r"\(?(?:注释?|註|주|说明|說明|(?:资料|資料|数据|數據)?(?:来源|來源)|出所|出典|備考|자료|출처)\s*\d?\s*[:.)]"
+    r"\(?(?:注释?|註|주|说明|說明|(?:资料|資料|数据|數據)?(?:来源|來源)|資料|出所|出典|備考|자료|출처)\s*\d?\s*[:.)]"
 )
 
 
