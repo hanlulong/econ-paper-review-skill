@@ -24,3 +24,17 @@ test("ordinary evidence notes remain visible while deliberate collapsed notes cl
   assert.match(collapsed, /max-height:\s*320px/);
   assert.match(collapsed, /overflow:\s*hidden/);
 });
+
+test("every style variable is defined in the stylesheet that ships", () => {
+  // An undefined variable without a fallback cancels its whole declaration.
+  const active = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const names = (text, pattern) => [...new Set([...text.matchAll(pattern)].map((match) => match[1]))];
+  const definedOn = (selector) => names([...active.matchAll(/^([^\s{}][^{}]*?)\s*\{([^}]*)\}/gm)]
+    .filter((rule) => rule[1] === selector).map((rule) => rule[2]).join(";"), /(--[\w-]+)\s*:/g);
+  const everywhere = definedOn(":root");
+  const used = names(active, /var\(\s*(--[\w-]+)\s*\)/g);
+  assert.ok(used.includes("--font-sans") && used.includes("--font-mono"));
+  // The workspace sets this one itself, and holds every pane that uses it.
+  assert.deepEqual(used.filter((name) => !everywhere.includes(name)), ["--author-action-dock-height"]);
+  assert.ok(definedOn(".workspace-grid").includes("--author-action-dock-height"));
+});

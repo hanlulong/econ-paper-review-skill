@@ -141,6 +141,10 @@ research designs. Reviews finished with 0.3.3 still validate unchanged.
 - Reviews of a paper with an online appendix open, and each quoted passage is
   checked against the document it came from.
 - Comments have the same numbers as in the report.
+- The installed Review Desk shows its interface in a sans-serif font, Arial where
+  the computer has it, and code in a monospace font. A missing font setting had
+  left most text in the browser's default font, often Times. In a window about
+  800 pixels wide, items in the top and bottom bars no longer overlap.
 - Two similar repair instructions, such as "Correct Table 1." and "Correct
   Table 10.", are both shown.
 - The tools that build Review Desk are updated, which removes a critical Vite
