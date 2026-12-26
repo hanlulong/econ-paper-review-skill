@@ -1387,8 +1387,8 @@ class GenerateReportsTests(unittest.TestCase):
         table = "Table 1 reports mean employment above the maximum"
         cases = (
             ({"section": "5", "exhibit": "Table 3", "page": 14}, "The errors are too small",
-             "Section 5, Table 3, p. 14: The errors are too small"),
-            ({"section": "Table 1", "exhibit": "Table 1", "page": 5}, "The means differ", "Table 1, p. 5: The means differ"),
+             "Section 5, Table 3, PDF p. 14: The errors are too small"),
+            ({"section": "Table 1", "exhibit": "Table 1", "page": 5}, "The means differ", "Table 1, PDF p. 5: The means differ"),
             # The title names the table already.
             ({"section": "Table 1", "exhibit": "Table 1"}, table, table),
             ({"section": "4.2", "exhibit": "Table 1"}, table, f"Section 4.2: {table}"),
@@ -1397,12 +1397,12 @@ class GenerateReportsTests(unittest.TestCase):
             ({"section": "Conclusion"}, "The conclusion calls the program cheap", "The conclusion calls the program cheap"),
             # These words need not mean the section of that name.
             ({"section": "Results"}, "The results depend on trimming", "Results: The results depend on trimming"),
-            ({"section": "Data", "page": 4}, "Data on wages are missing", "Data, p. 4: Data on wages are missing"),
-            ({"page": 7}, "The figure has no units", "p. 7: The figure has no units"),
+            ({"section": "Data", "page": 4}, "Data on wages are missing", "Data, PDF p. 4: Data on wages are missing"),
+            ({"page": 7}, "The figure has no units", "PDF p. 7: The figure has no units"),
             # A page alone does not lead the heading when the package knows more.
-            ({"section": "Table 1", "page": 5}, table, f"Table 1, p. 5: {table}"),
-            ({"exhibit": "Table 1", "page": 5}, table, f"Table 1, p. 5: {table}"),
-            ({"section": "Abstract", "page": 1}, "The abstract is wrong", "Abstract, p. 1: The abstract is wrong"),
+            ({"section": "Table 1", "page": 5}, table, f"Table 1, PDF p. 5: {table}"),
+            ({"exhibit": "Table 1", "page": 5}, table, f"Table 1, PDF p. 5: {table}"),
+            ({"section": "Abstract", "page": 1}, "The abstract is wrong", "Abstract, PDF p. 1: The abstract is wrong"),
             ({}, "The figure has no units", "Manuscript: The figure has no units"),
             ({}, "The paper studies another rule", "Title: The paper studies another rule", ["Title", "Section 2"]),
             # Another first place need not be where the evidence sits.
@@ -1447,21 +1447,21 @@ class GenerateReportsTests(unittest.TestCase):
                 return MODULE.comment_heading(located, row["title"]).split(": ", 1)[0]
 
             for locator, anchors, expected in (
-                ({"page": 5, "exhibit": "Table 1"}, ["ANC-51", "ANC-41"], "Section 4.2, p. 5"),
-                ({"page": 11}, ["ANC-42"], "Appendix B, p. 11"),
-                ({"page": 6}, ["ANC-51"], "Section 5, p. 6"),
+                ({"page": 5, "exhibit": "Table 1"}, ["ANC-51", "ANC-41"], "Section 4.2, PDF p. 5"),
+                ({"page": 11}, ["ANC-42"], "Appendix B, PDF p. 11"),
+                ({"page": 6}, ["ANC-51"], "Section 5, PDF p. 6"),
                 ({"page": None}, ["ANC-53"], "Results and scope"),
                 # The package does not know the section, or it belongs to another page.
-                ({"page": 8}, ["ANC-43"], "p. 8"),
-                ({"page": 9}, ["ANC-54"], "p. 9"),
-                ({"page": 9, "exhibit": "Table 1"}, ["ANC-54", "ANC-41"], "Table 1, p. 9"),
+                ({"page": 8}, ["ANC-43"], "PDF p. 8"),
+                ({"page": 9}, ["ANC-54"], "PDF p. 9"),
+                ({"page": 9, "exhibit": "Table 1"}, ["ANC-54", "ANC-41"], "Table 1, PDF p. 9"),
                 # The reviewer's own section stays.
-                ({"section": "6", "page": 5}, ["ANC-41"], "Section 6, p. 5"),
+                ({"section": "6", "page": 5}, ["ANC-41"], "Section 6, PDF p. 5"),
             ):
                 with self.subTest(locator=locator, anchors=anchors):
                     self.assertEqual(heading(locator, *anchors), expected)
             whole = [{"type": "section", "label": "Complete manuscript", "anchor_ids": ["ANC-51"]}]
-            self.assertEqual(heading({"page": 6}, "ANC-51", units=whole), "p. 6")
+            self.assertEqual(heading({"page": 6}, "ANC-51", units=whole), "PDF p. 6")
 
     def test_heading_falls_back_to_the_page_before_the_file(self) -> None:
         # Text of an ingested PDF often has a page and a file but no section.
@@ -1469,7 +1469,7 @@ class GenerateReportsTests(unittest.TestCase):
         row = json.loads(json.dumps(ledger["findings"][0]))
         locator = {key: None for key in row["evidence"][0]["locator"]}
         row["evidence"][0]["locator"] = {**locator, "page": 12, "file": "evidence/source/original.pdf"}
-        self.assertIn(" p. 12: ", MODULE.detail_block(1, row).splitlines()[0])
+        self.assertIn(" PDF p. 12: ", MODULE.detail_block(1, row).splitlines()[0])
 
     def test_reviewer_observation_renders_without_internal_label_or_quote(self) -> None:
         ledger = MODULE.load(FIXTURE / "findings.json")

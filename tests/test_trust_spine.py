@@ -589,6 +589,53 @@ class TrustSpineTests(unittest.TestCase):
             errors = MODULE.validate_trust_spine(target, run, ledger, MODULE.validate_schema)
             self.assertTrue(any("requires at least two anchors" in error for error in errors), errors)
 
+    def test_the_pages_of_a_span_come_from_the_markers_around_it(self) -> None:
+        def block(number: int, page: int) -> str:
+            return f"<!-- SRC-01-PDF-B{number:04}; page={page}; bbox=1,2,3,4; method=pdf_text_layer -->\n\n"
+
+        text = f"<!-- PDF page 1 -->\n\n{block(1, 1)}Title\n\n<!-- PDF page 2 -->\n\n{block(2, 2)}A sentence\n\n{block(3, 3)}goes on."
+        marks = [(match.start(), int(match[1] or match[2])) for match in TRUST._PAGE_MARKER.finditer(text)]
+        start, end = text.index("A sentence"), len(text)
+        for span, pages in (
+            ((text.index("Title"), text.index("Title") + 5), [1]),
+            ((start, start + 10), [2]),
+            ((start, end), [2, 3]),
+            ((text.index(block(2, 2)), start + 10), [2]),
+            ((text.index(block(3, 3)), end), [3]),
+        ):
+            with self.subTest(pages=pages, span=span):
+                self.assertEqual(TRUST._pdf_pages(marks, text, *span), pages)
+        # A text or TeX source has no pages to compare with.
+        self.assertEqual(TRUST._pdf_pages([], "Title", 0, 5), [])
+
+    def test_an_anchor_must_name_the_pdf_page_of_its_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = self.copy_fixture(tmp)
+            path = target / "evidence" / "source-manifest.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            source, marker = manifest["sources"][0], "<!-- PDF page 23 -->\n\n"
+            text = marker + (target / source["path"]).read_text(encoding="utf-8")
+            (target / source["path"]).write_text(text, encoding="utf-8")
+            source["sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            for anchor in manifest["anchors"]:
+                anchor["start_char"] += len(marker)
+                anchor["end_char"] += len(marker)
+            run = json.loads((target / "run.json").read_text(encoding="utf-8"))
+            ledger = json.loads((target / "findings.json").read_text(encoding="utf-8"))
+            for locator, current, wrong in (
+                ("PDF p. 57, Section 1", True, True), ("PDF p. 57, Section 1", False, False),
+                ("PDF p. 23, Section 1", True, False), ("Section 1", True, False),
+            ):
+                with self.subTest(locator=locator, current=current):
+                    manifest["anchors"][0]["locator"] = locator
+                    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+                    errors = MODULE.validate_trust_spine(
+                        target, run, ledger, MODULE.validate_schema, check_anchor_pages=current,
+                    )
+                    self.assertEqual(any(
+                        "names page 57, but its text stands on PDF p. 23" in error for error in errors
+                    ), wrong, errors)
+
     def test_source_linked_evidence_page_must_match_anchor_page(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = self.copy_fixture(tmp)

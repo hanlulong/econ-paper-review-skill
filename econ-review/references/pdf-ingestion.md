@@ -102,7 +102,7 @@ Each layout block has its own anchor, and in a double-spaced manuscript a block 
 
 An anchor that lies inside one block is stricter: a `verbatim` quotation of it must keep the line breaks of `manuscript.md` (write them as `\n` in JSON; the report joins the lines again). To write such a passage as running text, label it `normalized_transcription`.
 
-Generated block anchors state only the page. Give an anchor you add a locator that also says where on the page the text stands, such as `PDF p. 12, Section 4.1, paragraph 2`. A finding's section, paragraph, page or equation is compared with the anchor locator only where that locator states the same field, and it must not contradict it.
+Generated block anchors state only the page. Give an anchor you add a locator that also says where on the page the text stands, such as `PDF p. 12, Section 4.1, paragraph 2`. Always count the pages of the PDF file, not the numbers that a journal prints on them: the validator compares the page with the markers around the text, and the comment heading shows it as `PDF p. 12`. A finding's section, paragraph, page or equation is compared with the anchor locator only where that locator states the same field, and it must not contradict it.
 
 The page packets define a strict decision vocabulary for a later human or agent pass. Agreement among converters is useful triage but is not visual verification. Only a decision that records direct render comparison may support an exact quotation or a change to a load-bearing equation, table cell, symbol, sign, value, or label. Preserve `bounded` wherever the render or source does not resolve the conflict.
 
