@@ -2831,6 +2831,9 @@ def locator_field_conflicts(field: str, value: Any, anchor_locator: str) -> bool
             )
             for number in given for found in numbers
         )
+    if all(re.search("[章장]", place) for place in (str(value), anchor_locator)):
+        # "第二章第二节" and "第三章第二节" have only the number inside the chapter in common.
+        stated, anchor = (re.sub(r"(section \w+\.(\w+)), section \2\b", r"\1", text) for text in (stated, anchor))
     if re.search(rf"[A-Za-z]{{3}}|[{EAST_ASIAN}]{{2}}", stated) and re.search(
         re.escape(stated.casefold()) + r"(?!\d)", anchor.casefold(),  # "Section 1" is not in "Section 11".
     ):
