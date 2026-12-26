@@ -421,14 +421,18 @@ class EastAsianTextTests(unittest.TestCase):
         for lines, joined in {
             ("数字金融", "对企业"): "数字金融对企业", ("한국 경제", "성장"): "한국 경제 성장", ("of the", "paper"): "of the paper",
         }.items():
-            for start in ("", "> "):
-                self.assertIn(joined, printed(MODULE.markdown_to_latex(f"{start}{lines[0]}\n{start}{lines[1]}\n")))
+            for before, start in (("", ""), ("", "> "), ("- 项\n", "")):
+                self.assertIn(joined, printed(MODULE.markdown_to_latex(f"{before}{start}{lines[0]}\n{start}{lines[1]}\n")))
+        # English source stays as it was, with its double spaces.
+        self.assertIn("of the  paper", MODULE.markdown_to_latex("> of the\n>  paper\n"))
 
     def test_the_running_header_and_the_title_count_a_wide_character_twice(self) -> None:
         title = "数字金融发展、融资约束与企业创新：来自中国上市公司的证据与机制检验"
         self.assertEqual(MODULE.running_header_title(title), title[:27] + "…")
         self.assertEqual(MODULE.running_header_title("数" * 24 + "对DID模型的影响"), "数" * 24 + "对DID…")
         self.assertEqual(MODULE.running_header_title("数" * 25 + "对Difference"), "数" * 25 + "对…")
+        self.assertEqual(MODULE.running_header_title("数" * 26 + "，" + "据" * 9), "数" * 26 + "…")
+        self.assertEqual(MODULE.running_header_title("x" * 60), "x" * 54 + "…")
         self.assertEqual(re.findall(r"exhyphenpenalty=10000\\fontsize\{(.*?)\}", self.source("# R\n", title)), ["21.5"])
 
     def test_shared_characters_take_the_language_of_the_report(self) -> None:
@@ -451,8 +455,9 @@ class EastAsianTextTests(unittest.TestCase):
 
     def test_a_formula_keeps_a_sign_that_only_a_text_font_lacks(self) -> None:
         formulas = "$\\hat β$ and \\(β ☆\\)", "$$β ≥ ☆$$", "$$\nβ\n$$"
-        source = self.source(f"# R\n\nIt costs \\$5 with `β` and {formulas[0]}.\n\n{formulas[1]}\n\n{formulas[2]}\n", lacking=("β≥", "☆"))
+        source = self.source(f"# R\n\n## Case $☆$\n\nIt costs \\$5 with `β` and {formulas[0]}.\n\n{formulas[1]}\n\n{formulas[2]}\n", lacking=("β≥", "☆"))
         sign = r"{\text{\Rchar{☆}}}"
+        self.assertIn("% review place: Case $☆$\n", source)
         self.assertIn(rf"\$5 with \texttt{{\Rchar{{β}}}} and $\hat β$ and \(β {sign}\).", source)
         self.assertIn(f"\\[\nβ ≥ {sign}\n\\]\n\n\\[\nβ\n\\]", source)
 
