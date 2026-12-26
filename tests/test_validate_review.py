@@ -3832,10 +3832,10 @@ class ValidateReviewTests(unittest.TestCase):
             rows = [{"label": item} for item in labels]
             return [row["label"] for row in MODULE.matching_exhibit_rows(kind, label, rows, current=True)]
 
-        tables = ("表1：描述性统计", "表１０ 稳健性检验", "附表1 变量定义", "附表A1 平衡性检验")
+        tables = ("表1：描述性统计", "表１０ 稳健性检验", "附表1 变量定义", "附表A1 平衡性检验", "〈표 Ⅳ-1〉 회귀 결과")
         for label, row in (
             ("Table 1", 0), ("表1", 0), ("表 1，第2列", 0), ("<표 1>", 0), ("第1表", 0), ("Table 10", 1), ("附表1", 2),
-            ("Appendix Table 1", 2), ("附表A1", 3), ("Table A1", 3), ("表2", None),
+            ("Appendix Table 1", 2), ("附表A1", 3), ("Table A1", 3), ("<부표 1>", 2), ("표 Ⅳ-1, 3열", 4), ("表2", None),
         ):
             with self.subTest(label=label):
                 self.assertEqual(found("table", label, *tables), [] if row is None else [tables[row]])

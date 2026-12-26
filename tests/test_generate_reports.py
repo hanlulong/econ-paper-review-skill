@@ -1273,6 +1273,11 @@ class GenerateReportsTests(unittest.TestCase):
         self.assertEqual(MODULE.heading_location("表1：描述性统计"), "表1 — 描述性统计")
         row = {"evidence": [{"locator": {"exhibit": "表1：描述性统计"}}]}
         self.assertEqual(MODULE.comment_location(row), ["表1 — 描述性统计"])
+        # The title names the place already.
+        for section, title in (("第三节", "Section 3 omits a case"), ("引言", "The introduction claims more")):
+            row = {"evidence": [{"locator": {"section": section}}]}
+            self.assertEqual(MODULE.comment_heading(row, title), title)
+            self.assertEqual(MODULE.comment_heading(row, "A case is missing"), f"{section}: A case is missing")
 
     def test_quick_canonical_writer_does_not_retroactively_require_addon_inventory(self) -> None:
         run = MODULE.load(FIXTURE / "run.json")

@@ -413,6 +413,8 @@ class LocatorAgreementTests(unittest.TestCase):
             ("section", "제3장", "제4장", True), ("section", "3", "제3장 제2절", False), ("section", "4", "第3至5节", False),
             ("paragraph", "2", "第3节，第4段", True), ("equation", "(3)", "第3节，式(4)", True), ("equation", "3", "式（3）", False),
             ("page", 7, "第8页", True), ("page", 7, "7쪽", False), ("page", 7, "8ページ", True),
+            ("section", "4.2 稳健性检验", "四、实证结果，4.2 稳健性检验", False), ("section", "Ⅲ. 실증분석", "제4장", True),
+            ("section", "Ⅲ. 실증분석", "제3장", False), ("equation", "(3)", "第3節 (4)式", True),
         ):
             with self.subTest(value=value, locator=locator):
                 self.assertEqual(self.conflict(field, value, locator), expected)

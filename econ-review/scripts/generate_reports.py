@@ -929,11 +929,12 @@ def comment_heading(row: dict[str, Any], title: str) -> str:
     A page alone is a poor start, so it keeps the place that the title repeats.
     """
     location = comment_location(row)
-    parts = [
-        part for part in location
-        if not names_location(title, part)
-        or not (part.lower() in _PLAIN_PLACES or any(character.isdigit() for character in part))
-    ]
+    parts = []
+    for part in location:
+        place = place_in_english(part).lower()
+        says_where = place in _PLAIN_PLACES or any(character.isdigit() for character in place)
+        if not (says_where and names_location(title, part)):
+            parts.append(part)
     if len(parts) == 1 and re.fullmatch(r"p\. \d+", parts[0]):
         parts = location
     return f"{', '.join(parts)}: {title}" if parts else title

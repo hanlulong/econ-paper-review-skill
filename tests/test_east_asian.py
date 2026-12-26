@@ -134,12 +134,15 @@ class PlaceTests(unittest.TestCase):
             "第三节，第2段": "section 3, paragraph 2", "第3章第2节": "section 3.2, section 2", "附表A1": "appendix table A1",
             "<표 1>": "table 1", "[그림 1]": "figure 1", "図 2": "figure 2", "第1表": "table 1", "式（3）": "equation (3)",
             "第三至五页": "page 3-5", "第十二节": "section 12", "제3절 2문단": "section 3, paragraph 2", "三、研究设计": "section 3, 研究设计",
-            "p. 4, 第3节": "p. 4, section 3", "付録": "appendix",
+            "p. 4, 第3节": "p. 4, section 3", "付録": "appendix", "附录二": "appendix 2", "附录一般说明": "appendix 一般说明",
+            "<부표 1>": "appendix table 1", "〈표 Ⅳ-1〉": "table IV-1", "그림 Ⅱ": "figure II", "제Ⅲ장": "section III",
+            "Ⅲ. 실증분석": "section III, 실증분석", "(4)式": "equation (4)",
         }.items():
             self.assertEqual(place_in_english(written), english)
 
-    def test_a_word_that_ends_in_the_sign_for_table_is_no_table(self) -> None:
-        self.assertEqual(place_in_english("代表3"), "代表3")
+    def test_a_word_that_only_looks_like_a_place_is_none(self) -> None:
+        for text in ("代表3", "2段階最小二乗法"):
+            self.assertEqual(place_in_english(text), text)
 
 
 class TypesettingTests(unittest.TestCase):

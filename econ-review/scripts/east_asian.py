@@ -213,12 +213,14 @@ def join_sentences(parts: Iterable[str]) -> str:
 
 _NUMERALS = {name: value for value, name in enumerate("零一二三四五六七八九")} | {"〇": 0, "两": 2}
 _NUMBER_WORD = r"[〇零一二三四五六七八九十]{1,3}"
-_PLACE_NUMBER = rf"(?:[A-Za-z]?\.?\d+(?:\.\d+)*[a-z]?|{_NUMBER_WORD})"
+# "Ⅳ" is one character, and common in Korean and Japanese papers.
+_ROMAN_NUMERALS = {code: unicodedata.normalize("NFKC", chr(code)) for code in range(0x2160, 0x2180)}
+_PLACE_NUMBER = rf"(?:[A-Za-z]?\.?\d+(?:\.\d+)*[a-z]?|[IVX]+(?![A-Za-z])|{_NUMBER_WORD})"
 # "3至5" and "3、4". Not a comma: "p. 1, 第3节" is a page and a section.
 _PLACE_NUMBERS = (
     rf"{_PLACE_NUMBER}(?:\s*(?:[-–—~〜、と和与及및]|(?:至|到|から)第?)\s*{_PLACE_NUMBER})*"
 )
-_EXHIBIT_NUMBER = rf"(?:[A-Za-z]{{0,2}}[.-]?\d+(?:[.-]\d+)*[a-z]?|{_NUMBER_WORD})"
+_EXHIBIT_NUMBER = rf"(?:[A-Za-z]{{0,4}}[.-]?\d+(?:[.-]\d+)*[a-z]?|[IVX]+(?![A-Za-z])|{_NUMBER_WORD})"
 _EXHIBIT = rf"(?:[表图圖図]|표|그림)\s*{_EXHIBIT_NUMBER}"
 # What a reader writes for a place in the paper, and the English that the rest
 # of the program compares. A chapter and its section are one number, "3.2".
@@ -226,17 +228,18 @@ _PLACES = [(re.compile(pattern), english) for pattern, english in (
     (rf"第?\s*({_PLACE_NUMBER})\s*章\s*第?\s*({_PLACE_NUMBER})\s*[节節]", r" section \1.\2, section \2, "),
     (rf"제?\s*({_PLACE_NUMBER})\s*장\s*제?\s*({_PLACE_NUMBER})\s*절", r" section \1.\2, section \2, "),
     (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:页|頁|ページ|쪽|페이지)", r" page \1, "),
-    (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:段落|段|문단|단락)", r" paragraph \1, "),
+    (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:段落|段(?![階阶])|문단|단락)", r" paragraph \1, "),
     (rf"[第제]?\s*({_PLACE_NUMBERS})\s*(?:章|[节節]|장|절)", r" section \1, "),
     (rf"第\s*({_PLACE_NUMBERS})\s*部分", r" section \1, "),
-    (rf"^\s*({_NUMBER_WORD})、", r" section \1, "),
-    (rf"(?:[附付][录錄録]?|부록?)\s*(?={_EXHIBIT})", " appendix "),
+    (rf"^\s*({_NUMBER_WORD}(?=、)|[IVX]+(?=\.))[、.]", r" section \1, "),
+    (rf"[<〈《\[【]?\s*(?:[附付][录錄録]?|부록?)\s*(?={_EXHIBIT})", " appendix "),
     (rf"[<〈《\[【]?\s*(?<![代列发発])(?:表|표)\s*({_EXHIBIT_NUMBER})\s*[>〉》\]】]?", r" table \1 "),
     (rf"[<〈《\[【]?\s*(?:[图圖図]|그림)\s*({_EXHIBIT_NUMBER})\s*[>〉》\]】]?", r" figure \1 "),
     (rf"第\s*({_EXHIBIT_NUMBER})\s*表", r" table \1 "),
     (rf"第\s*({_EXHIBIT_NUMBER})\s*[图圖図]", r" figure \1 "),
     (rf"(?:公式|方程式?|等式|[数數]式|방정식|수식|(?<![{EAST_ASIAN}])[式식])\s*(\(?{_PLACE_NUMBER}\)?)", r" equation \1, "),
-    (rf"[附付][录錄録]|부록", " appendix "),
+    (rf"(\({_PLACE_NUMBER}\))\s*[式식]", r" equation \1, "),
+    (rf"(?:[附付][录錄録]|부록)(?:\s*({_NUMBER_WORD})(?!\w))?", r" appendix \1 "),
     (r"摘要|要旨|요약|초록", " abstract "),
     (r"引言|[导導]论|導論|[绪緒]论|緒論|序論|はじめに|서론", " introduction "),
     (r"[结結]论|結論|[结結][语語]|おわりに|むすび|결론", " conclusion "),
@@ -258,7 +261,7 @@ def place_in_english(value: str) -> str:
     """
     if not has_east_asian(value):
         return value
-    value = one_width(value)
+    value = one_width(value).translate(_ROMAN_NUMERALS)
     for pattern, english in _PLACES:
         def write(match: re.Match[str], english: str = english) -> str:
             place = re.sub(r"[~〜]|(?:至|到|から)第?", "-", match.expand(english))
